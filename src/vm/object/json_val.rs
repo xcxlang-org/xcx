@@ -7,15 +7,15 @@ thread_local! {
     static KEY_CACHE: RefCell<HashMap<String, Arc<String>>> = RefCell::new(HashMap::with_capacity(64));
 }
 
-pub fn intern_key(k: String) -> Arc<String> {
+pub fn intern_key(k: &str) -> Arc<String> {
     KEY_CACHE.with(|cache| {
         let mut map = cache.borrow_mut();
-        if let Some(arc) = map.get(&k) {
+        if let Some(arc) = map.get(k) {
             Arc::clone(arc)
         } else {
-            let arc = Arc::new(k.clone());
+            let arc = Arc::new(k.to_string());
             if map.len() < 1000 {
-                map.insert(k, Arc::clone(&arc));
+                map.insert(k.to_string(), Arc::clone(&arc));
             }
             arc
         }
@@ -106,31 +106,25 @@ impl JsonVal {
                 JsonVal::Array(Arc::new(RwLock::new(vec)))
             }
             serde_json::Value::Object(o) => {
-                let vec: Vec<(Arc<String>, JsonVal)> = o.into_iter().map(|(k, v)| (intern_key(k), JsonVal::from_serde(v))).collect();
+                let vec: Vec<(Arc<String>, JsonVal)> = o.into_iter().map(|(k, v)| (intern_key(&k), JsonVal::from_serde(v))).collect();
                 JsonVal::Object(Arc::new(RwLock::new(vec)))
             }
         }
     }
 
-    /// Builds an object's entry list with the exact semantics of the old
-    /// `from_serde` route (keys came out of a serde `BTreeMap`): entries are
-    /// ordered alphabetically by key and a duplicated key keeps the value of
-    /// its last occurrence in the document. Direct-deserialization needs this
-    /// because the visitor receives members in document order.
+
     fn object_from_members(members: Vec<(Arc<String>, JsonVal)>) -> Self {
         let mut vec = members;
         vec.sort_by(|a, b| a.0.as_str().cmp(b.0.as_str()));
-        let mut deduped: Vec<(Arc<String>, JsonVal)> = Vec::with_capacity(vec.len());
-        let mut i = 0;
-        while i < vec.len() {
-            let mut j = i + 1;
-            while j < vec.len() && vec[j].0.as_str() == vec[i].0.as_str() {
-                j += 1;
+        let mut write = 0usize;
+        for read in 1..vec.len() {
+            if vec[read].0.as_str() != vec[write].0.as_str() {
+                write += 1;
             }
-            deduped.push(vec[j - 1].clone());
-            i = j;
+            vec.swap(write, read);
         }
-        JsonVal::Object(Arc::new(RwLock::new(deduped)))
+        vec.truncate(write + 1);
+        JsonVal::Object(Arc::new(RwLock::new(vec)))
     }
 
     pub fn to_serde(&self) -> serde_json::Value {
@@ -291,12 +285,7 @@ impl JsonVal {
     }
 }
 
-/// Direct deserialization into `JsonVal`. The previous route parsed into
-/// `serde_json::Value` first (a BTreeMap-backed tree with its own String
-/// allocations) and then converted the whole tree again in `from_serde`;
-/// building the XCX structures during the parse removes that entire
-/// intermediate tree and one full traversal. `object_from_members` restores
-/// the exact key semantics the BTreeMap route produced.
+
 impl<'de> serde::Deserialize<'de> for JsonVal {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
@@ -369,9 +358,10 @@ impl<'de> serde::Deserialize<'de> for JsonVal {
             where
                 A: serde::de::MapAccess<'de>,
             {
-                let mut members = Vec::new();
-                while let Some((k, v)) = map.next_entry::<String, JsonVal>()? {
-                    members.push((intern_key(k), v));
+
+                let mut members = Vec::with_capacity(4);
+                while let Some((k, v)) = map.next_entry::<std::borrow::Cow<str>, JsonVal>()? {
+                    members.push((intern_key(&k), v));
                 }
                 Ok(JsonVal::object_from_members(members))
             }
