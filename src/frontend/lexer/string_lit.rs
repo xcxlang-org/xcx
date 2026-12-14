@@ -3,7 +3,6 @@ use super::cursor::Cursor;
 use super::token::Token;
 use super::token_kind::TokenKind;
 
-// Lexes single- and double-quoted string literals.
 pub fn lex(cursor: &mut Cursor, line: usize, col: usize, interner: &mut Interner) -> Token {
     let start_char_pos = cursor.char_pos;
     let mut bytes = Vec::new();
@@ -67,7 +66,7 @@ pub fn lex(cursor: &mut Cursor, line: usize, col: usize, interner: &mut Interner
     }
 }
 
-// Lexes raw block literals (<<< ... >>>).
+
 pub fn lex_raw(cursor: &mut Cursor, line: usize, col: usize, interner: &mut Interner) -> Token {
     let start_raw = cursor.pos;
     let start_char_pos = cursor.char_pos - 2; // assume '<<' already consumed by caller
