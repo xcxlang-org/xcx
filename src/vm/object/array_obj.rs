@@ -1,7 +1,6 @@
 use std::ops::{Deref, DerefMut};
 use super::super::value::Value;
 
-// Array object representation.
 pub struct ArrayObj {
     pub elements: Vec<Value>,
 }
