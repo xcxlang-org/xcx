@@ -1,11 +1,12 @@
 use crate::frontend::lexer::TokenKind;
 use crate::frontend::ast::{Stmt, StmtKind, Expr, ExprKind, Type, SetRange};
 use crate::error::Span;
+use crate::intern::StringId;
 use super::parser::Parser;
 use super::precedence::Precedence;
 
 impl<'a> Parser<'a> {
-    pub fn parse_var_decl(&mut self) -> Option<Stmt> {
+    pub fn parse_var_decl(&mut self, strict_type: bool) -> Option<Stmt> {
         let span = self.current.span.clone();
         let mut is_const = false;
         if self.current.kind == TokenKind::Const {
@@ -20,14 +21,26 @@ impl<'a> Parser<'a> {
         };
 
         let mut ty = if is_var_inferred {
-            self.advance(); 
+            self.advance();
             if self.current.kind == TokenKind::Colon { self.advance(); }
             Type::Unknown
         } else {
             let ty_opt = self.parse_type();
             if ty_opt.is_none() {
-                if is_const { self.error("Type required for const."); }
-                return None; 
+                if is_const {
+                    self.error("Type required for const.");
+                } else if strict_type {
+                    let tok = match &self.current.kind {
+                        TokenKind::Identifier(id) => self.interner.lookup(*id).to_string(),
+                        _ => String::new(),
+                    };
+                    if tok.is_empty() {
+                        self.error("Unknown type in variable declaration. Valid types: i, f, s, b, date, json, array:<type>, set:<kind>, map:<type>, db, fiber:<type>.");
+                    } else {
+                        self.error(&format!("Unknown type '{}' in variable declaration. Valid types: i, f, s, b, date, json, array:<type>, set:<kind>, map:<type>, db, fiber:<type>.", tok));
+                    }
+                }
+                return None;
             }
             ty_opt.unwrap()
         };
@@ -37,6 +50,22 @@ impl<'a> Parser<'a> {
         let is_database = matches!(ty, Type::Database);
 
         if self.current.kind == TokenKind::Colon { self.advance(); }
+
+        if ty == Type::Mail {
+            let name = self.parse_identifier_as_string_id(true)?;
+            if self.current.kind == TokenKind::Equal { self.advance(); }
+            let value = if self.current.kind == TokenKind::LeftBrace {
+                Some(Box::new(self.parse_mail_literal()?))
+            } else if self.current.kind == TokenKind::Semicolon {
+                self.advance();
+                None
+            } else {
+                let value = self.parse_expression(Precedence::Lowest)?;
+                self.expect_semicolon();
+                Some(Box::new(value))
+            };
+            return Some(Stmt { kind: StmtKind::VarDecl { is_const, ty: Box::new(ty), name, value }, span });
+        }
 
         if is_map || is_table || is_database {
             let name = self.parse_identifier_as_string_id(true)?;
@@ -48,7 +77,7 @@ impl<'a> Parser<'a> {
                         ty = Type::Map(key_type.clone(), value_type.clone());
                     }
                     self.advance();
-                    if self.current.kind == TokenKind::Semicolon { self.advance(); }
+                    self.reject_block_semicolon("the map declaration's closing '}'");
                     Some(map_lit)
                 } else {
                     let val = self.parse_expression(Precedence::Lowest)?;
@@ -64,7 +93,7 @@ impl<'a> Parser<'a> {
                     }
 
                     self.advance();
-                    if self.current.kind == TokenKind::Semicolon { self.advance(); }
+                    self.reject_block_semicolon("the table declaration's closing '}'");
                     Some(table_lit)
                 } else {
                     let val = self.parse_expression(Precedence::Lowest)?;
@@ -76,7 +105,7 @@ impl<'a> Parser<'a> {
                 if self.current.kind == TokenKind::LeftBrace || self.current.kind == TokenKind::Database {
                     let db_lit = self.parse_database_literal()?;
                     self.advance();
-                    if self.current.kind == TokenKind::Semicolon { self.advance(); }
+                    self.reject_block_semicolon("the database declaration's closing '}'");
                     Some(db_lit)
                 } else {
                     let val = self.parse_expression(Precedence::Lowest)?;
@@ -92,11 +121,6 @@ impl<'a> Parser<'a> {
         }
 
         let mut decls = Vec::new();
-        // A declaration whose value is a `{ ... }` literal terminates at the
-        // closing brace, mirroring `func`/`fiber`/data-literal blocks: the
-        // trailing `;` is optional for those and required for flat
-        // declarations (`i: x = 5;`), where it is the only statement
-        // terminator.
         let mut ends_with_brace_literal;
         loop {
             let decl_span = self.current.span.clone();
@@ -104,11 +128,10 @@ impl<'a> Parser<'a> {
             ends_with_brace_literal = false;
             let value = if self.current.kind == TokenKind::Equal || matches!(self.current.kind, TokenKind::RawBlock(_)) {
                 if self.current.kind == TokenKind::Equal { self.advance(); }
-                // The RawBlock self-parses at runtime (LoadConst + JsonParse for
-                // parseable content; unparseable content keeps plain-string
-                // behaviour per json_http.md). Wrapping it in an extra
-                // json.parse(…) re-parses the already-parsed value — scalars
-                // lose their json-ness and JSON strings hit R305.
+                if self.current.kind == TokenKind::Match {
+                    return self.parse_match_decl_rhs(span, is_const, ty, name);
+                }
+
                 Some(self.parse_expression(Precedence::Lowest)?)
             } else if self.current.kind == TokenKind::LeftBrace {
                 ends_with_brace_literal = true;
@@ -134,8 +157,17 @@ impl<'a> Parser<'a> {
                             elements.push(first_expr);
                             if self.current.kind == TokenKind::Comma { self.advance(); }
                             while self.current.kind != TokenKind::RightBrace && self.current.kind != TokenKind::EOF {
-                                if let Some(expr) = self.parse_expression(Precedence::Lowest) {
-                                    elements.push(expr);
+                                match self.parse_expression(Precedence::Lowest) {
+                                    Some(expr) => elements.push(expr),
+                                    None => {
+                                        if !self.has_error {
+                                            self.error("Invalid element in set literal.");
+                                        }
+                                        if self.current.kind == TokenKind::RightBrace || self.current.kind == TokenKind::EOF {
+                                            break;
+                                        }
+                                        self.advance();
+                                    }
                                 }
                                 if self.current.kind == TokenKind::Comma { self.advance(); }
                             }
@@ -146,7 +178,18 @@ impl<'a> Parser<'a> {
                 } else {
                     let mut elements = Vec::new();
                     while self.current.kind != TokenKind::RightBrace && self.current.kind != TokenKind::EOF {
-                        if let Some(expr) = self.parse_expression(Precedence::Lowest) { elements.push(expr); }
+                        match self.parse_expression(Precedence::Lowest) {
+                            Some(expr) => elements.push(expr),
+                            None => {
+                                if !self.has_error {
+                                    self.error("Invalid element in array literal.");
+                                }
+                                if self.current.kind == TokenKind::RightBrace || self.current.kind == TokenKind::EOF {
+                                    break;
+                                }
+                                self.advance();
+                            }
+                        }
                         if self.current.kind == TokenKind::Comma { self.advance(); }
                     }
                     if self.current.kind == TokenKind::RightBrace { self.advance(); }
@@ -174,7 +217,7 @@ impl<'a> Parser<'a> {
         }
 
         if ends_with_brace_literal {
-            if self.current.kind == TokenKind::Semicolon { self.advance(); }
+            self.reject_block_semicolon("the declaration's closing '}'");
         } else {
             self.expect_semicolon();
         }
@@ -196,7 +239,7 @@ impl<'a> Parser<'a> {
         let path = if let TokenKind::StringLiteral(id) = self.current.kind {
             id
         } else {
-            self.error("Expected file path string after 'include'.");
+            self.error("Expected a string literal path after 'include'.");
             return None;
         };
         self.advance(); // past path string
@@ -208,7 +251,7 @@ impl<'a> Parser<'a> {
                 alias = Some(id);
                 self.advance();
             } else {
-                self.error("Expected identifier after 'as' in 'include'.");
+                self.error("Expected an identifier after 'as' in 'include'.");
                 return None;
             }
         }
@@ -242,33 +285,44 @@ impl<'a> Parser<'a> {
         let mut port = None;
         let mut host = None;
         let mut workers = None;
+        let mut max_body = None;
         let mut routes = None;
+        let mut before = None;
+        let mut route_hooks: Vec<(String, Vec<StringId>)> = Vec::new();
         while self.current.kind != TokenKind::RightBrace && self.current.kind != TokenKind::EOF {
              let field_id = self.parse_identifier_as_string_id(false)?;
              let field = self.interner.lookup(field_id).to_string();
-             // parse_identifier_as_string_id already advanced past the field name
-             if self.current.kind != TokenKind::Equal { 
+
+             if self.current.kind != TokenKind::Equal {
                  self.error(&format!("Expected '=' after field '{}' in serve.", field));
-                 break; 
+                 break;
              }
              self.advance(); // past '='
-             let val = self.parse_expression(Precedence::Lowest)?;
-             
-             match field.as_str() {
-                 "port"    => port    = Some(Box::new(val)),
-                 "host"    => host    = Some(Box::new(val)),
-                 "workers" => workers = Some(Box::new(val)),
-                 "routes"  => routes  = Some(Box::new(val)),
-                 _ => {}
+
+
+             if field == "routes" && self.current.kind == TokenKind::LeftBracket {
+                 let arr = self.parse_serve_route_list(&mut route_hooks)?;
+                 routes = Some(Box::new(arr));
+             } else {
+                 let val = self.parse_expression(Precedence::Lowest)?;
+                 match field.as_str() {
+                     "port"    => port    = Some(Box::new(val)),
+                     "host"    => host    = Some(Box::new(val)),
+                     "workers" => workers = Some(Box::new(val)),
+                     "max_body" => max_body = Some(Box::new(val)),
+                     "routes"  => routes  = Some(Box::new(val)),
+                     "before"  => before  = Some(Box::new(val)),
+                     _ => {}
+                 }
              }
              if self.current.kind == TokenKind::Comma { self.advance(); }
         }
-        if self.current.kind != TokenKind::RightBrace { 
+        if self.current.kind != TokenKind::RightBrace {
             self.error("Expected '}' at end of serve configuration.");
-            return None; 
+            return None;
         }
         self.advance(); // past '}'
-        if self.current.kind == TokenKind::Semicolon { self.advance(); }
+        self.reject_block_semicolon("the serve configuration's closing '}'");
         if routes.is_none() {
             self.error("Property 'routes' is required in serve configuration.");
             return None;
@@ -279,8 +333,88 @@ impl<'a> Parser<'a> {
                 port: port.unwrap_or_else(|| Box::new(Expr { kind: ExprKind::IntLiteral(8080), span: span.clone() })),
                 host,
                 workers,
+                max_body,
                 routes: routes.unwrap(),
+                before,
+                route_hooks,
             },
+            span,
+        })
+    }
+
+
+    fn parse_serve_route_list(
+        &mut self,
+        route_hooks: &mut Vec<(String, Vec<StringId>)>,
+    ) -> Option<Expr> {
+        let span = self.current.span.clone();
+        self.advance(); // past '['
+        let mut elements: Vec<Expr> = Vec::new();
+        while self.current.kind != TokenKind::RightBracket && self.current.kind != TokenKind::EOF {
+            let entry = self.parse_expression(Precedence::Lowest)?;
+            if self.current.kind == TokenKind::AtBefore {
+                self.advance(); // past '@before'
+                if self.current.kind != TokenKind::LeftParen {
+                    self.error("Expected '(' after '@before' on a route entry.");
+                    return None;
+                }
+                self.advance(); // past '('
+                let mut hooks: Vec<StringId> = Vec::new();
+                loop {
+                    if let TokenKind::Identifier(id) = self.current.kind {
+                        hooks.push(id);
+                        self.advance(); // past the hook name
+                    } else {
+                        self.error("Expected a hook fiber name inside '@before(...).'");
+                        return None;
+                    }
+                    if self.current.kind == TokenKind::Comma {
+                        self.advance(); // past ','
+                    } else {
+                        break;
+                    }
+                }
+                if self.current.kind != TokenKind::RightParen {
+                    self.error("Expected ')' to close '@before(...).'");
+                    return None;
+                }
+                self.advance(); // past ')'
+
+                let key = match &entry.kind {
+                    ExprKind::Binary { left, op: TokenKind::DoubleColon, .. } => {
+                        match &left.kind {
+                            ExprKind::StringLiteral(sid) => {
+                                let raw = self.interner.lookup(*sid).to_string();
+                                Some(raw.split_whitespace().collect::<Vec<&str>>().join(" "))
+                            }
+                            _ => None,
+                        }
+                    }
+                    _ => None,
+                };
+                let key = match key {
+                    Some(k) => k,
+                    None => {
+                        self.error("'@before(...)' requires a literal 'METHOD /path' route key.");
+                        return None;
+                    }
+                };
+                route_hooks.push((key, hooks));
+            }
+            elements.push(entry);
+            if self.current.kind == TokenKind::Comma {
+                self.advance(); // past ','
+            } else {
+                break;
+            }
+        }
+        if self.current.kind != TokenKind::RightBracket {
+            self.error("Expected ']' at the end of the routes list.");
+            return None;
+        }
+        self.advance(); // past ']'
+        Some(Expr {
+            kind: ExprKind::ArrayLiteral { elements },
             span,
         })
     }
@@ -324,7 +458,7 @@ impl<'a> Parser<'a> {
             return None;
         }
         self.advance(); // past '}'
-        if self.current.kind == TokenKind::Semicolon { self.advance(); }
+        self.reject_block_semicolon("the database declaration's closing '}'");
 
         Some(Stmt {
             kind: StmtKind::DatabaseDecl { name, fields },
