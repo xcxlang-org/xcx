@@ -1,24 +1,22 @@
 use crate::frontend::ast::{Stmt, StmtKind, Expr, ExprKind};
 use crate::intern::StringId;
 use crate::vm::opcode::OpCode;
-use crate::compiler::compiler::{FunctionCompiler, CompileContext};
+use crate::compiler::{FunctionCompiler, CompileContext, CompileResult};
 
 impl FunctionCompiler {
-    pub fn compile_var_decl(&mut self, stmt: &Stmt, ctx: &mut CompileContext) {
-        // Const enforcement is handled by the semantic analysis pass;
-        // the compile pass receives only valid programs.
+    pub fn compile_var_decl(&mut self, stmt: &Stmt, ctx: &mut CompileContext) -> CompileResult<()> {
         if let StmtKind::VarDecl { name, value, ty, is_const: _is_const } = &stmt.kind {
             let src = if let Some(v) = value {
                 if let ExprKind::TableLiteral { .. } = &v.kind {
                     let name_str = ctx.interner.lookup(*name).to_string();
-                    self.compile_table_literal(v, ctx, Some(name_str))
+                    self.compile_table_literal(v, ctx, Some(name_str))?
                 } else {
-                    self.compile_expr(v, ctx)
+                    self.compile_expr(v, ctx)?
                 }
             } else {
                 let def = self.get_default_value(ty, ctx);
                 let idx = ctx.add_constant(def);
-                let dst = self.push_reg();
+                let dst = self.push_reg()?;
                 self.emit(OpCode::LoadConst { dst, idx }, &stmt.span);
                 dst
             };
@@ -35,60 +33,95 @@ impl FunctionCompiler {
                     self.define_local(*name, s);
                     if s >= self.next_local {
                         self.next_local = s + 1;
-                        self.sync_max_locals();
+                        self.sync_max_locals()?;
                     }
                     s
                 };
                 self.local_types.insert(*name, ty.as_ref().clone());
-                if (slot as u8) != src {
-                    self.emit(OpCode::Move { dst: slot as u8, src }, &stmt.span);
+                let destination = self.register_at(slot)?;
+                if destination != src {
+                    self.emit(OpCode::Move { dst: destination, src }, &stmt.span);
                 }
             }
         }
+        Ok(())
     }
 
-    pub fn compile_database_decl(&mut self, name: &StringId, fields: &Vec<(StringId, Box<Expr>)>, ctx: &mut CompileContext, span: &crate::error::Span) {
-        let mut engine_src = 0;
-        let mut path_src = 0;
-        
-        let mut tables_base = self.next_local as u8;
-        let mut table_count = 0;
-        
-        for (f_name, f_val) in fields {
-            let n = ctx.interner.lookup(*f_name).to_string();
-            if n == "engine" {
-                engine_src = self.compile_expr(f_val, ctx);
-            } else if n == "path" {
-                path_src = self.compile_expr(f_val, ctx);
-            } else {
-                // Table
-                let reg = self.compile_expr(f_val, ctx);
-                if table_count == 0 { tables_base = reg; }
-                table_count += 1;
-            }
-        }
-        
-        let dst = if let Some(slot) = self.lookup_local(name) { slot as u8 } else {
-            let slot = self.push_reg();
-            self.define_local(*name, slot as usize);
-            slot
+    pub fn compile_database_decl(&mut self, name: &StringId, fields: &[(StringId, Box<Expr>)], ctx: &mut CompileContext, span: &crate::error::Span) -> CompileResult<()> {
+        let previous = self.lookup_local(name);
+        let source = compile_database_fields(self, fields.iter().map(|(name, value)| (*name, value.as_ref())), ctx, span, Self::compile_expr)?;
+        let dst = if let Some(previous) = previous {
+            let dst = self.register_at(previous)?;
+            self.emit(OpCode::Move { dst, src: source }, span);
+            self.pop_reg();
+            dst
+        } else {
+            self.define_local(*name, source as usize);
+            source
         };
-        
-        self.emit(OpCode::DatabaseInit { 
-            dst, 
-            engine_src, 
-            path_src, 
-            tables_base_reg: tables_base, 
-            table_count 
-        }, span);
-
         if self.is_main {
             if let Some(&idx) = ctx.globals.get(name) {
                 self.emit(OpCode::SetVar { idx: idx as u32, src: dst }, span);
             }
         }
-        
-        self.next_local = (dst + 1) as usize;
-        self.sync_max_locals();
+        Ok(())
     }
+}
+
+pub(crate) fn compile_database_fields<'a, E: 'a>(
+    compiler: &mut FunctionCompiler,
+    fields: impl Iterator<Item = (StringId, &'a E)> + Clone,
+    ctx: &mut CompileContext,
+    span: &crate::error::Span,
+    emit_expression: impl Fn(&mut FunctionCompiler, &E, &mut CompileContext) -> CompileResult<u8>,
+) -> CompileResult<u8> {
+    use crate::vm::value::Value;
+    let is_option = |name: &str| matches!(name, "engine" | "path" | "readonly" | "timeout");
+    let table_count = fields.clone().filter(|(name, _)| !is_option(ctx.interner.lookup(*name))).count();
+    let window = compiler.reserve_registers(4 + table_count)?;
+    for (slot, value) in [
+        Value::from_bool(false),
+        Value::from_bool(false),
+        Value::from_bool(false),
+        Value::from_i64(crate::vm::object::database_obj::DEFAULT_BUSY_TIMEOUT_MS),
+    ].into_iter().enumerate() {
+        let dst = window.register(slot)?;
+        let idx = ctx.add_constant(value);
+        compiler.emit(OpCode::LoadConst { dst, idx }, span);
+    }
+    let mut next_table = 4;
+    let saved_floor = compiler.reg_floor;
+    compiler.reg_floor = saved_floor.max(window.end());
+    let result = fields.into_iter().try_for_each(|(name, expression)| {
+        let slot = match ctx.interner.lookup(name) {
+            "engine" => 0,
+            "path" => 1,
+            "readonly" => 2,
+            "timeout" => 3,
+            _ => {
+                let slot = next_table;
+                next_table += 1;
+                slot
+            }
+        };
+        let dst = window.register(slot)?;
+        let src = emit_expression(compiler, expression, ctx)?;
+        if src != dst {
+            compiler.emit(OpCode::Move { dst, src }, span);
+        }
+        compiler.next_local = window.end();
+        Ok::<_, crate::compiler::CompileError>(())
+    });
+    compiler.reg_floor = saved_floor;
+    result?;
+    let dst = window.base();
+    compiler.emit(OpCode::DatabaseInit {
+        dst,
+        engine_src: dst,
+        path_src: window.register(1)?,
+        options_base_reg: window.register(2)?,
+        table_count: table_count as u32,
+    }, span);
+    compiler.next_local = usize::from(dst) + 1;
+    Ok(dst)
 }
