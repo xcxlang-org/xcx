@@ -1,5 +1,5 @@
 use crate::frontend::lexer::TokenKind;
-use crate::frontend::ast::{Stmt, StmtKind, Type};
+use crate::frontend::ast::{Stmt, StmtKind};
 use super::parser::Parser;
 
 impl<'a> Parser<'a> {
@@ -14,19 +14,29 @@ impl<'a> Parser<'a> {
         while self.current.kind != TokenKind::RightParen && self.current.kind != TokenKind::EOF {
             if self.current.kind == TokenKind::Arrow {
                 self.advance();
-                return_type = self.parse_type();
+                return_type = match self.parse_type() {
+                    Some(t) => Some(t),
+                    None => {
+                        self.error("Unknown return type. Valid types: i, f, s, b, date, json, array:<type>, set:<kind>, map:<type>, db, fiber:<type>.");
+                        return None;
+                    }
+                };
                 break;
             }
-            let ty = self.parse_type().unwrap_or(Type::Unknown);
+            let ty = match self.parse_type() {
+                Some(t) => t,
+                None => {
+                    self.error("Unknown parameter type. Parameters must be declared as 'type: name' (e.g. 'i: x'); valid types: i, f, s, b, date, json, array:<type>, set:<kind>, map:<type>, db, fiber:<type>.");
+                    return None;
+                }
+            };
             if self.current.kind == TokenKind::Colon {
-                self.advance(); 
+                self.advance();
                 let param_name = self.parse_identifier_as_string_id(false)?;
                 params.push((ty, param_name));
-            } else if let TokenKind::Identifier(id) = self.current.kind {
-                self.advance();
-                params.push((ty, id));
             } else {
-                break;
+                self.error("Parameter declarations must use 'type: name' (e.g. 'i: x').");
+                return None;
             }
             if self.current.kind == TokenKind::Comma { self.advance(); }
         }
@@ -41,7 +51,9 @@ impl<'a> Parser<'a> {
         while self.current.kind != TokenKind::RightBrace && self.current.kind != TokenKind::EOF {
             if let Some(stmt) = self.parse_statement() { body.push(stmt); } else { self.advance(); }
         }
-        if self.current.kind == TokenKind::RightBrace { self.advance(); if self.current.kind == TokenKind::Semicolon { self.advance(); } }
+        if !self.finish_definition("function") {
+            return None;
+        }
         Some(Stmt { kind: StmtKind::FunctionDef { name, params, return_type: return_type.map(Box::new), body }, span: start_span })
     }
 }
