@@ -1,7 +1,6 @@
 use crate::intern::{Interner};
 use super::token_kind::TokenKind;
 
-// Lookup table for XCX keywords.
 pub fn lookup(text: &str, interner: &mut Interner) -> TokenKind {
     let lower_text = text.to_lowercase();
 
@@ -36,6 +35,8 @@ pub fn lookup(text: &str, interner: &mut Interner) -> TokenKind {
         "elseif" | "elif" => TokenKind::ElseIf,
         "else" => TokenKind::Else,
         "end" => TokenKind::End,
+        "match" => TokenKind::Match,
+        "when" => TokenKind::When,
         "for" => TokenKind::For,
         "in" => TokenKind::In,
         "to" => TokenKind::To,
