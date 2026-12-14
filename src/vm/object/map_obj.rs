@@ -1,7 +1,6 @@
 use std::ops::{Deref, DerefMut};
 use crate::vm::value::Value;
 
-// Map object representation.
 pub struct MapObj {
     pub elements: Vec<(Value, Value)>,
 }
