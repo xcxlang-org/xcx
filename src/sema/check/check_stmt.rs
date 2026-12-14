@@ -18,11 +18,12 @@ impl<'a> Checker<'a> {
             StmtKind::Print(expr) | StmtKind::TerminalWrite(expr) => {
                 self.check_io_expr(expr, symbols, errors);
             }
-            StmtKind::Halt { message, .. } => {
-                self.check_halt(message, symbols, errors);
+            StmtKind::Halt { level, message, code, .. } => {
+                self.check_halt(level.clone(), message, code.as_deref_mut(), symbols, errors, &span);
             }
             StmtKind::FunctionDef { name, params, return_type, body } => {
-                self.check_func_def(name, params, return_type, body, symbols, errors);
+                self.check_reserved_cast_name(name, errors, &span);
+                self.check_func_def(name, params, return_type, body, symbols, errors, &span);
             }
             StmtKind::Return(expr) => {
                 self.check_return(expr, symbols, errors, &span);
@@ -33,11 +34,14 @@ impl<'a> Checker<'a> {
             StmtKind::If { condition, then_branch, else_ifs, else_branch } => {
                 self.check_if(condition, then_branch, else_ifs, else_branch, symbols, errors);
             }
+            StmtKind::Match { value, arms, else_arm, target, value_ty } => {
+                self.check_match(value, arms, else_arm, target, value_ty, symbols, errors);
+            }
             StmtKind::While { condition, body } => {
                 self.check_while(condition, body, symbols, errors);
             }
-            StmtKind::For { var_name, start, end, step, body, iter_type } => {
-                self.check_for(var_name, start, end, step, body, iter_type, symbols, errors, &span);
+            StmtKind::For { var_name, value_name, start, end, step, body, iter_type } => {
+                self.check_for(var_name, value_name, start, end, step, body, iter_type, symbols, errors, &span);
             }
             StmtKind::Break => {
                 if self.loop_depth == 0 {
@@ -54,7 +58,7 @@ impl<'a> Checker<'a> {
             }
             StmtKind::Include { .. } => {}
             StmtKind::FunctionCallStmt { name, args } => {
-                self.check_function_call_stmt(name, args, symbols, errors, &span);
+                self.check_function_call(name, args, symbols, errors, &span);
             }
             StmtKind::JsonBind { json, path, target } => {
                 self.check_json_bind(json, path, *target, symbols, errors, &span);
@@ -62,8 +66,8 @@ impl<'a> Checker<'a> {
             StmtKind::JsonInject { json, mapping, table } => {
                 self.check_json_inject(json, mapping, *table, symbols, errors, &span);
             }
-            StmtKind::FiberDef { name, params, return_type, body } => {
-                self.check_fiber_def(name, params, return_type, body, symbols, errors, &span);
+            StmtKind::FiberDef { name, params, return_type, body, halt_arms } => {
+                self.check_fiber_def(name, params, return_type, body, halt_arms, symbols, errors, &span);
             }
             StmtKind::FiberDecl { inner_type, name, fiber_name, args } => {
                 self.check_fiber_decl(inner_type, name, fiber_name, args, symbols, errors, &span);
@@ -80,11 +84,11 @@ impl<'a> Checker<'a> {
             StmtKind::DatabaseDecl { name, fields } => {
                 self.check_database_decl(name, fields, symbols, errors, &span);
             }
-            StmtKind::NetRequestStmt { method, url, headers, body, timeout, target } => {
-                self.check_net_request_stmt(method, url, headers, body, timeout, *target, symbols, errors);
+            StmtKind::NetRequestStmt { method, url, headers, body, timeout, binary, target } => {
+                self.check_net_request_stmt(method, url, headers, body, timeout, binary, *target, symbols, errors);
             }
-            StmtKind::Serve { port, host, workers, routes, .. } => {
-                self.check_serve(port, host, workers, routes, symbols, errors);
+            StmtKind::Serve { port, host, workers, routes, before, route_hooks, .. } => {
+                self.check_serve(port, host, workers, routes, before, route_hooks, symbols, errors);
             }
             StmtKind::Wait(expr) => {
                 self.check_wait(expr, symbols, errors);
