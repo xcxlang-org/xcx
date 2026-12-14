@@ -5,7 +5,6 @@ use crate::vm::value::{Value, TAG_STR, TAG_FLOAT, TAG_INT, TAG_BOOL, TAG_DATE};
 use crate::vm::object::{TableObj, RowObj, VMColumn, JoinPred};
 use crate::vm::core::executor::Executor;
 use crate::vm::core::vm::VM;
-use crate::vm::opcode::OpCode;
 
 #[derive(Clone, Copy)]
 pub struct HashableValue(pub Value);
@@ -29,6 +28,7 @@ impl std::hash::Hash for HashableValue {
             TAG_INT | TAG_BOOL | TAG_DATE | TAG_FLOAT => {
                 state.write_u64(self.0.bits);
             }
+            crate::vm::value::TAG_JSON if self.0.is_null() => state.write_u64(0),
             _ => {
                 state.write_u64(self.0.bits);
             }
@@ -64,7 +64,9 @@ pub fn join_tables(
             col.name.clone()
         };
         right_col_map.push(Some(out_cols.len()));
-        out_cols.push(VMColumn { name: out_name, ty: col.ty.clone(), is_auto: col.is_auto, is_pk: col.is_pk, is_unique: col.is_unique, default_sql: col.default_sql.clone(), default_const: col.default_const.clone(), default_str: col.default_str.clone() });
+        let mut column = col.clone();
+        column.name = out_name;
+        out_cols.push(column);
     }
     let left_rc  = Arc::new(RwLock::new(left.clone()));
     let right_rc = Arc::new(RwLock::new(right.clone()));
@@ -163,108 +165,4 @@ pub fn join_tables(
     TableObj { table_name: String::new(), columns: out_cols, rows: out_rows, sql_binding: None, sql_where: None, pending_op: None }
 }
 
-pub fn translate_filter_to_sql(executor: &Executor, func_idx: usize, cols: &[VMColumn], captures: &[Value]) -> Option<String> {
-    let chunk = &executor.ctx.functions[func_idx];
-    if chunk.bytecode.len() > 40 { return None; } 
-    
-    let mut reg_values: HashMap<u8, (Option<String>, Option<Value>)> = HashMap::new();
-    let row_reg = 0;
-
-    for (i, v) in captures.iter().enumerate() {
-        reg_values.insert((i + 1) as u8, (None, Some(*v)));
-    }
-
-    let mut final_col = None;
-    let mut final_op = None;
-    let mut final_val = None;
-
-    for instr in &*chunk.bytecode {
-        match *instr {
-            OpCode::Move { dst, src } => {
-                if let Some(val) = reg_values.get(&src).cloned() {
-                    reg_values.insert(dst, val);
-                }
-            }
-            OpCode::LoadConst { dst, idx } => {
-                let v = executor.ctx.constants[idx as usize];
-                reg_values.insert(dst, (None, Some(v)));
-            }
-            OpCode::MethodCallCustom { dst, method_name_idx, base, arg_count, .. } if arg_count == 0 => {
-                if base == row_reg {
-                    let name_val = executor.ctx.constants[method_name_idx as usize];
-                    let name = String::from_utf8_lossy(&name_val.as_string()).into_owned();
-                    if cols.iter().any(|c| c.name == name) {
-                        reg_values.insert(dst, (Some(name), None));
-                    }
-                }
-            }
-            OpCode::Equal { src1, src2, .. } |
-            OpCode::NotEqual { src1, src2, .. } |
-            OpCode::Greater { src1, src2, .. } |
-            OpCode::Less { src1, src2, .. } |
-            OpCode::GreaterEqual { src1, src2, .. } |
-            OpCode::LessEqual { src1, src2, .. } => {
-                let v1 = reg_values.get(&src1);
-                let v2 = reg_values.get(&src2);
-                
-                match (v1, v2) {
-                    (Some((Some(col), None)), Some((None, Some(val)))) => {
-                        final_col = Some(col.clone());
-                        final_op = Some(match instr {
-                            OpCode::Equal { .. } => "=",
-                            OpCode::NotEqual { .. } => "!=",
-                            OpCode::Greater { .. } => ">",
-                            OpCode::Less { .. } => "<",
-                            OpCode::GreaterEqual { .. } => ">=",
-                            OpCode::LessEqual { .. } => "<=",
-                            _ => "=",
-                        });
-                        final_val = Some(*val);
-                    }
-                    (Some((None, Some(val))), Some((Some(col), None))) => {
-                        final_col = Some(col.clone());
-                        final_op = Some(match instr {
-                            OpCode::Equal { .. } => "=",
-                            OpCode::NotEqual { .. } => "!=",
-                            OpCode::Greater { .. } => "<",
-                            OpCode::Less { .. } => ">",
-                            OpCode::GreaterEqual { .. } => "<=",
-                            OpCode::LessEqual { .. } => ">=",
-                            _ => "=",
-                        });
-                        final_val = Some(*val);
-                    }
-                    _ => {}
-                }
-            }
-            _ => {}
-        }
-    }
-
-    if let (Some(c), Some(o), Some(v)) = (final_col, final_op, final_val) {
-        if v.is_int() { return Some(format!("[{}] {} {}", c, o, v.as_i64())); }
-        if v.is_float() { return Some(format!("[{}] {} {}", c, o, v.as_f64())); }
-        if v.is_bool() { return Some(format!("[{}] {} {}", c, o, if v.as_bool() { 1 } else { 0 })); }
-        if v.is_string() { return Some(format!("[{}] {} '{}'", c, o, String::from_utf8_lossy(&v.as_string()).replace("'", "''"))); }
-    }
-    
-    None
-}
-
-pub fn sqlite_row_to_value(
-    row: &rusqlite::Row<'_>,
-    col_type: &crate::frontend::ast::Type,
-    index: usize,
-) -> Value {
-    match col_type {
-        crate::frontend::ast::Type::Int => Value::from_i64(row.get::<_, i64>(index).unwrap_or(0)),
-        crate::frontend::ast::Type::Float => Value::from_f64(row.get::<_, f64>(index).unwrap_or(0.0)),
-        crate::frontend::ast::Type::Bool => Value::from_bool(row.get::<_, i32>(index).unwrap_or(0) != 0),
-        crate::frontend::ast::Type::String => {
-            let s_val = row.get::<_, String>(index).unwrap_or_default();
-            Value::from_string(Arc::new(crate::vm::object::StringObj::new(s_val.into_bytes())))
-        }
-        _ => Value::from_bool(false),
-    }
-}
 
