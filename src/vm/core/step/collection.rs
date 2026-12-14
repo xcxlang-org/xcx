@@ -6,7 +6,7 @@ use crate::vm::core::vm::OpResult;
 use crate::vm::object::{StringObj, SetObj, TableObj, RowObj};
 use crate::vm::core::executor::Executor;
 
-pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpResult> {
+pub fn handle(exec: &mut Executor, op: OpCode, locals: &mut [Value], ip: usize) -> Option<OpResult> {
     match op {
         OpCode::ArrayInit { dst, base, count } => {
             let res = crate::vm::core::runtime_ops::RuntimeOps::array_init(&locals[base as usize..(base as usize + count as usize)]);
@@ -46,9 +46,6 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
                     c.unpack_ptr::<RwLock<crate::vm::object::ArrayObj>>() as *mut _;
                 let mut arr = unsafe { Arc::from_raw(arr_ptr) };
                 match Arc::get_mut(&mut arr) {
-                    // Sole owner: skip both the lock and the shared-read path.
-                    // from_raw took over the register's reference; into/forget
-                    // hands it back so the register keeps its refcount.
                     Some(lock) => {
                         let obj = lock.get_mut();
                         let len = obj.elements.len();
@@ -57,9 +54,10 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
                             unsafe { res.inc_ref(); }
                         } else {
                             std::mem::forget(arr);
-                            exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                            eprintln!("R303: Array index out of bounds: {} (Array length: {})", idx.as_i64(), len);
-                            return Some(OpResult::Halt);
+                            return Some(exec.raise_runtime_error(
+                                format!("R303: Array index out of bounds: {} (Array length: {})", idx.as_i64(), len),
+                                ip,
+                            ));
                         }
                         std::mem::forget(arr);
                     }
@@ -70,9 +68,10 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
                             res = arr_rd[i];
                             unsafe { res.inc_ref(); }
                         } else {
-                            exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                            eprintln!("R303: Array index out of bounds: {} (Array length: {})", idx.as_i64(), arr_rd.len());
-                            return Some(OpResult::Halt);
+                            return Some(exec.raise_runtime_error(
+                                format!("R303: Array index out of bounds: {} (Array length: {})", idx.as_i64(), arr_rd.len()),
+                                ip,
+                            ));
                         }
                     }
                 }
@@ -93,9 +92,10 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
                     let b = s.data[i];
                     res = Value::from_string(Arc::new(StringObj::new(vec![b])));
                 } else {
-                    exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    eprintln!("R303: String index out of bounds: {} (String length: {})", idx.as_i64(), s.data.len());
-                    return Some(OpResult::Halt);
+                    return Some(exec.raise_runtime_error(
+                        format!("R303: String index out of bounds: {} (String length: {})", idx.as_i64(), s.data.len()),
+                        ip,
+                    ));
                 }
             } else if c.is_json() {
                 let j = c.as_json();
@@ -114,9 +114,10 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
                             if i < a_read.len() {
                                 res = crate::vm::utils::json_val_to_value(&a_read[i]);
                             } else {
-                                exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                                eprintln!("R303: JSON array index out of bounds: {} (Array length: {})", idx.as_i64(), a_read.len());
-                                return Some(OpResult::Halt);
+                                return Some(exec.raise_runtime_error(
+                                    format!("R303: JSON array index out of bounds: {} (Array length: {})", idx.as_i64(), a_read.len()),
+                                    ip,
+                                ));
                             }
                         }
                     }
@@ -132,9 +133,10 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
                         row_idx: i as u32,
                     }));
                 } else {
-                    exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    eprintln!("R303: Table index out of bounds: {} (Table length: {})", idx.as_i64(), tbl_read.len());
-                    return Some(OpResult::Halt);
+                    return Some(exec.raise_runtime_error(
+                        format!("R303: Table index out of bounds: {} (Table length: {})", idx.as_i64(), tbl_read.len()),
+                        ip,
+                    ));
                 }
             }
 
@@ -159,9 +161,10 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
                             obj.elements[i] = val;
                         } else {
                             std::mem::forget(arr);
-                            exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                            eprintln!("R303: Array update index out of bounds: {}", idx.as_i64());
-                            return Some(OpResult::Halt);
+                            return Some(exec.raise_runtime_error(
+                                format!("R303: Array update index out of bounds: {}", idx.as_i64()),
+                                ip,
+                            ));
                         }
                         std::mem::forget(arr);
                     }
@@ -172,9 +175,10 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
                             unsafe { val.inc_ref(); arr_wr[i].dec_ref(); }
                             arr_wr[i] = val;
                         } else {
-                            exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                            eprintln!("R303: Array update index out of bounds: {}", idx.as_i64());
-                            return Some(OpResult::Halt);
+                            return Some(exec.raise_runtime_error(
+                                format!("R303: Array update index out of bounds: {}", idx.as_i64()),
+                                ip,
+                            ));
                         }
                     }
                 }
@@ -222,19 +226,22 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
                         if idx_usize < len {
                             crate::vm::core::runtime_ops::RuntimeOps::str_append_element(c, idx_usize, val);
                         } else {
-                            exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                            eprintln!("R303: Array update index out of bounds: {}", i);
-                            return Some(OpResult::Halt);
+                            return Some(exec.raise_runtime_error(
+                                format!("R303: Array update index out of bounds: {}", i),
+                                ip,
+                            ));
                         }
                     } else {
-                        exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        eprintln!("R303: Array update index out of bounds: {}", i);
-                        return Some(OpResult::Halt);
+                        return Some(exec.raise_runtime_error(
+                            format!("R303: Array update index out of bounds: {}", i),
+                            ip,
+                        ));
                     }
                 } else {
-                    exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    eprintln!("R303: Array update index is not an integer");
-                    return Some(OpResult::Halt);
+                    return Some(exec.raise_runtime_error(
+                        "R303: Array update index is not an integer".to_string(),
+                        ip,
+                    ));
                 }
             }
         }
@@ -296,31 +303,10 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
             locals[dst as usize] = res;
         }
         OpCode::RandomChoice { dst, src } => {
-            let col = locals[src as usize];
-            if col.is_ptr() {
-                let mut rng = rand::rng();
-                use rand::Rng;
-                let res = match col.tag {
-                    tag if tag == crate::vm::value::TAG_ARR as u64 => {
-                        let arr_rd = col.as_array();
-                        let arr = arr_rd.read();
-                        if arr.is_empty() { Value::from_bool(false) }
-                        else { let v = arr[rng.random_range(0..arr.len())]; unsafe { v.inc_ref(); } v }
-                    }
-                    tag if tag == crate::vm::value::TAG_SET as u64 => {
-                        let s_rd = col.as_set();
-                        let mut s_write = s_rd.write();
-                        if s_write.cache.is_none() {
-                            s_write.cache = Some(s_write.elements.iter().cloned().collect());
-                        }
-                        let cache = s_write.cache.as_ref().unwrap();
-                        if cache.is_empty() { Value::from_bool(false) }
-                        else { let v = cache[rng.random_range(0..cache.len())]; unsafe { v.inc_ref(); } v }
-                    }
-                    _ => Value::from_bool(false)
-                };
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = res;
+            let result = crate::runtime::builtin::random::choice(locals[src as usize]);
+            match result {
+                Ok(value) => unsafe { value.replace_at(&mut locals[dst as usize]); },
+                Err(message) => return Some(exec.raise_runtime_error(message.into(), ip)),
             }
         }
         OpCode::IntConcat { dst, src1, src2 } => {
@@ -410,7 +396,7 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
             let v_step_val = if v_has_step { locals[step as usize] } else { Value::from_i64(1) };
             
             let mut res_val = Value::from_bool(false);
-            crate::runtime::builtin::math::random::xcx_jit_random_int(
+            crate::runtime::ffi_helpers::math_ffi::xcx_jit_random_int(
                 &mut res_val, 
                 v_min_val.bits, v_min_val.tag,
                 v_max_val.bits, v_max_val.tag,
@@ -427,7 +413,7 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
             let v_step_val = if v_has_step { locals[step as usize] } else { Value::from_f64(1.0) };
             
             let mut res_val = Value::from_bool(false);
-            crate::runtime::builtin::math::random::xcx_jit_random_float(
+            crate::runtime::ffi_helpers::math_ffi::xcx_jit_random_float(
                 &mut res_val, 
                 v_min_val.bits, v_min_val.tag,
                 v_max_val.bits, v_max_val.tag,
@@ -472,54 +458,64 @@ pub fn handle(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpRes
                 table.rows.extend(row_copy);
             }
         }
-        OpCode::TableCloneSkeleton { dst, src } => {
-            let src_val = locals[src as usize];
-            if src_val.is_table() {
-                let t_rc = src_val.as_table();
-                let t_read = t_rc.read();
-                let res = Value::from_table(Arc::new(RwLock::new(TableObj {
-                    table_name: t_read.table_name.clone(),
-                    columns: t_read.columns.clone(),
-                    rows: Vec::new(),
-                    sql_binding: t_read.sql_binding.clone(),
-                    sql_where: None,
-                    pending_op: None,
-                })));
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = res;
-            }
-        }
         OpCode::TableInitRow { tbl_dst, base, col_count: _ } => {
-            let tbl_val = locals[tbl_dst as usize];
-            if tbl_val.is_table() {
-                let tbl = tbl_val.as_table();
-                let cols = {
-                    let r = tbl.read();
-                    r.columns.clone()
-                };
-                let row_idx = {
-                    let r = tbl.read();
-                    r.len()
-                };
-                let start = base as usize;
-                let mut current_offset = 0;
-                let mut row = Vec::with_capacity(cols.len());
-                for c in 0..cols.len() {
-                    if cols[c].is_auto {
-                        row.push(Value::from_i64(row_idx as i64 + 1));
-                      } else {
-                          let val = locals[start + current_offset];
-                          if val.is_ptr() { unsafe { val.inc_ref(); } }
-                          row.push(val);
-                          current_offset += 1;
-                      }
-                  }
-                  tbl.write().rows.extend(row);
-              }
-          }
+            table_init_row(tbl_dst, base, locals);
+        }
         _ => return None,
     }
     Some(OpResult::Continue)
+}
+
+
+pub fn table_begin(dst: u8, skeleton_val: Value, locals: &mut [Value]) -> OpResult {
+    if skeleton_val.is_table() {
+        let s_rc = skeleton_val.as_table();
+        let s_read = s_rc.read();
+        let res = Value::from_table(Arc::new(RwLock::new(TableObj {
+            table_name: s_read.table_name.clone(),
+            columns: s_read.columns.clone(),
+            rows: Vec::new(),
+            sql_binding: s_read.sql_binding.clone(),
+            sql_where: None,
+            pending_op: None,
+        })));
+        unsafe { locals[dst as usize].dec_ref(); }
+        locals[dst as usize] = res;
+        OpResult::Continue
+    } else {
+        OpResult::Halt
+    }
+}
+
+
+pub fn table_init_row(tbl_dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
+    let tbl_val = locals[tbl_dst as usize];
+    if tbl_val.is_table() {
+        let tbl = tbl_val.as_table();
+        let cols = {
+            let r = tbl.read();
+            r.columns.clone()
+        };
+        let row_idx = {
+            let r = tbl.read();
+            r.len()
+        };
+        let start = base as usize;
+        let mut current_offset = 0;
+        let mut row = Vec::with_capacity(cols.len());
+        for c in 0..cols.len() {
+            if cols[c].is_auto {
+                row.push(Value::from_i64(row_idx as i64 + 1));
+              } else {
+                  let val = locals[start + current_offset];
+                  if val.is_ptr() { unsafe { val.inc_ref(); } }
+                  row.push(val);
+                  current_offset += 1;
+              }
+          }
+          tbl.write().rows.extend(row);
+      }
+    OpResult::Continue
 }
 
 pub fn handle_table_init(exec: &Executor, op: OpCode, locals: &mut [Value]) -> Option<OpResult> {
@@ -540,23 +536,7 @@ pub fn handle_table_init(exec: &Executor, op: OpCode, locals: &mut [Value]) -> O
         }
         OpCode::TableBegin { dst, skeleton_idx } => {
             let skeleton_val = exec.ctx.constants[skeleton_idx as usize];
-            if skeleton_val.is_table() {
-                let s_rc = skeleton_val.as_table();
-                let s_read = s_rc.read();
-                let res = Value::from_table(Arc::new(RwLock::new(TableObj {
-                    table_name: s_read.table_name.clone(),
-                    columns: s_read.columns.clone(),
-                    rows: Vec::new(),
-                    sql_binding: s_read.sql_binding.clone(),
-                    sql_where: None,
-                    pending_op: None,
-                })));
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = res;
-                return Some(OpResult::Continue);
-            } else {
-                return Some(OpResult::Halt);
-            }
+            return Some(table_begin(dst, skeleton_val, locals));
         }
         _ => None,
     }
