@@ -1,7 +1,7 @@
 use crate::frontend::ast::{Type, Expr, DatabaseOpKind};
 use crate::sema::symbol::symbol_table::SymbolTable;
 use crate::sema::error::type_error::TypeError;
-use crate::sema::error::error_kind::TypeErrorKind;
+use crate::sema::error::error_kind::{TypeErrorKind, D401_MESSAGE};
 use crate::intern::StringId;
 use crate::error::span::Span;
 use super::checker::Checker;
@@ -29,7 +29,7 @@ impl<'a> Checker<'a> {
         let val_ty = self.check_expr_with_context(value, symbols, errors, if var_ty != Type::Unknown { Some(var_ty.clone()) } else { None });
         if let Type::DatabaseOperation(crate::frontend::ast::DatabaseOpKind::Remove, _) = val_ty {
             errors.push(TypeError { 
-                kind: TypeErrorKind::Other("Rule D401: remove() requires .where() filter. Cannot assign incomplete operation.".to_string()), 
+                kind: TypeErrorKind::Other(format!("{}. Cannot assign incomplete operation.", D401_MESSAGE)),
                 span: value.span.clone() 
             });
         }
@@ -57,7 +57,7 @@ impl<'a> Checker<'a> {
         let ty = self.check_expr(expr, symbols, errors);
         if let Type::DatabaseOperation(DatabaseOpKind::Remove, _) = ty {
             errors.push(TypeError { 
-                kind: TypeErrorKind::Other("Rule D401: remove() requires .where() filter".to_string()), 
+                kind: TypeErrorKind::Other(D401_MESSAGE.to_string()),
                 span: expr.span.clone() 
             });
         }
