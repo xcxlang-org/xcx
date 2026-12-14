@@ -34,6 +34,7 @@ pub(crate) fn get_default_value(ty: &Type, ctx: &mut CompileContext) -> Value {
                     Some(crate::frontend::ast::DefaultConst::Str(id)) => Some(ctx.interner.lookup(*id).to_string()),
                     _ => None,
                 },
+                foreign_key: None,
             }).collect();
 
             Value::from_table(Arc::new(RwLock::new(
@@ -52,6 +53,7 @@ pub(crate) fn get_default_value(ty: &Type, ctx: &mut CompileContext) -> Value {
         Type::Unknown => Value::from_i64(0),
         Type::Fiber(_) => Value::from_bool(false),
         Type::Database => Value::from_bool(false),
+        Type::Mail => unreachable!("mail handles require an initializer"),
         Type::DatabaseOperation(_, _) => Value::from_bool(false),
     }
 }
