@@ -9,10 +9,7 @@ pub fn emit_load_const(
     val_idx: u32,
     constants: &[crate::vm::value::Value],
 ) {
-    if !ctx.should_skip_dec_ref(dst) {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
+    ctx.release_local(symbols, dst);
 
     let val = constants[val_idx as usize];
     if val.is_int() || val.is_bool() || val.is_float() {
@@ -51,16 +48,15 @@ pub fn emit_move(
         emit_conditional_inc_ref(ctx, symbols, sv_bits, sv_tag);
     }
 
-    if !ctx.should_skip_dec_ref(dst) {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
+    ctx.release_local(symbols, dst);
 
     let c = ctx.register_const[src as usize];
     let ty = ctx.known_types[src as usize];
+    let zero_test = ctx.remainder_zero_tests[src as usize];
     ctx.def_local(dst, sv_bits, sv_tag);
     ctx.register_const[dst as usize] = c;
     ctx.known_types[dst as usize] = ty;
+    ctx.remainder_zero_tests[dst as usize] = zero_test;
 }
 
 
@@ -75,25 +71,15 @@ pub fn emit_get_var(
     let (g_bits, g_tag) = ctx.use_global(idx);
     let global_is_int = ctx.global_is_int(idx);
 
-    // `elide_inc` is only set when a following specialized MethodCall
-    // consumes this register as receiver and result. Update/Set/Push never
-    // release the receiver (the inc would leak — see `getvar_inc_elidable`);
-    // Get branches release it via their dst-dec_ref, which is skipped
-    // through `unowned_recv_regs` instead. Either way no inc is needed.
     if !global_is_int && !elide_inc {
         emit_conditional_inc_ref(ctx, symbols, g_bits, g_tag);
     }
 
-    if !ctx.should_skip_dec_ref(dst) && !global_is_int {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
+    ctx.release_local(symbols, dst);
 
     ctx.def_local(dst, g_bits, g_tag);
 
-    // Must be set after def_local — def_local clears the borrow bit for the
-    // redefined register. The bit then survives until the consumer
-    // MethodCall defines the register again.
+
     if elide_inc {
         ctx.unowned_recv_regs[dst as usize] = true;
     }
@@ -167,10 +153,7 @@ pub fn emit_row_get(
     let idx_val = ctx.b.ins().iconst(types::I32, col_idx as i64);
     let (res_bits, res_tag) = ctx.call_ffi_value(symbols.xcx_jit_row_get, &[rv_bits, rv_tag, idx_val]);
 
-    if !ctx.should_skip_dec_ref(dst) {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
+    ctx.release_local(symbols, dst);
 
     ctx.def_local(dst, res_bits, res_tag);
 }
@@ -187,24 +170,6 @@ pub fn emit_table_push_row(
     ctx.b.ins().call(symbols.xcx_jit_table_push_row, &[tv_bits, tv_tag, rv_bits, rv_tag]);
 }
 
-pub fn emit_table_clone_skeleton(
-    ctx: &mut CodegenCtx,
-    symbols: &super::symbols::ImportedSymbols,
-    dst_reg: u8,
-    src_reg: u8,
-) {
-    let (sv_bits, sv_tag) = ctx.use_local(src_reg);
-    
-    let (res_bits, res_tag) = ctx.call_ffi_value(symbols.xcx_jit_table_clone_skeleton, &[sv_bits, sv_tag]);
-    
-    if !ctx.should_skip_dec_ref(dst_reg) {
-        let (old_bits, old_tag) = ctx.use_local(dst_reg);
-        emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
-    
-    ctx.def_local(dst_reg, res_bits, res_tag);
-}
-
 pub fn emit_json_bind_local(
     ctx: &mut CodegenCtx,
     symbols: &super::symbols::ImportedSymbols,
@@ -215,12 +180,11 @@ pub fn emit_json_bind_local(
     let (jv_bits, jv_tag) = ctx.use_local(json_reg);
     let (pv_bits, pv_tag) = ctx.use_local(path_reg);
 
+    ctx.mark_jit_ip();
     let (res_bits, res_tag) = ctx.call_ffi_value(symbols.xcx_jit_json_bind, &[jv_bits, jv_tag, pv_bits, pv_tag]);
+    ctx.emit_halt_poll(symbols);
 
-    if !ctx.should_skip_dec_ref(dst) {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
+    ctx.release_local(symbols, dst);
 
     ctx.def_local(dst, res_bits, res_tag);
 }
@@ -235,7 +199,9 @@ pub fn emit_json_bind_global(
     let (jv_bits, jv_tag) = ctx.use_local(json_reg);
     let (pv_bits, pv_tag) = ctx.use_local(path_reg);
 
+    ctx.mark_jit_ip();
     let (res_bits, res_tag) = ctx.call_ffi_value(symbols.xcx_jit_json_bind, &[jv_bits, jv_tag, pv_bits, pv_tag]);
+    ctx.emit_halt_poll(symbols);
 
     let (old_bits, old_tag) = ctx.use_global(idx);
     emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
