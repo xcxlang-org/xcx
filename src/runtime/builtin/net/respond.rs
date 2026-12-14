@@ -3,7 +3,6 @@ use crate::vm::value::Value;
 use crate::vm::core::vm::OpResult;
 use crate::vm::utils::json::value_to_json;
 
-/// Responds to an incoming HTTP request (server-side).
 pub fn respond_impl(status: u32, body_val: Value, headers: Value, http_req: Option<Arc<std::sync::Mutex<Option<tiny_http::Request>>>>) -> OpResult {
     let (body_bytes, _is_binary) = if body_val.is_string() {
         (Arc::new(body_val.as_string().data.clone()), true)
@@ -29,9 +28,6 @@ pub fn respond_impl(status: u32, body_val: Value, headers: Value, http_req: Opti
                     .with_status_code(status);
             
                 let mut ct_set = false;
-                let mut cors_orig = false;
-                let mut cors_meth = false;
-                let mut cors_head = false;
                 
                 if headers.is_map() {
                     let map_rc = headers.as_map();
@@ -41,9 +37,6 @@ pub fn respond_impl(status: u32, body_val: Value, headers: Value, http_req: Opti
                         let vs = v.as_string_lossy();
                         match ks.to_lowercase().as_str() {
                             "content-type" => { ct_set = true; }
-                            "access-control-allow-origin" => { cors_orig = true; }
-                            "access-control-allow-methods" => { cors_meth = true; }
-                            "access-control-allow-headers" => { cors_head = true; }
                             _ => {}
                         }
                         if let Ok(h) = tiny_http::Header::from_bytes(ks.as_bytes(), vs.as_bytes()) {
@@ -62,9 +55,6 @@ pub fn respond_impl(status: u32, body_val: Value, headers: Value, http_req: Opti
                                 let vs = v.as_string_lossy();
                                 match ks.to_lowercase().as_str() {
                                     "content-type" => { ct_set = true; }
-                                    "access-control-allow-origin" => { cors_orig = true; }
-                                    "access-control-allow-methods" => { cors_meth = true; }
-                                    "access-control-allow-headers" => { cors_head = true; }
                                     _ => {}
                                 }
                                 if let Ok(h) = tiny_http::Header::from_bytes(ks.as_bytes(), vs.as_bytes()) {
@@ -77,15 +67,6 @@ pub fn respond_impl(status: u32, body_val: Value, headers: Value, http_req: Opti
                 
                 if !ct_set {
                     response = response.with_header(tiny_http::Header::from_bytes(&b"Content-Type"[..], &b"application/json"[..]).unwrap());
-                }
-                if !cors_orig {
-                    response = response.with_header(tiny_http::Header::from_bytes(&b"Access-Control-Allow-Origin"[..], &b"*"[..]).unwrap());
-                }
-                if !cors_meth {
-                    response = response.with_header(tiny_http::Header::from_bytes(&b"Access-Control-Allow-Methods"[..], &b"GET, POST, OPTIONS, DELETE, PATCH"[..]).unwrap());
-                }
-                if !cors_head {
-                    response = response.with_header(tiny_http::Header::from_bytes(&b"Access-Control-Allow-Headers"[..], &b"Content-Type, Authorization, X-CSRF-TOKEN"[..]).unwrap());
                 }
                 
                 match request.respond(response) {
