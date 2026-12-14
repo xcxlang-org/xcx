@@ -20,6 +20,11 @@ impl<'a> Checker<'a> {
     ) {
         let name_str_raw = self.interner.lookup(*name);
         let name_str = name_str_raw.trim().to_string();
+        if **ty == Type::Mail && value.is_none() {
+            errors.push(TypeError {
+                kind: TypeErrorKind::Other("[S504] A mail handle requires an initializer".into()), span: *span,
+            });
+        }
         if symbols.has(&name_str) {
             errors.push(TypeError {
                 kind: TypeErrorKind::RedefinedVariable(name_str.clone()),
@@ -43,12 +48,21 @@ impl<'a> Checker<'a> {
                         **ty = val_ty.clone();
                     }
                 }
+                if let (Type::Map(expected_key, expected_value), Type::Map(actual_key, actual_value)) = (&**ty, &val_ty) {
+                    let key = if **expected_key == Type::Unknown { actual_key.clone() } else { expected_key.clone() };
+                    let value = if **expected_value == Type::Unknown { actual_value.clone() } else { expected_value.clone() };
+                    **ty = Type::Map(key, value);
+                }
             }
             if **ty == Type::Unknown {
                 **ty = val_ty;
             }
         }
         let var_ty = *ty.clone();
+        let domains = if var_ty == Type::Mail && !self.assignments.contains(name) {
+            value.as_deref().and_then(|value| self.known_mail_domains(value, symbols))
+        } else { None };
+        if let Some(domains) = domains { symbols.set_mail_domains(name_str.clone(), domains); }
         symbols.define(name_str, var_ty, is_const);
     }
 
