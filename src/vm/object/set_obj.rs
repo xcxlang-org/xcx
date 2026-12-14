@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 use crate::vm::value::Value;
 
-// Set object representation.
 #[derive(Debug, Clone)]
 pub struct SetObj {
     pub elements: BTreeSet<Value>,
