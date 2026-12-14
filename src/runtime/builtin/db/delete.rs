@@ -9,31 +9,22 @@ impl Executor {
         if args.is_empty() { return OpResult::Halt; }
         
         if args[0].is_table() {
-            let table_rc = args[0].as_table();
-            {
-                let mut table = table_rc.write();
-                table.pending_op = Some(crate::vm::opcode::MethodKind::Remove);
-                table.sql_binding = Some(crate::vm::object::SqlBinding {
-                    table_name: table.table_name.clone(),
-                    db_conn: db_rc.conn.clone(),
-                });
-            }
-            // Return the table so .where() can be called
-            let res = args[0];
-            unsafe { res.inc_ref(); }
+            let mut table = args[0].as_table().read().clone();
+            table.pending_op = Some(crate::vm::opcode::MethodKind::Remove);
+            table.sql_binding = Some(crate::vm::object::SqlBinding {
+                table_name: table.table_name.clone(),
+                db_conn: db_rc.conn.clone(),
+            });
+            let res = Value::from_table(Arc::new(parking_lot::RwLock::new(table)));
             unsafe { locals[dst as usize].dec_ref(); }
             locals[dst as usize] = res;
             return OpResult::Continue;
         }
 
         let sql = args[0].to_string();
-        let conn_guard = db_rc.conn.lock();
-        let Some(conn) = conn_guard.as_ref() else {
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            eprintln!("R401: database connection is closed{}", self.current_span_info(ip));
-            unsafe { locals[dst as usize].dec_ref(); }
-            locals[dst as usize] = Value::from_bool(false);
-            return OpResult::Halt;
+        let conn = match db_rc.conn.open() {
+            Ok(connection) => connection,
+            Err(error) => return self.raise_runtime_error(error, ip),
         };
         match conn.execute(&sql, []) {
             Ok(affected) => {
