@@ -5,6 +5,7 @@ use super::primitive;
 
 pub fn is_compatible(expected: &Type, actual: &Type) -> bool {
     if actual == &Type::Unknown || expected == &Type::Unknown || expected == actual { return true; }
+    if expected == &Type::Mail || actual == &Type::Mail { return false; }
     if expected == &Type::Json || actual == &Type::Json { return true; }
     if let (Type::Builtin(id1), Type::Builtin(id2)) = (expected, actual) {
         return id1 == id2;
