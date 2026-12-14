@@ -1,424 +1,337 @@
+use std::borrow::Cow;
 use std::collections::HashMap;
-use crate::intern::StringId;
-use super::hir::{
-    HirFunc, HirStmt, HirStmtKind, HirExpr, HirExprKind, HirLocalDef,
-};
 
-pub fn run_inliner_pass(funcs: &mut HashMap<u32, HirFunc>) {
-    let mut func_indices = HashMap::new();
-    for (&id, func) in funcs.iter() {
-        func_indices.insert(func.name, id);
-    }
+use crate::intern::{Interner, StringId};
+use crate::sema::types::Type;
 
-    for depth in 0..3 {
-        let mut changed = false;
-        let mut updated_funcs = HashMap::new();
+use super::hir::{HirArgument, HirBranch, HirBranchGroup, HirExpr, HirExprKind, HirFunc, HirLocalDef, HirStmt, HirStmtKind};
+use super::inline_policy::{calculate_func_cost, should_inline};
 
-        for (&id, func) in funcs.iter() {
-            let mut next_local = func.locals.len() as u32;
-            let mut new_locals = Vec::new();
-            let mut new_body = Vec::new();
-
-            for stmt in &func.body {
-                new_body.extend(inline_in_stmt(
-                    stmt.clone(),
-                    funcs,
-                    &func_indices,
-                    &mut next_local,
-                    func,
-                    depth,
-                    &mut new_locals,
-                    false,
-                ));
-            }
-
-            if !new_locals.is_empty() {
-                changed = true;
-                let mut updated_func = func.clone();
-                updated_func.body = new_body;
-                updated_func.locals.extend(new_locals);
-                updated_funcs.insert(id, updated_func);
-            }
-        }
-
-        for (id, updated_func) in updated_funcs {
-            funcs.insert(id, updated_func);
-        }
-
-        if !changed {
-            break;
-        }
+pub fn run_inliner_pass(funcs: &mut HashMap<u32, HirFunc>, interner: &Interner) {
+    let rounds = InlinePlan::new(funcs, interner).rounds;
+    for round in rounds {
+        funcs.extend(round.into_iter().map(|(id, version)| (id, version.function)));
     }
 }
 
-fn inline_in_block(
-    stmts: Vec<HirStmt>,
-    funcs: &HashMap<u32, HirFunc>,
-    func_indices: &HashMap<StringId, u32>,
-    next_local: &mut u32,
-    caller: &HirFunc,
-    depth: usize,
-    new_locals: &mut Vec<HirLocalDef>,
-    in_loop: bool,
-) -> Vec<HirStmt> {
-    let mut result = Vec::new();
-    for stmt in stmts {
-        result.extend(inline_in_stmt(
-            stmt,
-            funcs,
-            func_indices,
-            next_local,
+pub(crate) struct InlinePlan<'a> {
+    original: &'a HashMap<u32, HirFunc>,
+    function_indices: HashMap<StringId, u32>,
+    original_costs: HashMap<u32, usize>,
+    where_method: Option<StringId>,
+    rounds: Vec<HashMap<u32, InlineVersion>>,
+}
+
+struct InlineVersion {
+    function: HirFunc,
+    added_cost: usize,
+    site_count: usize,
+}
+
+impl<'a> InlinePlan<'a> {
+    pub(crate) fn new(original: &'a HashMap<u32, HirFunc>, interner: &Interner) -> Self {
+        let mut plan = Self {
+            original,
+            function_indices: original.iter().map(|(&id, function)| (function.name, id)).collect(),
+            original_costs: original.iter().map(|(&id, function)| (id, calculate_func_cost(function))).collect(),
+            where_method: interner.get_id("where"),
+            rounds: Vec::new(),
+        };
+        for depth in 0..3 {
+            let round: HashMap<_, _> = original.keys().filter_map(|&id| {
+                let (caller, _) = plan.function_at(id, depth);
+                plan.expand(caller, depth, None).map(|version| (id, version))
+            }).collect();
+            if round.is_empty() {
+                break;
+            }
+            plan.rounds.push(round);
+        }
+        plan
+    }
+
+    pub(crate) fn full(&self, id: u32) -> Option<&HirFunc> {
+        self.rounds.iter().rev().find_map(|round| round.get(&id)).map(|version| &version.function)
+    }
+
+    pub(crate) fn select_fitting_sites<E>(
+        &self,
+        id: u32,
+        mut fits: impl FnMut(&HirFunc) -> Result<bool, E>,
+    ) -> Result<Cow<'_, HirFunc>, E> {
+        let mut function = Cow::Borrowed(&self.original[&id]);
+        for depth in 0..self.rounds.len() {
+            let Some(proposal) = self.expand(&function, depth, None) else {
+                continue;
+            };
+            let mut selected = vec![false; proposal.site_count];
+            let mut pending = vec![(0..proposal.site_count, Some(proposal))];
+            let mut accepted = None;
+
+            while let Some((sites, proposal)) = pending.pop() {
+                selected[sites.clone()].fill(true);
+                let candidate = proposal.unwrap_or_else(|| {
+                    self.expand(&function, depth, Some(&selected)).expect("selected inline sites must exist")
+                });
+                if fits(&candidate.function)? {
+                    accepted = Some(candidate.function);
+                } else {
+                    selected[sites.clone()].fill(false);
+                    if sites.len() > 1 {
+                        let middle = sites.start + sites.len() / 2;
+                        pending.push((middle..sites.end, None));
+                        pending.push((sites.start..middle, None));
+                    }
+                }
+            }
+            if let Some(accepted) = accepted {
+                function = Cow::Owned(accepted);
+            }
+        }
+        Ok(function)
+    }
+
+    fn function_at(&self, id: u32, depth: usize) -> (&HirFunc, usize) {
+        let mut function = &self.original[&id];
+        let mut cost = self.original_costs[&id];
+        for version in self.rounds[..depth].iter().filter_map(|round| round.get(&id)) {
+            function = &version.function;
+            cost += version.added_cost;
+        }
+        (function, cost)
+    }
+
+    fn expand(&self, caller: &HirFunc, depth: usize, selected: Option<&[bool]>) -> Option<InlineVersion> {
+        let mut inliner = Inliner {
+            plan: self,
             caller,
             depth,
-            new_locals,
-            in_loop,
-        ));
-    }
-    result
-}
-
-fn inline_in_stmt(
-    mut stmt: HirStmt,
-    funcs: &HashMap<u32, HirFunc>,
-    func_indices: &HashMap<StringId, u32>,
-    next_local: &mut u32,
-    caller: &HirFunc,
-    depth: usize,
-    new_locals: &mut Vec<HirLocalDef>,
-    in_loop: bool,
-) -> Vec<HirStmt> {
-    let mut prepended = Vec::new();
-
-    match &mut stmt.kind {
-        HirStmtKind::ExprStmt(expr) => {
-            prepended = extract_calls_from_expr(expr, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
+            next_local: caller.locals.len() as u32,
+            new_locals: Vec::new(),
+            branch: None,
+            new_branch_groups: Vec::new(),
+            added_cost: 0,
+            site_count: 0,
+            selected,
+            changed: false,
+        };
+        let mut body = caller.body.clone();
+        inliner.inline_block(&mut body, false);
+        if !inliner.changed {
+            return None;
         }
-        HirStmtKind::VarDecl { value, .. } => {
-            if let Some(val) = value {
-                prepended = extract_calls_from_expr(val, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-            }
-        }
-        HirStmtKind::Assign { value, .. } => {
-            prepended = extract_calls_from_expr(value, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-        }
-        HirStmtKind::AssignGlobal { value, .. } => {
-            prepended = extract_calls_from_expr(value, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-        }
-        HirStmtKind::Print(expr) => {
-            prepended = extract_calls_from_expr(expr, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-        }
-        HirStmtKind::TerminalWrite(expr) => {
-            prepended = extract_calls_from_expr(expr, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-        }
-        HirStmtKind::Return(expr) => {
-            if let Some(e) = expr {
-                prepended = extract_calls_from_expr(e, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-            }
-        }
-        HirStmtKind::Wait(expr) => {
-            prepended = extract_calls_from_expr(expr, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-        }
-        HirStmtKind::Yield { value, .. } => {
-            prepended = extract_calls_from_expr(value, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-        }
-        HirStmtKind::YieldFrom(expr) => {
-            prepended = extract_calls_from_expr(expr, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-        }
-        HirStmtKind::FunctionCallStmt { name, args } => {
-            for arg in args.iter_mut() {
-                prepended.extend(extract_calls_from_expr(
-                    arg.expr_mut(),
-                    funcs,
-                    func_indices,
-                    next_local,
-                    caller,
-                    depth,
-                    new_locals,
-                    in_loop,
-                ));
-            }
-            if let Some(&callee_id) = func_indices.get(name) {
-                if let Some(callee) = funcs.get(&callee_id) {
-                    if super::inline_policy::should_inline(callee, caller, depth, in_loop) {
-                        let (inline_stmts, result_local) = super::inline::inline_call_site(callee, args, *next_local);
-                        for local in &callee.locals {
-                            new_locals.push(local.clone());
-                        }
-                        new_locals.push(HirLocalDef {
-                            name: callee.name,
-                            ty: callee.return_type.clone().unwrap_or(crate::sema::types::Type::Int),
-                            is_const: false,
-                        });
-                        *next_local = result_local + 1;
-                        prepended.extend(inline_stmts);
-                        return prepended;
-                    }
-                }
-            }
-        }
-        HirStmtKind::If { condition, then_branch, else_ifs, else_branch } => {
-            prepended = extract_calls_from_expr(condition, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-            *then_branch = inline_in_block(
-                std::mem::take(then_branch),
-                funcs,
-                func_indices,
-                next_local,
-                caller,
-                depth,
-                new_locals,
-                in_loop,
-            );
-            for (cond, branch) in else_ifs {
-                let cond_prepended = extract_calls_from_expr(cond, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-                *branch = inline_in_block(
-                    std::mem::take(branch),
-                    funcs,
-                    func_indices,
-                    next_local,
-                    caller,
-                    depth,
-                    new_locals,
-                    in_loop,
-                );
-                prepended.extend(cond_prepended);
-            }
-            if let Some(branch) = else_branch {
-                *branch = inline_in_block(
-                    std::mem::take(branch),
-                    funcs,
-                    func_indices,
-                    next_local,
-                    caller,
-                    depth,
-                    new_locals,
-                    in_loop,
-                );
-            }
-        }
-        HirStmtKind::While { condition, body } => {
-            prepended = extract_calls_from_expr(condition, funcs, func_indices, next_local, caller, depth, new_locals, in_loop);
-            *body = inline_in_block(
-                std::mem::take(body),
-                funcs,
-                func_indices,
-                next_local,
-                caller,
-                depth,
-                new_locals,
-                true,
-            );
-        }
-        HirStmtKind::For { start, end, step, body, .. } => {
-            prepended.extend(extract_calls_from_expr(start, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            prepended.extend(extract_calls_from_expr(end, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            if let Some(s) = step {
-                prepended.extend(extract_calls_from_expr(s, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            }
-            *body = inline_in_block(
-                std::mem::take(body),
-                funcs,
-                func_indices,
-                next_local,
-                caller,
-                depth,
-                new_locals,
-                true,
-            );
-        }
-        HirStmtKind::InlineBlock { stmts, .. } => {
-            *stmts = inline_in_block(
-                std::mem::take(stmts),
-                funcs,
-                func_indices,
-                next_local,
-                caller,
-                depth,
-                new_locals,
-                in_loop,
-            );
-        }
-        // Bypasses statements containing no function calls to inline:
-        // Break, Continue, YieldVoid, Input, Halt, Include, FiberDecl, DatabaseDecl
-        _ => {}
-    }
-
-    if prepended.is_empty() {
-        vec![stmt]
-    } else {
-        let mut block_stmts = prepended;
-        block_stmts.push(stmt);
-        block_stmts
+        let mut function = caller.clone();
+        function.body = body;
+        function.locals.extend(inliner.new_locals);
+        function.branch_groups.extend(inliner.new_branch_groups);
+        Some(InlineVersion { function, added_cost: inliner.added_cost, site_count: inliner.site_count })
     }
 }
 
-fn extract_calls_from_expr(
-    expr: &mut HirExpr,
-    funcs: &HashMap<u32, HirFunc>,
-    func_indices: &HashMap<StringId, u32>,
-    next_local: &mut u32,
-    caller: &HirFunc,
+struct Inliner<'a, 'program> {
+    plan: &'a InlinePlan<'program>,
+    caller: &'a HirFunc,
     depth: usize,
-    new_locals: &mut Vec<HirLocalDef>,
-    in_loop: bool,
-) -> Vec<HirStmt> {
-    let mut stmts = Vec::new();
-    match &mut expr.kind {
-        HirExprKind::FunctionCall { name, args } => {
-            for arg in args.iter_mut() {
-                stmts.extend(extract_calls_from_expr(
-                    arg.expr_mut(),
-                    funcs,
-                    func_indices,
-                    next_local,
-                    caller,
-                    depth,
-                    new_locals,
-                    in_loop,
-                ));
+    next_local: u32,
+    new_locals: Vec<HirLocalDef>,
+    branch: Option<HirBranch>,
+    new_branch_groups: Vec<HirBranchGroup>,
+    added_cost: usize,
+    site_count: usize,
+    selected: Option<&'a [bool]>,
+    changed: bool,
+}
+
+impl Inliner<'_, '_> {
+    fn inline_call(
+        &mut self,
+        name: StringId,
+        arguments: &[HirArgument],
+        in_loop: bool,
+    ) -> Option<(Vec<HirStmt>, Option<Type>)> {
+        let &id = self.plan.function_indices.get(&name)?;
+        let (callee, callee_cost) = self.plan.function_at(id, self.depth);
+        if !should_inline(callee, self.caller, self.depth, in_loop, callee_cost) {
+            return None;
+        }
+        let site = self.site_count;
+        self.site_count += 1;
+        if self.selected.is_some_and(|selected| !selected[site]) {
+            return None;
+        }
+
+        let first_group = self.caller.branch_groups.len() + self.new_branch_groups.len();
+        let relocate = |branch: Option<HirBranch>| {
+            branch.map(|branch| HirBranch { group: first_group + branch.group, arm: branch.arm }).or(self.branch)
+        };
+        let statements = super::inline::inline_call_site(callee, arguments, self.next_local, first_group);
+        self.new_locals.extend(callee.locals.iter().cloned().map(|mut local| {
+            local.branch = relocate(local.branch);
+            local
+        }));
+        self.new_branch_groups.extend(callee.branch_groups.iter().map(|group| HirBranchGroup {
+            parent: relocate(group.parent),
+            arm_count: group.arm_count,
+        }));
+        self.next_local += callee.locals.len() as u32;
+        self.added_cost += callee_cost + callee.params.len();
+        self.changed = true;
+        Some((statements, callee.return_type.clone()))
+    }
+
+    fn inline_block(&mut self, statements: &mut [HirStmt], in_loop: bool) {
+        for statement in statements {
+            self.inline_statement(statement, in_loop);
+        }
+    }
+
+    fn inline_branch(&mut self, branch: HirBranch, statements: &mut [HirStmt], in_loop: bool) {
+        let parent = self.branch.replace(branch);
+        self.inline_block(statements, in_loop);
+        self.branch = parent;
+    }
+
+    fn inline_statement(&mut self, statement: &mut HirStmt, in_loop: bool) {
+        match &mut statement.kind {
+            HirStmtKind::ExprStmt(expression)
+            | HirStmtKind::Assign { value: expression, .. }
+            | HirStmtKind::AssignGlobal { value: expression, .. }
+            | HirStmtKind::Print(expression)
+            | HirStmtKind::TerminalWrite(expression)
+            | HirStmtKind::Wait(expression)
+            | HirStmtKind::Yield { value: expression, .. }
+            | HirStmtKind::YieldFrom(expression) => self.inline_expression(expression, in_loop),
+            HirStmtKind::VarDecl { value, .. } | HirStmtKind::Return(value) => {
+                if let Some(expression) = value {
+                    self.inline_expression(expression, in_loop);
+                }
             }
-            if let Some(&callee_id) = func_indices.get(name) {
-                if let Some(callee) = funcs.get(&callee_id) {
-                    if super::inline_policy::should_inline(callee, caller, depth, in_loop) {
-                        let (inline_stmts, result_local) = super::inline::inline_call_site(callee, args, *next_local);
+            HirStmtKind::FunctionCallStmt { name, args } => {
+                self.inline_arguments(args, in_loop);
+                if let Some((stmts, _)) = self.inline_call(*name, args, in_loop) {
+                    statement.kind = HirStmtKind::InlineBlock { stmts };
+                }
+            }
+            HirStmtKind::If { group, condition, then_branch, else_ifs, else_branch } => {
+                self.inline_expression(condition, in_loop);
+                self.inline_branch(HirBranch { group: *group, arm: 0 }, then_branch, in_loop);
+                for (index, (condition, branch)) in else_ifs.iter_mut().enumerate() {
+                    self.inline_expression(condition, in_loop);
+                    self.inline_branch(HirBranch { group: *group, arm: index + 1 }, branch, in_loop);
+                }
+                if let Some(branch) = else_branch {
+                    self.inline_branch(HirBranch { group: *group, arm: else_ifs.len() + 1 }, branch, in_loop);
+                }
+            }
+            HirStmtKind::While { condition, body } => {
+                self.inline_expression(condition, in_loop);
+                self.inline_block(body, true);
+            }
+            HirStmtKind::For { start, end, step, body, .. } => {
+                self.inline_expression(start, in_loop);
+                self.inline_expression(end, in_loop);
+                if let Some(step) = step {
+                    self.inline_expression(step, in_loop);
+                }
+                self.inline_block(body, true);
+            }
+            HirStmtKind::InlineBlock { stmts, .. } => self.inline_block(stmts, in_loop),
+            _ => {}
+        }
+    }
 
-                        for local in &callee.locals {
-                            new_locals.push(local.clone());
-                        }
-                        new_locals.push(HirLocalDef {
-                            name: callee.name,
-                            ty: callee.return_type.clone().unwrap_or(crate::sema::types::Type::Int),
-                            is_const: false,
-                        });
+    fn inline_arguments(&mut self, arguments: &mut [HirArgument], in_loop: bool) {
+        for argument in arguments {
+            self.inline_expression(argument.expr_mut(), in_loop);
+        }
+    }
 
-                        *next_local = result_local + 1;
-                        expr.kind = HirExprKind::Local(result_local);
-                        stmts.extend(inline_stmts);
+    fn inline_expression(&mut self, expression: &mut HirExpr, in_loop: bool) {
+        match &mut expression.kind {
+            HirExprKind::FunctionCall { name, args } => {
+                self.inline_arguments(args, in_loop);
+                if let Some((stmts, return_type)) = self.inline_call(*name, args, in_loop) {
+                    self.added_cost += 1;
+                    expression.kind = HirExprKind::InlineBlock { stmts, return_type };
+                }
+            }
+            HirExprKind::InlineBlock { stmts, .. } => self.inline_block(stmts, in_loop),
+            HirExprKind::Binary { left, right, .. } => {
+                self.inline_expression(left, in_loop);
+                self.inline_expression(right, in_loop);
+            }
+            HirExprKind::Unary { right, .. }
+            | HirExprKind::MemberAccess { receiver: right, .. }
+            | HirExprKind::RandomChoice { set: right }
+            | HirExprKind::As { expr: right, .. }
+            | HirExprKind::Yield(right) => self.inline_expression(right, in_loop),
+            HirExprKind::ArrayLiteral { elements }
+            | HirExprKind::ArrayOrSetLiteral { elements }
+            | HirExprKind::TerminalCommand(_, elements)
+            | HirExprKind::Tuple(elements) => {
+                for element in elements {
+                    self.inline_expression(element, in_loop);
+                }
+            }
+            HirExprKind::MethodCall { receiver, method, args, .. } => {
+                self.inline_expression(receiver, in_loop);
+                if Some(*method) != self.plan.where_method {
+                    self.inline_arguments(args, in_loop);
+                }
+            }
+            HirExprKind::Index { receiver, index } => {
+                self.inline_expression(receiver, in_loop);
+                self.inline_expression(index, in_loop);
+            }
+            HirExprKind::SetLiteral { elements, range, .. } => {
+                for element in elements {
+                    self.inline_expression(element, in_loop);
+                }
+                if let Some(range) = range {
+                    self.inline_expression(&mut range.start, in_loop);
+                    self.inline_expression(&mut range.end, in_loop);
+                    if let Some(step) = &mut range.step {
+                        self.inline_expression(step, in_loop);
                     }
                 }
             }
-        }
-        HirExprKind::Binary { left, right, .. } => {
-            stmts.extend(extract_calls_from_expr(left, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            stmts.extend(extract_calls_from_expr(right, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-        }
-        HirExprKind::Unary { right, .. } => {
-            stmts.extend(extract_calls_from_expr(right, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-        }
-        HirExprKind::ArrayLiteral { elements } => {
-            for e in elements {
-                stmts.extend(extract_calls_from_expr(e, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            }
-        }
-        HirExprKind::MethodCall { receiver, args, .. } => {
-            stmts.extend(extract_calls_from_expr(receiver, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            for arg in args {
-                stmts.extend(extract_calls_from_expr(
-                    arg.expr_mut(),
-                    funcs,
-                    func_indices,
-                    next_local,
-                    caller,
-                    depth,
-                    new_locals,
-                    in_loop,
-                ));
-            }
-        }
-        HirExprKind::Index { receiver, index } => {
-            stmts.extend(extract_calls_from_expr(receiver, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            stmts.extend(extract_calls_from_expr(index, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-        }
-        HirExprKind::MemberAccess { receiver, .. } => {
-            stmts.extend(extract_calls_from_expr(receiver, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-        }
-        HirExprKind::SetLiteral { elements, range, .. } => {
-            for e in elements {
-                stmts.extend(extract_calls_from_expr(e, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            }
-            if let Some(r) = range {
-                stmts.extend(extract_calls_from_expr(&mut r.start, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-                stmts.extend(extract_calls_from_expr(&mut r.end, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-                if let Some(s) = &mut r.step {
-                    stmts.extend(extract_calls_from_expr(s, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
+            HirExprKind::RandomInt { min, max, step }
+            | HirExprKind::RandomFloat { min, max, step } => {
+                self.inline_expression(min, in_loop);
+                self.inline_expression(max, in_loop);
+                if let Some(step) = step {
+                    self.inline_expression(step, in_loop);
                 }
             }
-        }
-        HirExprKind::ArrayOrSetLiteral { elements } => {
-            for e in elements {
-                stmts.extend(extract_calls_from_expr(e, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            }
-        }
-        HirExprKind::RandomChoice { set } => {
-            stmts.extend(extract_calls_from_expr(set, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-        }
-        HirExprKind::RandomInt { min, max, step } => {
-            stmts.extend(extract_calls_from_expr(min, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            stmts.extend(extract_calls_from_expr(max, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            if let Some(s) = step {
-                stmts.extend(extract_calls_from_expr(s, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            }
-        }
-        HirExprKind::RandomFloat { min, max, step } => {
-            stmts.extend(extract_calls_from_expr(min, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            stmts.extend(extract_calls_from_expr(max, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            if let Some(s) = step {
-                stmts.extend(extract_calls_from_expr(s, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            }
-        }
-        HirExprKind::MapLiteral { elements, .. } => {
-            for (k, v) in elements {
-                stmts.extend(extract_calls_from_expr(k, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-                stmts.extend(extract_calls_from_expr(v, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-            }
-        }
-        HirExprKind::TableLiteral { rows, .. } => {
-            for row in rows {
-                for e in row {
-                    stmts.extend(extract_calls_from_expr(e, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
+            HirExprKind::MapLiteral { elements, .. } => {
+                for (key, value) in elements {
+                    self.inline_expression(key, in_loop);
+                    self.inline_expression(value, in_loop);
                 }
             }
-        }
-        HirExprKind::DatabaseLiteral(elements) => {
-            for (_, e) in elements {
-                stmts.extend(extract_calls_from_expr(e, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
+            HirExprKind::TableLiteral { rows, .. } => {
+                for value in rows.iter_mut().flatten() {
+                    self.inline_expression(value, in_loop);
+                }
             }
-        }
-        HirExprKind::TerminalCommand(_, args) => {
-            for e in args {
-                stmts.extend(extract_calls_from_expr(e, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
+            HirExprKind::DatabaseLiteral(elements) => {
+                for (_, value) in elements {
+                    self.inline_expression(value, in_loop);
+                }
             }
-        }
-        HirExprKind::Lambda { body, .. } => {
-            stmts.extend(extract_calls_from_expr(body, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-        }
-        HirExprKind::Tuple(elements) => {
-            for e in elements {
-                stmts.extend(extract_calls_from_expr(e, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
+            HirExprKind::MailLiteral { fields, .. } => {
+                for (_, value) in fields {
+                    self.inline_expression(value, in_loop);
+                }
             }
-        }
-        HirExprKind::ModuleCall { args, .. } => {
-            for arg in args {
-                stmts.extend(extract_calls_from_expr(
-                    arg.expr_mut(),
-                    funcs,
-                    func_indices,
-                    next_local,
-                    caller,
-                    depth,
-                    new_locals,
-                    in_loop,
-                ));
+            HirExprKind::ModuleCall { args, .. } => self.inline_arguments(args, in_loop),
+            HirExprKind::DateFrom { value, format } => {
+                self.inline_expression(value, in_loop);
+                if let Some(format) = format {
+                    self.inline_expression(format, in_loop);
+                }
             }
+            _ => {}
         }
-        HirExprKind::As { expr, .. } => {
-            stmts.extend(extract_calls_from_expr(expr, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-        }
-        HirExprKind::Yield(expr) => {
-            stmts.extend(extract_calls_from_expr(expr, funcs, func_indices, next_local, caller, depth, new_locals, in_loop));
-        }
-        // Bypasses leaf node expressions that cannot contain nested expressions or function calls:
-        // IntLiteral, FloatLiteral, StringLiteral, BoolLiteral, Local, Global, RawBlock, DateLiteral, Tag
-        _ => {}
     }
-    stmts
 }
