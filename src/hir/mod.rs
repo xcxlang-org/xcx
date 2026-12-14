@@ -2,12 +2,12 @@ pub mod hir;
 pub mod lower;
 pub mod lower_expr;
 pub mod lower_stmt;
+pub mod lower_match;
 pub mod inline;
 pub mod inline_policy;
 pub mod pass;
 pub mod compile_hir;
 pub mod compile_expr;
-pub mod compile_expr_special;
 
 pub use hir::{
     HirLocal, HirBinOp, HirUnOp, HirArgument, HirParam, HirLocalDef, HirRange,
