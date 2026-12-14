@@ -39,8 +39,7 @@ impl Executor {
             locals[dst as usize] = res;
             OpResult::Continue
         } else {
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            OpResult::Halt
+            self.raise_runtime_error(format!("R303: Table index out of bounds: {} (Table length: {})", idx, t.len()), 0)
         }
     }
 
@@ -65,8 +64,7 @@ impl Executor {
                     unsafe { locals[dst as usize].dec_ref(); }
                     locals[dst as usize] = val;
                 } else {
-                    self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    return OpResult::Halt;
+                    return self.raise_runtime_error(format!("R404: Column '{}' not found on table '{}'", col_name, t.table_name), _ip);
                 }
             }
             MethodKind::Set => {
@@ -74,36 +72,38 @@ impl Executor {
                 let val = args[1];
                 let mut t = r.table.write();
                 if let Some(ci) = t.columns.iter().position(|c| c.name == col_name) {
-                    unsafe { val.inc_ref(); }
                     let cell_idx = r.row_idx as usize * t.columns.len() + ci;
-                    let old = t.rows[cell_idx];
-                    t.rows[cell_idx] = val;
-                    unsafe { old.dec_ref(); }
+                    let Some(old) = t.rows.get(cell_idx).copied() else {
+                        return self.raise_runtime_error("R404: table row no longer exists".into(), _ip);
+                    };
                     
                     if let Some(binding) = &t.sql_binding {
-                        let pk_idx = t.columns.iter().position(|c| c.is_pk);
-                        if let Some(pki) = pk_idx {
-                            let pk_val = t.rows[r.row_idx as usize * t.columns.len() + pki];
-                            let sql = format!("UPDATE [{}] SET [{}] = ? WHERE [{}] = ?", binding.table_name, col_name, t.columns[pki].name);
-                            let conn_guard = binding.db_conn.lock();
-                            let mut prepared = conn_guard.as_ref().and_then(|c| c.prepare(&sql).ok());
-                            if let (_conn, Some(stmt)) = (conn_guard.as_ref(), prepared.as_mut()) {
-                                for (i, v) in [val, pk_val].iter().enumerate() {
-                                    if v.is_int() { let _ = stmt.raw_bind_parameter(i + 1, v.as_i64()); }
-                                    else if v.is_float() { let _ = stmt.raw_bind_parameter(i + 1, v.as_f64()); }
-                                    else if v.is_bool() { let _ = stmt.raw_bind_parameter(i + 1, if v.as_bool() { 1 } else { 0 }); }
-                                    else { let _ = stmt.raw_bind_parameter(i + 1, v.to_string()); }
-                                }
-                                let _ = stmt.raw_execute();
-                            }
+                        use crate::vm::object::sql_filter::quote_identifier;
+                        let Some(pki) = t.columns.iter().position(|column| column.is_pk) else {
+                            return self.raise_runtime_error("R403: updating a SQLite row requires its primary key".into(), _ip);
+                        };
+                        let pk_val = t.rows[r.row_idx as usize * t.columns.len() + pki];
+                        let sql = format!("UPDATE {} SET {} = ? WHERE {} = ?",
+                            quote_identifier(&binding.table_name), quote_identifier(&col_name),
+                            quote_identifier(&t.columns[pki].name));
+                        let connection = match binding.db_conn.open() {
+                            Ok(connection) => connection,
+                            Err(error) => return self.raise_runtime_error(error, _ip),
+                        };
+                        match connection.execute(&sql, [val.to_sql_value(), pk_val.to_sql_value()]) {
+                            Ok(1) => {}
+                            Ok(_) => return self.raise_runtime_error("R403: SQLite row no longer exists".into(), _ip),
+                            Err(error) => return self.raise_runtime_error(format!("R403: DB write error: {error}"), _ip),
                         }
                     }
+                    unsafe { val.inc_ref(); }
+                    t.rows[cell_idx] = val;
+                    unsafe { old.dec_ref(); }
                     let res = Value::from_bool(true);
                     unsafe { locals[dst as usize].dec_ref(); }
                     locals[dst as usize] = res;
                 } else {
-                    self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    return OpResult::Halt;
+                    return self.raise_runtime_error(format!("R404: Column '{}' not found on table '{}'", col_name, t.table_name), _ip);
                 }
             }
             MethodKind::ToJson => {
@@ -111,7 +111,7 @@ impl Executor {
                 let mut obj = Vec::new();
                 let cols_len = t.columns.len();
                 for (i, col) in t.columns.iter().enumerate() {
-                    obj.push((crate::vm::object::intern_key(col.name.clone()), value_to_json(&t.rows[r.row_idx as usize * cols_len + i])));
+                    obj.push((crate::vm::object::intern_key(&col.name), value_to_json(&t.rows[r.row_idx as usize * cols_len + i])));
                 }
                 let res = Value::from_json(Arc::new(JsonObj::new(crate::vm::object::JsonVal::Object(Arc::new(RwLock::new(obj))))));
                 unsafe { locals[dst as usize].dec_ref(); }
@@ -129,9 +129,8 @@ impl Executor {
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = res;
             }
-            _ => { 
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                return OpResult::Halt; 
+            _ => {
+                return self.raise_runtime_error(format!("Method {:?} not supported for Row", kind), _ip);
             }
         }
         OpResult::Continue
@@ -155,8 +154,7 @@ impl Executor {
             locals[dst as usize] = val;
             OpResult::Continue
         } else {
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            OpResult::Halt
+            self.raise_runtime_error(format!("R404: Column '{}' not found on table '{}'", col_name, t.table_name), 0)
         }
     }
 }
