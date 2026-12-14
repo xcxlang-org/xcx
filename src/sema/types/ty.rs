@@ -40,6 +40,7 @@ pub enum Type {
     Date,
     Table(super::table_type::TableType),
     Database,
+    Mail,
     DatabaseOperation(DatabaseOpKind, super::table_type::TableType),
 
 
@@ -62,6 +63,7 @@ impl std::fmt::Display for Type {
             Type::Date => write!(f, "date"),
             Type::Table(_) => write!(f, "table"),
             Type::Database => write!(f, "database"),
+            Type::Mail => write!(f, "mail"),
             Type::DatabaseOperation(kind, _) => write!(f, "database_op:{:?}", kind),
             Type::Json => write!(f, "json"),
             Type::Builtin(_) => write!(f, "builtin"),
