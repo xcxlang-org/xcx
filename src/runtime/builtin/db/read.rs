@@ -1,147 +1,141 @@
 use std::sync::Arc;
+
 use parking_lot::RwLock;
-use crate::vm::core::vm::OpResult;
+use rusqlite::types::{Value as SqlValue, ValueRef};
+
+use crate::frontend::ast::Type;
 use crate::vm::Executor;
+use crate::vm::core::vm::OpResult;
+use crate::vm::object::{DatabaseObj, JsonObj, JsonVal, StringObj, TableObj, VMColumn};
+use crate::vm::object::sql_filter::quote_identifier;
 use crate::vm::value::Value;
-use crate::vm::object::{DatabaseObj, TableObj, StringObj};
 
 impl Executor {
-    pub fn handle_database_read(&mut self, dst: u8, db_rc: Arc<DatabaseObj>, args: &[Value], ip: usize, locals: &mut [Value]) -> OpResult {
-        if args.is_empty() { return OpResult::Continue; }
-        
-        let mut sql: String;
-        let mut params_vals: Vec<Value> = Vec::new();
-        let mut target_table: Option<Arc<RwLock<TableObj>>> = None;
-        let mut is_raw = false;
-
-        match args.len() {
-            1 => {
-                if args[0].is_table() {
-                    let table_rc = args[0].as_table();
-                    let table = table_rc.read();
-                    sql = format!("SELECT * FROM [{}]", table.table_name);
-                    if let Some(w) = &table.sql_where {
-                        sql.push_str(" WHERE ");
-                        sql.push_str(w);
-                    }
-                    target_table = Some(table_rc.clone());
-                } else {
-                    sql = args[0].to_string();
-                    is_raw = true;
-                }
+    pub fn handle_database_read(&mut self, dst: u8, db: Arc<DatabaseObj>, args: &[Value], ip: usize, locals: &mut [Value]) -> OpResult {
+        let (schema, statement, arguments) = match args {
+            [schema] if schema.is_table() => (Some(schema.as_table()), None, None),
+            [schema, statement, rest @ ..] if schema.is_table() && rest.len() <= 1 => {
+                (Some(schema.as_table()), Some(statement.to_string()), rest.first())
             }
-            2 | 3 => {
-                if args[0].is_table() {
-                    target_table = Some(args[0].as_table().clone());
-                    sql = args[1].to_string();
-                    if args.len() == 3 && args[2].is_array() {
-                        let arr_rc = args[2].as_array();
-                        params_vals = arr_rc.read().elements.clone();
-                    }
-                } else {
-                    sql = args[0].to_string();
-                    if args[1].is_array() {
-                        let arr_rc = args[1].as_array();
-                        params_vals = arr_rc.read().elements.clone();
-                    }
-                    is_raw = true;
-                }
-            }
-            _ => { return OpResult::Halt; }
-        }
-
-        let conn_guard = db_rc.conn.lock();
-        let Some(conn) = conn_guard.as_ref() else {
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            eprintln!("R401: database connection is closed{}", self.current_span_info(ip));
-            return OpResult::Halt;
+            [statement, rest @ ..] if rest.len() <= 1 => (None, Some(statement.to_string()), rest.first()),
+            _ => return self.raise_runtime_error("R403: invalid database read arguments".into(), ip),
         };
-        match conn.prepare(&sql) {
-            Ok(mut stmt) => {
-                let col_count = stmt.column_count();
-                let mut xrows = Vec::new();
-                let mut jrows = Vec::new();
-
-                let col_names: Vec<String> = (0..col_count).map(|i| stmt.column_name(i).unwrap_or("unknown").to_string()).collect();
-                let params: Vec<Box<dyn rusqlite::ToSql>> = params_vals.iter().map(|v| Box::new(v.to_sql_value()) as Box<dyn rusqlite::ToSql>).collect();
-                let rusql_params = rusqlite::params_from_iter(params);
-
-                let mut rows_iter = match stmt.query(rusql_params) {
-                    Ok(i) => i,
-                    Err(e) => {
-                        self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        eprintln!("R403: DB query error: {}{}", e, self.current_span_info(ip));
-                        return OpResult::Halt;
-                    }
-                };
-
-                while let Ok(Some(row)) = rows_iter.next() {
-                    if is_raw {
-                        let mut jrow = Vec::new();
-                        for i in 0..col_count {
-                            let name = Arc::new(col_names[i].clone());
-                            if let Ok(v) = row.get::<_, i64>(i) { jrow.push((name, crate::vm::object::JsonVal::Int(v))); }
-                            else if let Ok(v) = row.get::<_, f64>(i) { jrow.push((name, crate::vm::object::JsonVal::Float(v))); }
-                            else if let Ok(v) = row.get::<_, String>(i) { jrow.push((name, crate::vm::object::JsonVal::String(Arc::new(crate::vm::object::StringObj::new(v.into_bytes()))))); }
-                            else if let Ok(v) = row.get::<_, bool>(i) { jrow.push((name, crate::vm::object::JsonVal::Bool(v))); }
-                            else { jrow.push((name, crate::vm::object::JsonVal::Null)); }
-                        }
-                        jrows.push(crate::vm::object::JsonVal::Object(Arc::new(parking_lot::RwLock::new(jrow))));
-                    } else {
-                        let mut xrow = Vec::new();
-                        for i in 0..col_count {
-                            if let Ok(v) = row.get::<_, i64>(i) { xrow.push(Value::from_i64(v)); }
-                            else if let Ok(v) = row.get::<_, f64>(i) { xrow.push(Value::from_f64(v)); }
-                            else if let Ok(v) = row.get::<_, String>(i) { xrow.push(Value::from_string(Arc::new(StringObj::new(v.into_bytes())))); }
-                            else {
-                                // SQL NULL → documented default of the column's
-                                // declared type (database.md, @optional Behavior);
-                                // bool false when the column is not in the skeleton.
-                                xrow.push(Self::null_default(&col_names[i], target_table.as_ref())
-                                    .unwrap_or_else(|| Value::from_bool(false)));
-                            }
-                        }
-                        xrows.extend(xrow);
-                    }
+        let mut parameters = match arguments.map(super::parameters::bind).transpose() {
+            Ok(parameters) => parameters.unwrap_or_default(),
+            Err(error) => return self.raise_runtime_error(error, ip),
+        };
+        let schema = schema.as_ref().map(|schema| schema.read());
+        let sql = match statement {
+            Some(sql) => sql,
+            None => {
+                let schema = schema.as_deref().unwrap();
+                let mut sql = format!("SELECT * FROM {}", quote_identifier(&schema.table_name));
+                if let Some(filter) = &schema.sql_where {
+                    sql.push_str(" WHERE ");
+                    sql.push_str(&filter.expression);
+                    parameters.extend(filter.parameters.iter().cloned());
                 }
-
-                if is_raw {
-                    let res = Value::from_json(Arc::new(crate::vm::object::JsonObj::new(crate::vm::object::JsonVal::Array(Arc::new(parking_lot::RwLock::new(jrows))))));
-                    unsafe { locals[dst as usize].dec_ref(); }
-                    locals[dst as usize] = res;
-                } else if let Some(tt) = target_table {
-                    let mut t = tt.read().clone();
-                    t.rows = xrows;
-                    let res = Value::from_table(Arc::new(RwLock::new(t)));
-                    unsafe { locals[dst as usize].dec_ref(); }
-                    locals[dst as usize] = res;
-                }
+                sql
             }
-            Err(e) => {
-                eprintln!("R403: DB query prepare error: {}{}", e, self.current_span_info(ip));
+        };
+        let connection = match db.conn.open() {
+            Ok(connection) => connection,
+            Err(error) => return self.raise_runtime_error(error, ip),
+        };
+        match select(&connection, &sql, &parameters, schema.as_deref()) {
+            Ok(value) => {
                 unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = Value::from_bool(false);
-                return OpResult::Continue;
+                locals[dst as usize] = value;
+                OpResult::Continue
+            }
+            Err(error) => self.raise_runtime_error(format!("R403: {error}"), ip),
+        }
+    }
+}
+
+pub(crate) fn select(
+    connection: &rusqlite::Connection,
+    sql: &str,
+    parameters: &[SqlValue],
+    schema: Option<&TableObj>,
+) -> Result<Value, String> {
+    let mut statement = connection.prepare(sql).map_err(|error| format!("DB query prepare error: {error}"))?;
+    let names = statement.column_names().into_iter().map(str::to_owned).collect::<Vec<_>>();
+    let mut rows = statement.query(rusqlite::params_from_iter(parameters)).map_err(query_error)?;
+    if let Some(schema) = schema {
+        let columns = names.into_iter().map(|name| {
+            schema.columns.iter().find(|column| column.name.eq_ignore_ascii_case(&name))
+                .cloned()
+                .unwrap_or_else(|| VMColumn::untyped(name.clone()))
+        }).collect();
+        let mut table = TableObj {
+            table_name: schema.table_name.clone(),
+            columns,
+            rows: Vec::new(),
+            sql_binding: schema.sql_binding.clone(),
+            sql_where: schema.sql_where.clone(),
+            pending_op: None,
+        };
+        while let Some(row) = rows.next().map_err(query_error)? {
+            for (index, column) in table.columns.iter().enumerate() {
+                table.rows.push(typed_value(row, index, column)?);
             }
         }
-    OpResult::Continue
+        Ok(Value::from_table(Arc::new(RwLock::new(table))))
+    } else {
+        let names: Vec<_> = names.into_iter().map(Arc::new).collect();
+        let mut result = Vec::new();
+        while let Some(row) = rows.next().map_err(query_error)? {
+            let mut fields = Vec::with_capacity(names.len());
+            for (index, name) in names.iter().enumerate() {
+                let value = match row.get_ref(index).map_err(query_error)? {
+                    ValueRef::Null | ValueRef::Blob(_) => JsonVal::Null,
+                    ValueRef::Integer(value) => JsonVal::Int(value),
+                    ValueRef::Real(value) => JsonVal::Float(value),
+                    ValueRef::Text(value) => JsonVal::String(Arc::new(StringObj::new(value.to_vec()))),
+                };
+                fields.push((Arc::clone(name), value));
+            }
+            result.push(JsonVal::Object(Arc::new(RwLock::new(fields))));
+        }
+        Ok(Value::from_json(Arc::new(JsonObj::new(JsonVal::Array(Arc::new(RwLock::new(result)))))))
+    }
 }
 
-/// database.md, @optional Behavior: SQL NULL reads back as the column's
-/// declared-type default ("" for `s`, 0 for `i`, …). `false` (the historic
-/// fallback) only when the column is not present in the table skeleton.
-fn null_default(name: &str, table: Option<&Arc<RwLock<TableObj>>>) -> Option<Value> {
-    use crate::frontend::ast::Type;
-    let table = table?;
-    let binding = table.read();
-    let col = binding.columns.iter().find(|c| c.name == name)?;
-    Some(match col.ty {
-        Type::Int => Value::from_i64(0),
-        Type::Float => Value::from_f64(0.0),
-        Type::String => Value::from_string(Arc::new(StringObj::new(Vec::new()))),
-        Type::Bool => Value::from_bool(false),
-        Type::Date => Value::from_date(0),
-        _ => Value::from_bool(false),
-    })
+fn query_error(error: rusqlite::Error) -> String {
+    format!("DB query error: {error}")
 }
+
+fn typed_value(row: &rusqlite::Row<'_>, index: usize, column: &VMColumn) -> Result<Value, String> {
+    let raw = row.get_ref(index).map_err(query_error)?;
+    if raw == ValueRef::Null {
+        return Ok(match column.ty {
+            Type::Int => Value::from_i64(0),
+            Type::Float => Value::from_f64(0.0),
+            Type::String => Value::from_string(Arc::new(StringObj::new(Vec::new()))),
+            Type::Date => Value::from_date(0),
+            _ => Value::from_bool(false),
+        });
+    }
+    let value = match column.ty {
+        Type::Int => row.get::<_, i64>(index).map(Value::from_i64),
+        Type::Float => row.get::<_, f64>(index).map(Value::from_f64),
+        Type::Bool => row.get::<_, i64>(index).map(|value| Value::from_bool(value != 0)),
+        Type::String => row.get::<_, String>(index)
+            .map(|value| Value::from_string(Arc::new(StringObj::new(value.into_bytes())))),
+        Type::Date => {
+            return row.get::<_, String>(index).map_err(|error| error.to_string())
+                .and_then(|value| crate::runtime::builtin::date::sql::parse_date(&value)
+                    .ok_or_else(|| "unparseable date text".to_owned()))
+                .map(Value::from_date)
+                .map_err(|error| format!("invalid SQL date in column '{}': {error}", column.name));
+        }
+        _ => Ok(match raw {
+            ValueRef::Integer(value) => Value::from_i64(value),
+            ValueRef::Real(value) => Value::from_f64(value),
+            ValueRef::Text(value) => Value::from_string(Arc::new(StringObj::new(value.to_vec()))),
+            _ => Value::from_bool(false),
+        }),
+    };
+    value.map_err(|error| format!("invalid SQL value in column '{}': {error}", column.name))
 }
