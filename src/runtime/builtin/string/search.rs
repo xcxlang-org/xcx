@@ -3,7 +3,14 @@ use crate::vm::object::StringObj;
 use crate::vm::core::vm::OpResult;
 use crate::vm::core::executor::Executor;
 use crate::vm::opcode::MethodKind;
-use crate::vm::value::{Value, TAG_STR};
+use crate::vm::value::Value;
+
+pub(crate) fn search_index(haystack: &[u8], needle: &[u8], reverse: bool) -> i64 {
+    let haystack = String::from_utf8_lossy(haystack);
+    let needle = String::from_utf8_lossy(needle);
+    let offset = if reverse { haystack.rfind(needle.as_ref()) } else { haystack.find(needle.as_ref()) };
+    offset.map_or(-1, |offset| haystack[..offset].chars().count() as i64)
+}
 
 impl Executor {
     pub fn handle_string_search<'a>(
@@ -16,40 +23,19 @@ impl Executor {
         locals: &mut [Value],
     ) -> OpResult {
         match kind {
-            MethodKind::IndexOf => {
-                let s_lossy = String::from_utf8_lossy(&s);
-                let res = if let Some(v) = args.first() {
-                    if v.is_ptr() && v.tag == TAG_STR {
-                        let sub_bytes = v.as_string();
-                        let sub = String::from_utf8_lossy(&sub_bytes);
-                        let idx = s_lossy.find(sub.as_ref()).map(|i| i as i64).unwrap_or(-1);
-                        Value::from_i64(idx)
-                    } else { Value::from_i64(-1) }
-                } else { Value::from_i64(-1) };
+            MethodKind::IndexOf | MethodKind::LastIndexOf => {
+                let index = args.first().filter(|value| value.is_string()).map_or(-1, |value| {
+                    search_index(s, &value.as_string(), kind == MethodKind::LastIndexOf)
+                });
                 unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = res;
-            }
-            MethodKind::LastIndexOf => {
-                let s_lossy = String::from_utf8_lossy(&s);
-                let res = if let Some(v) = args.first() {
-                    if v.is_ptr() && v.tag == TAG_STR {
-                        let sub_bytes = v.as_string();
-                        let sub = String::from_utf8_lossy(&sub_bytes);
-                        let idx = s_lossy.rfind(sub.as_ref()).map(|i| i as i64).unwrap_or(-1);
-                        Value::from_i64(idx)
-                    } else { Value::from_i64(-1) }
-                } else { Value::from_i64(-1) };
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = res;
+                locals[dst as usize] = Value::from_i64(index);
             }
             MethodKind::Replace => {
                 if args.len() != 2 { return OpResult::Halt; }
                 let from = args[0].as_string();
                 let to   = args[1].as_string();
-                if from.is_empty() { 
-                    self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    eprintln!("R307: .replace() called with empty 'from'{}", self.current_span_info(ip)); 
-                    return OpResult::Halt; 
+                if from.is_empty() {
+                    return self.raise_runtime_error("R307: .replace() called with empty 'from'".to_string(), ip);
                 }
                 let s_str = String::from_utf8_lossy(&s);
                 let from_str = String::from_utf8_lossy(&from);
