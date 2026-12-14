@@ -1,12 +1,6 @@
-# XCX 4.4.1 Control Flow
+# Control Flow
 
 ## Conditional Statements (if/elseif/else)
-
-> [!NOTE]
-> **Semicolons after block keywords are optional (recommended style: without).**
-> Write `then`, `do`, `else`, `end` without `;`. The `;` form still compiles
-> but is removed in XCX 5.0a. Statement semicolons inside block bodies stay
-> required.
 
 ```xcx
 if (condition) then
@@ -18,14 +12,9 @@ else
 end
 ```
 
-**Aliases:**
-
-| Keyword   | Aliases        |
-|-----------|----------------|
-| `elseif`  | `elif`         |
-
-The short forms `elf` and `els` were removed in XCX 4.4 — use `elseif`/`elif`
-and `else`.
+When every branch compares against the same value, see
+[pattern matching](match.md) (`match`/`when`). Alias: `elseif` may also be
+written `elif`.
 
 ```xcx
 i: score = 75;
@@ -70,13 +59,13 @@ Works on arrays, sets, and fibers. The loop variable receives the **element**, n
 
 ```xcx
 --- Array
-array:i: nums {10, 20, 30};
+array:i: nums {10, 20, 30}
 for el in nums do
     >! el;
 end
 
 --- Set
-set:N: primes {2, 3, 5, 7, 11};
+set:N: primes {2, 3, 5, 7, 11}
 for p in primes do
     >! p;
 end
@@ -88,7 +77,42 @@ for val in f do
 end
 ```
 
+### Key-Value Iteration
+
+`for k, v in` iterates over JSON objects and maps in `.keys()` order. Parsed
+JSON objects start in alphabetical order. New keys added by `.set()` are
+appended. JSON keys are strings. Values follow `.get(k)` rules, including
+path lookup for keys such as `"a.b"`.
+
+Maps iterate in insertion order. At runtime, each key and value keeps its
+map type. The compiler currently checks the loop key as `s`, so assigning a
+non-string key directly to a variable of its declared map key type can
+produce S103.
+
+`break` and `continue` work in both forms. Adding `@step` or using key-value
+iteration on an array is a compile error. Loop names follow the no-shadowing
+rule (S102).
+
+```xcx
+json: cfg <<< {"host": "localhost", "port": 8080} >>>;
+for key, val in cfg do
+    >! key + " = " + s(val);
+end
+
+map: ages {
+    schema = [s <-> i]
+    data = ["zoe" :: 31, "adam" :: 22]
+}
+for name, age in ages do
+    >! name + " is " + s(age);
+end
+```
+
 ### While Loop
+
+The condition is checked before each iteration. Floating-point counters
+retain the written `<`, `<=`, `>` or `>=` comparison; fractional bounds
+are not converted to integer loop bounds.
 
 ```xcx
 i: cnt = 0;

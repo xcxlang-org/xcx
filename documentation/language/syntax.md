@@ -1,4 +1,4 @@
-# XCX 4.4.1 Syntax Basics
+# Syntax Basics
 
 ## Comments
 
@@ -22,7 +22,12 @@ Identifiers are **case-sensitive** and must match the pattern `[a-zA-Z][a-zA-Z0-
 | `user_data`   | `user-data`  | Hyphen is a minus operator    |
 | `counter1`    | `user name`  | Spaces are not allowed       |
 
-Keywords (`if`, `func`, `fiber`, `i`, `f`, `s`, `b`, etc.) are reserved.
+Avoid control-flow keywords such as `if` as names. Type symbols `i`, `f`,
+`s` and `b` are accepted in variable and parameter name positions. For
+example, `fiber: f = logger("init");` declares a void fiber named `f`,
+whereas `fiber:f: task = generator();` declares a float-valued fiber.
+Function definitions cannot reuse the cast names `i`, `f`, `s` or `b`
+([S114]).
 
 ## Instruction Terminals
 
@@ -35,7 +40,7 @@ i: x = 10;
 
 ## Blocks
 
-Blocks are opened by a keyword (e.g., `then`, `do`, `{`) and closed by `end;`.
+Blocks are opened by a keyword (e.g., `then`, `do`, `{`) and closed by `end`.
 
 ```xcx
 if (x > 0) then
@@ -43,10 +48,13 @@ if (x > 0) then
 end
 ```
 
-> [!NOTE]
-> **Semicolons after blocks are optional (recommended style: without).**
-> The semicolon after `then`, `do`, `else`, `end` and after the closing `}`
-> of `func`/`fiber` definitions and `{ }`-shaped declarations may be omitted
-> — the bare form is the recommended style. Statement semicolons inside
-> block bodies are unchanged and still required. In XCX 5.0a the semicolon
-> form is removed.
+> [!IMPORTANT]
+> **Block keywords and closing braces take no semicolon.**
+> `then`, `do`, `else`, `end` and the closing `}` of `func`/`fiber`
+> definitions and `{ }`-shaped declarations (`array:`/`set:` literals,
+> `map:`, `table:`, `database:`, `mail:`, `serve:`) must not be followed by `;` —
+> a `;` in these positions is a compile error ([S112]). Statement
+> semicolons inside block bodies are still required.
+
+A [mail `send`](mail.md#sending-a-message) block is an expression. A statement
+that ends with that expression still takes a semicolon.

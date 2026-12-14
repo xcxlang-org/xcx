@@ -1,9 +1,35 @@
-# XCX 4.4.1 Collections
+# Collections
+
+## Reference Semantics
+
+Arrays, sets, maps and tables are **reference types**. Assigning a
+collection to a new variable, passing it to a function, or storing it
+in another collection never copies the contents — both sides keep
+pointing at the same object, so a mutation through one name is visible
+through every other:
+
+```xcx
+array:i: a {1, 2}
+array:i: b = a;
+b.push(99);
+>! s(a.size());        --- 3 — a grew too: a and b are the same array
+
+func add_one(array:i: xs) {
+    xs.push(7);
+}
+add_one(a);
+>! s(a.size());        --- 4 — function arguments alias as well
+```
+
+Scalars (ints, floats, bools, strings) are **value types**: assignment
+copies the value and mutations never alias. To work on an independent
+copy of a collection, rebuild it element by element instead of
+assigning it.
 
 ## Arrays
 
 ```xcx
-array:i: nums {10, 20, 30};
+array:i: nums {10, 20, 30}
 nums.size();           --- 3
 nums.get(0);           --- 10
 nums.push(40);         --- adds 40 to the end
@@ -18,10 +44,9 @@ nums.show();           --- prints contents to terminal
 | Method            | Signature    | Returns | Description                                                         |
 |-------------------|--------------|---------|---------------------------------------------------------------------|
 | `.size()`         | `() → i`     | `i`     | Number of elements (aliases: `.count()`, `.len()`)                  |
-| `.count()`        | `() → i`     | `i`     | Number of elements (alias of `.size()`)                             |
 | `.get(i)`         | `(i) → T`    | `T`     | Element at position `i` (0-indexed); `halt.error` if out of bounds  |
 | `.push(val)`      | `(T) → b`    | `b`     | Appends element to the end                                          |
-| `.pop()`          | `() → T`     | `T`     | Removes and returns the last element                                |
+| `.pop()`          | `() → T`     | `T`     | Removes and returns the last element; `halt.error` when empty       |
 | `.insert(i, val)` | `(i, T) → b` | `b`     | Inserts at position `i`, shifts rest; `halt.error` if out of bounds |
 | `.update(i, val)` | `(i, T) → b` | `b`     | Overwrites element at position `i`; `halt.error` if out of bounds   |
 | `.delete(i)`      | `(i) → b`    | `b`     | Removes element at position `i`; `halt.error` if out of bounds      |
@@ -37,7 +62,7 @@ nums.show();           --- prints contents to terminal
 | `.show()`         | `() → b`     | `b`     | Prints contents to terminal                                         |
 
 ```xcx
-array:i: nums {5, 2, 8, 1};
+array:i: nums {5, 2, 8, 1}
 nums.sort();            --- {1, 2, 5, 8}
 nums.reverse();         --- {8, 5, 2, 1}
 nums.push(99);          --- {8, 5, 2, 1, 99}
@@ -70,10 +95,10 @@ b: empty = nums.isEmpty();
 Sets can be initialized with explicit values or ranges. Ranges are **inclusive** on both sides.
 
 ```xcx
-set:N: small  {1,,5};                  --- {1, 2, 3, 4, 5}
-set:N: evens  {0,,100 @step 2};        --- {0, 2, 4, ...}
-set:Q: thirds {0.0,,1.0 @step 0.33};
-set:C: letters {"A",,"Z"};            --- all uppercase letters
+set:N: small  {1,,5}                   --- {1, 2, 3, 4, 5}
+set:N: evens  {0,,100 @step 2}         --- {0, 2, 4, ...}
+set:Q: thirds {0.0,,1.0 @step 0.33}
+set:C: letters {"A",,"Z"}              --- all uppercase letters
 ```
 
 Sets **automatically deduplicate** elements.
@@ -81,8 +106,8 @@ Sets **automatically deduplicate** elements.
 ### Set Operations
 
 ```xcx
-set:N: setA {1,,5};
-set:N: setB {3,,7};
+set:N: setA {1,,5}
+set:N: setB {3,,7}
 
 set:N: u  = setA UNION setB;
 set:N: i  = setA INTERSECTION setB;
@@ -101,7 +126,6 @@ setA ⊕ setB
 | Method          | Signature | Returns | Description                                |
 |-----------------|-----------|---------|--------------------------------------------|
 | `.size()`       | `() → i`  | `i`     | Number of elements (aliases: `.count()`, `.len()`) |
-| `.count()`      | `() → i`  | `i`     | Number of elements (alias of `.size()`)     |
 | `.isEmpty()`    | `() → b`  | `b`     | `true` if empty                            |
 | `.contains(v)`  | `(T) → b` | `b`     | Checks membership                          |
 | `.add(v)`       | `(T) → b` | `b`     | Adds element (ignores duplicate)           |
@@ -116,53 +140,63 @@ setA ⊕ setB
 i: picked_set = random.choice from small;
 
 --- Random selection from an array:
-array:i: nums {1, 2, 3, 4, 5};
+array:i: nums {1, 2, 3, 4, 5}
 i: picked_arr = random.choice from nums;
 ```
 
-Picking from an empty set or array returns `false`.
+Picking from an empty set or array raises `halt.error`. A stored boolean
+`false` remains a valid result when the collection is non-empty.
 
 ### Iteration
 
 ```xcx
-for p in small do;
+for p in small do
     >! p;
-end;
+end
 ```
 
 ---
 
 ## Maps
 
+An initializer determines both types when the declaration uses bare `map`:
+
+```xcx
+func headers(-> map:s<->s) {
+    map: result { schema = [s <-> s] data = ["Content-Type" :: "application/json"] }
+    return result;
+}
+map: response_headers = headers();
+```
+
+`response_headers` has string keys and string values. Explicit annotations
+such as `map:i<->i` remain type constraints; an incompatible initializer
+raises `S103`.
+
 ```xcx
 map: ages {
     schema = [s <-> i]
     data = [ "alice" :: 30, "bob" :: 25 ]
-};
+}
 
 --- Empty Map
 map: scores {
     schema = [s <-> i]   --- both separators are equivalent (<-> and <=>)
     data = [EMPTY]
-};
+}
 ```
 
-> [!WARNING]
-> **Path-like keys — behavior will change in XCX 5.0a; do not build on it.**
-> A string key that contains `.`, contains `[`, or starts with `/` is **not**
-> stored as a literal key: `get` / `set` / `insert` / `contains` / `remove`
-> interpret it as a nested path (e.g. `"a.b"` targets key `"b"` inside the
-> map nested under `"a"`), and `size()` counts only top-level entries.
-> Consequence: URLs, dotted identifiers, and any key containing those
-> characters cannot be used as literal keys. Until 5.0, key such values by
-> a safe slug or id and keep the original string as the stored value.
+> [!IMPORTANT]
+> **Map keys are always literal.** A key containing `.`, `[`, `/` or any
+> other character is stored and matched verbatim — no implicit nesting is
+> created and `size()` counts every key. Nested data belongs in the `json`
+> type, whose `get`/`set`/`bind` accept explicit paths.
 
 ### Map Methods
 
 | Method           | Signature       | Returns   | Description                               |
 |------------------|-----------------|-----------|-------------------------------------------|
 | `.size()`        | `() → i`        | `i`       | Number of key-value pairs (aliases: `.count()`, `.len()`) |
-| `.count()`       | `() → i`        | `i`       | Number of key-value pairs (alias of `.size()`) |
 | `.get(key)`      | `(K) → V`       | `V`       | Returns value; `halt.error` if key missing|
 | `.contains(key)` | `(K) → b`       | `b`       | Checks if key exists                      |
 | `.insert(k, v)`  | `(K, V) → b`    | `b`       | Inserts or overwrites                     |
@@ -174,21 +208,15 @@ map: scores {
 | `.show()`        | `() → b`        | `b`       | Prints map contents to terminal           |
 | `.toJson()`      | `() → json`     | `json`    | Serializes map to a JSON object           |
 
-Map keys are converted to strings in the resulting JSON object.
-
 ### Map Serialization (toJson)
 
-#### Signature
-`.toJson() → json`
-
-#### Description
-Serializes the map to a JSON object. All keys are converted to strings using their `.toString()` representation to satisfy JSON object key requirements.
+`.toJson()` serializes the map to a JSON object. All keys are converted to strings via `.toString()`.
 
 ```xcx
 map: scores {
     schema = [s <-> i]
     data = [ "alice" :: 100, "bob" :: 85 ]
-};
+}
 json: j = scores.toJson();
 ```
 
@@ -200,27 +228,16 @@ json: j = scores.toJson();
 }
 ```
 
-#### Behavior for Special Cases
-- **Empty Map**: Returns an empty object `{}`.
-- **Nested Structures**: If a map contains arrays, other maps, or tables, they are recursively serialized to their JSON equivalents.
-- **Key Conversion**: All map keys are converted to strings in the resulting JSON object using their standard `.toString()` representation.
-
-#### Type Mapping
-| XCX Type | JSON Type |
-|----------|-----------|
-| `i`      | `number`  |
-| `f`      | `number`  |
-| `s`      | `string`  |
-| `b`      | `boolean` |
-| `date`   | `string` (format `"YYYY-MM-DD HH:mm:ss"`) |
-| `json`   | (unchanged) |
+- Empty map: `{}`.
+- Nested collections (arrays, maps, tables) are serialized recursively.
+- Integers and floats become JSON numbers, strings become JSON strings, and booleans become JSON booleans. Dates become strings in `YYYY-MM-DD HH:mm:ss.SSS` format, with milliseconds preserved. JSON values retain their type. Table serialization uses the same mapping.
 
 Always use `.contains()` before `.get()`:
 
 ```xcx
-if (ages.contains("alice")) then;
+if (ages.contains("alice")) then
     >! ages.get("alice");
-end;
+end
 ```
 
 ---
@@ -229,23 +246,17 @@ end;
 
 Relational data structures with optional auto-increment columns.
 
-> [!NOTE]
-> **Semicolons after blocks are optional (recommended style: without).** The
-> `;` after the closing `}` of `{ }`-shaped declarations — `array`/`set`
-> literals, `map`, `table`, `database` — may be omitted and is removed in
-> XCX 5.0a.
-
 ```xcx
 table: products {
     columns = [ id :: i @auto, name :: s, price :: f ]
     rows = [ ("Laptop", 2999.99), ("Phone", 1499.50) ]
-};
+}
 
 --- Empty Table
 table: logs {
     columns = [ id :: i @auto, msg :: s ]
     rows = [EMPTY]
-};
+}
 ```
 
 The `@auto` modifier on an `i` column creates an auto-incremented ID — it is skipped in `.insert()` and `.add()`.
@@ -277,40 +288,16 @@ products[1].price   --- 1499.50
 
 ### Named Arguments for `.add()` and `.insert()`
 
-When a table has database column attributes, values can be passed by column name instead of position. Named arguments are **optional** — positional calls remain fully valid.
+When a table has database column attributes, values can be passed by column name instead of position:
 
 ```xcx
-table: users {
-    columns = [
-        id    :: i @auto @pk,
-        name  :: s @unique,
-        age   :: i,
-        phone :: s @optional,
-        role  :: s @default("user")
-    ]
-    rows = [EMPTY]
-};
-
---- Positional (backward compatible)
-users.add("Alice", 25, "", "user");
-
---- Named
 users.add(name = "Alice", age = 25, phone = "", role = "user");
-
---- Mixed — positional args must come first
-users.add("Alice", age = 25, role = "admin");
 ```
 
-**Namespace separation.** The left side of `=` is always the column name. The right side is an expression from the local scope. These are two independent namespaces — no conflict:
+Positional calls remain valid. Mixing rules, namespace separation and the compile-time error cases are specified in the [Database Documentation](database.md).
 
-```xcx
-s: name = "Alice";
-users.add(name = name, age = 25);
---- left "name"  = column users.name
---- right "name" = local variable
-```
-
-Rules: positional args must precede named; `@auto` columns can never be passed; omitting a required (non-`@optional`, non-`@default`) column is a compile error; duplicate column names in the same call are a compile error. See [Database Documentation](database.md) for the full specification.
+Variadic table calls accept the arguments allowed by the schema, subject to
+the compiler's register capacity.
 
 ### Filtering (where)
 
@@ -318,6 +305,8 @@ Rules: positional args must precede named; `@auto` columns can never be passed; 
 --- Shorthand syntax (column names usable directly)
 table: expensive = products.where(price > 1000.0);
 table: named     = products.where(name HAS "Pro");
+
+table: normalized_match = products.where(name.lower() == "pro");
 
 --- Lambda
 table: r = products.where(row -> row.price > 1000.0);
@@ -328,6 +317,9 @@ table: result = products
     .where(name HAS "Pro");
 ```
 
+In-memory filters can call string methods on column values. SQLite-backed
+filters use the [SQLite predicate subset](database.md#supported-operators-in-where).
+
 > [!IMPORTANT]
 > **Name Conflicts in `.where()` (S301)**: Column names take precedence over local variables inside predicates. If a local variable has the same name as a column, rename the variable to avoid a compile error.
 >
@@ -335,12 +327,12 @@ table: result = products
 > --- Wrong (conflict: 'token' exists both as column and parameter)
 > fiber verify(s: token) {
 >     table: sess = db.sessions.where(token == token);
-> };
+> }
 >
 > --- Correct
 > fiber verify(s: t) {
 >     table: sess = db.sessions.where(token == t);
-> };
+> }
 > ```
 
 ### Joins
@@ -357,20 +349,13 @@ When joined tables share a column name (other than the join key), the resulting 
 
 ### Serialization (toJson)
 
-#### Signature
-`.toJson() → json`
-
-#### Description
-Serializes all rows of a table to a JSON array, where each row becomes an object with keys corresponding to column names. `@auto` columns are included in the result.
-
-#### Format
-Always returns a JSON array (`[...]`). An empty table returns `[]`.
+`.toJson()` serializes all rows of a table to a JSON array, where each row becomes an object with keys corresponding to column names. `@auto` columns are included. An empty table returns `[]`.
 
 ```xcx
 table: products {
     columns = [ id :: i @auto, name :: s, price :: f ]
     rows = [ ("Laptop", 2999.99), ("Phone", 1499.50) ]
-};
+}
 
 json: result = products.toJson();
 ```
@@ -383,16 +368,4 @@ json: result = products.toJson();
 ]
 ```
 
-#### Type Mapping
-| XCX Type        | JSON Type                                 |
-|-----------------|-------------------------------------------|
-| `i` / `int`     | `number`                                  |
-| `f` / `float`   | `number`                                  |
-| `s` / `str`     | `string`                                  |
-| `b` / `bool`    | `boolean`                                 |
-| `date`          | `string` (format `"YYYY-MM-DD HH:mm:ss"`) |
-
-#### Behavior for Special Cases
-- **Empty Table**: Returns an empty array `[]`.
-- **Filtered Table**: Only rows currently in the table (after `.where()`) are serialized.
-- **Joined Table**: All columns from the joined result are included.
+A filtered table serializes only the rows currently in it (after `.where()`); a joined table includes all columns of the joined result. Type mapping as for [map serialization](#map-serialization-tojson).

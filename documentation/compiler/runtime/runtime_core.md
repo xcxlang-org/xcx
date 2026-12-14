@@ -1,88 +1,21 @@
-# XCX Runtime Core and FFI Subsystem
+# Runtime dispatch and lifecycle
 
-The XCX runtime acts as an intermediary layer between the Virtual Machine interpreter, JIT execution blocks, and the underlying platform operating system. 
+`src/runtime/builtin/mod.rs` declares native services. The bytecode interpreter dispatches operations through `src/vm/core/step` and `src/vm/core/dispatch.rs`. The latter selects method implementations from the receiver's runtime tag. See [runtime services](runtime_services.md), [collections and databases](runtime_collections.md) and [mail](runtime_mail.md).
 
----
+## Native calls
 
-## Service Registry (`src/runtime/builtin/registry.rs`)
+`src/jit/symbols` declares the symbols available to Cranelift. `src/runtime/ffi_helpers` and `src/vm/core/jit_helpers.rs` implement native entry points. Several services also expose their own FFI entry points. Helpers pass the two words of a VM `Value` as payload and tag or pass pointers to value slots. Operations with known primitive return types may return the primitive directly.
 
-The Virtual Machine and JIT compiler access native services through a centralized registry. The built-in services registry maps and re-exports modules from the `builtin` directory, dividing capabilities into clear namespaces:
+Runtime failures use the active executor's halt state. Native fallible paths poll that state before continuing or returning to the VM. Frame recovery and diagnostics use the [executor's halt protocol](../vm/vm_executor.md).
 
-- **`json`**: Core JSON manipulation and query injections.
-- **`math`**: Randomization algorithms, pseudo-random tables, and exponent powers.
-- **`string`**: Case converters, trimmers, string slicers, and parsers.
-- **`io`**: Text output (print buffers), input scanners, and ANSI terminal controls.
-- **`net`**: HTTP request drivers, socket listeners, and response writers.
-- **`crypto`**: Password generators, hash mechanisms (bcrypt/sha256/tokens).
-- **`store`**: Disk caching, file operations, key-value data structures.
+## VM-owned services
 
-These namespaces compile cleanly into static symbols that are shared across both the interpreter runtime loops and compiled JIT functions.
+`src/runtime/network.rs` starts a single-threaded Tokio driver on demand on a dedicated thread for each VM. The interpreter and JIT use synchronous entry points that submit owned work and wait for its result. Separate HTTP and SMTP permit pools reject work immediately when their respective limits are reached. Synchronous submissions from the driver thread are rejected to prevent self-waiting. VM shutdown stops and joins the driver. HTTP connection pools and mail quota, file and memory state are held by the VM.
 
----
+## Shutdown and process resources
 
-## FFI Linking and Conventions (`src/runtime/ffi_helpers/`)
+`src/runtime/shutdown.rs` stops accepting HTTP requests after the first shutdown signal. Active servers have 20 seconds by default to drain admitted work. `XCX_SHUTDOWN_GRACE_MS` configures that interval. When the grace period expires, the runtime cancels execution and discards queued requests. A second signal or expiration of the five-second cancellation window forces process exit.
 
-To invoke Rust-implemented built-ins from machine code, JIT-compiled functions must use a standardized calling convention. The files under `ffi_helpers/` implement cross-linkage interfaces prefixed with `xcx_jit_*` using standard C ABI bindings.
+`src/runtime/child_process.rs` manages captured and terminal-attached subprocesses and their cleanup. The terminal entry inherits stdin and drains stdout and stderr separately, forwarding both streams while retaining their captured bytes. On Unix, `src/runtime/child_process/foreground.rs` transfers foreground terminal ownership to the child process group and restores it afterward. The Windows path uses a job object for process lifetime management.
 
-### ABI Signature Pattern
-FFI functions conform to raw call configurations:
-1. **Name Mangling Elision:** Extracted with `#[unsafe(no_mangle)]` and `pub unsafe extern "C"`.
-2. **Output Handling:** Functions returning a heap-allocated structures or dynamic type write their returned values to an output pointer reference (`out: *mut Value`).
-3. **Primitive Returns:** Methods returning pure numbers or flags return standard primitives (`i64`, `f64`, or `u8`/`bool`) directly in registers:
-
-```rust
-// String lowercase converter - writes to the out pointer
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn xcx_jit_string_lower(out: *mut Value, bits: u64, _tag: u64);
-
-// String index searcher - returns primitive char count directly
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn xcx_jit_string_index_of(bits: u64, _tag: u64, f_bits: u64, f_tag: u64) -> i64;
-```
-
----
-
-## NaN-Boxed Parameter Conversion
-
-Because the VM stores parameters inside quiet-NaN boxing slots, FFI functions must unpack arguments before processing and repack them before returning:
-
-```
-    [ JIT function / Cranelift IR ]
-                 │
-                 │ Passes (bits: u64, tag: u64)
-                 ▼
-  ┌──────────────────────────────┐
-  │      FFI Helper Function     │
-  │     (e.g., string_trim)      │
-  ├──────────────────────────────┤
-  │ 1. Reconstruct Value struct  │
-  │    Value { bits, tag }       │
-  │                              │
-  │ 2. Unpack to Arc pointer     │
-  │    as_string() / heap_object │
-  │                              │
-  │ 3. Execute native Rust trim  │
-  │    to_string().trim()        │
-  │                              │
-  │ 4. Repack result             │
-  │    Value::from_string()      │
-  │                              │
-  │ 5. Place in out slot         │
-  │    *out = result             │
-  └──────────────────────────────┘
-```
-
-1. **Reconstruction:** Helper accepts raw components (`bits: u64`, `tag: u64`) and aggregates them into a `Value` struct instance.
-2. **Tag Extraction:** Queries the tag against heap boundaries or maps it directly to heap-allocated object wrappers:
-   ```rust
-   let s_arc: Arc<StringObj> = crate::vm::value::heap_object::as_string(&Value { bits, tag: _tag });
-   ```
-3. **Rust Operations:** Unwraps data payload into safe Rust types (e.g. converting utf8 byte vectors into a `String`), executes the standard operation.
-4. **Repacking:** Allocates output objects on the allocator heap, packs them under appropriate type tags (`TAG_STRING`, `TAG_ARRAY`, etc.), and updates the target `*out` pointer.
-
----
-
-## Panic and Exit Propagation
-If FFI functions run into unrecoverable invalid states (e.g. division by zero, type tag mismatch, or database connection loss):
-- They report errors back by returning non-zero error flags (or sentinel error values) and updating diagnostic state fields within the current thread's executor context.
-- The JIT code checks these return flags after calling FFI functions and branches to deoptimization/exception-handling blocks if an error is flagged, preventing unsafe unwinding over the FFI boundary. Rust panics are NEVER propagated over the C ABI boundary.
+`src/runtime/memory.rs` exposes private committed bytes on Windows and peak resident memory on Linux, macOS and FreeBSD.

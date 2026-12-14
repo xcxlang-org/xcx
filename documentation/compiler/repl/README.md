@@ -1,7 +1,3 @@
-# Interactive REPL Engine (`src/repl/`)
+# Interactive execution
 
-This directory documents the Read-Eval-Print Loop (REPL) engine, which provides an interactive execution shell for the XCX compiler and VM runtime.
-
-## Directory Index
-
-- **[repl.md](repl.md):** Details the interactive loop architecture, state persistence (`SymbolTable`, `Interner`, and `VM` instances), multi-line input editing with console shortcuts, and diagnostic REPL commands.
+[REPL session and input](repl.md) describes the incremental compiler, persistent VM and terminal editor.

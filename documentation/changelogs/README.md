@@ -1,7 +1,8 @@
 # XCX Changelogs
 
-This directory contains changelogs detailing features, changes, and bug fixes across different versions of the XCX programming language:
+Release changes for XCX.
 
+- [XCX 5.0a migration notes and changes](xcx_5.0a_changelog.md)
 - [XCX 4.4.1 Changelog](xcx_4.4.1_changelog.md) October 27,2026
 - [XCX 4.4 Changelog](xcx_4.4_changelog.md) Released
 - [XCX 4.3 Changelog](xcx_4.3_changelog.md) September 3, 2026

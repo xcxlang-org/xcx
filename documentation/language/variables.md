@@ -1,4 +1,4 @@
-# XCX 4.4.1 Variables and Constants
+# Variables and Constants
 
 ## Variable Declarations
 
@@ -54,18 +54,29 @@ XCX does **not** support variable shadowing. Declaring a variable with the same 
 
 ```xcx
 i: x = 10;
-if (true) then;
+if (true) then
     i: x = 20;   --- COMPILE ERROR: RedefinedVariable
-end;
+end
 ```
 
 If you need to change a value inside a block, use reassignment instead of redeclaration:
 
 ```xcx
 i: x = 10;
-if (true) then;
+if (true) then
     x = 20;      --- OK: reassignment to existing variable
     >! x;        --- 20
-end;
+end
 >! x;            --- 20 (the global variable was modified)
+```
+
+`if`, `while`, and `for` blocks introduce their own lexical scope. A variable declared inside a loop body is scoped to that block, re-initializes cleanly on each iteration without triggering `RedefinedVariable` (`S102`), and goes out of scope when the block ends — provided no enclosing or global scope already declares that name:
+
+```xcx
+i: n = 0;
+while (n < 3) do
+    i: step = n * 10;   --- OK: declared once in loop scope, re-initialized per iteration
+    >! step;
+    n = n + 1;
+end
 ```

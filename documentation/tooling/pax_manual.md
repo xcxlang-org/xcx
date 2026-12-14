@@ -1,320 +1,117 @@
-# PAX Package Manager Manual
+# PAX Package Manager
 
-PAX is the official package manager for XCX, integrated directly into the `xcx` binary. It manages dependencies, project scaffolding, registry publishing, and build automation.
+PAX creates XCX projects, installs dependencies, and indexes packages published through GitHub Releases. Run it with `xcx pax <command>`.
 
----
+Run `xcx pax` to open the interactive menu. Use the arrow keys to navigate,
+Enter to select, and Esc to go back or quit. Select **Help** for the command
+list and use the arrow keys to change pages. `xcx pax -h` and
+`xcx pax --help` print the command list. PAX also prints the list when
+standard input or output is redirected.
 
-## Project Configuration: `project.pax`
+## Project manifest
 
-Every PAX project must have a `project.pax` file in its root directory. It uses a custom declarative format.
+```toml
+[package]
+name = "example_app"
+version = "0.1.0"
+description = "An XCX project"
+repository = "example-org/example_app"
+main = "src/main.xcx"
+files = ["src/main.xcx"]
 
-```pax
----
-PAX Project Configuration
-*---
-/
-    name        :: "my_project",
-    version     :: "1.0.0",
-    author      :: "yourname",
-    description :: "A short description of the project",
-    main        :: "src/main.xcx",
-    tags  :: ["tag1", "tag2"],
-    files :: ["src/main.xcx", "src/lib.xcx"],
-    deps  :: [
-        "somelib@1.0.0",
-        "author/repo@latest",
-        "https://example.com/lib.xcx"
-    ]
-/
+[dependencies]
+mathlib = "4.4.1"
+otherlib = "*"
+ghlib = "github:example-org/ghlib@1.2.0"
 ```
 
-### Fields
+Use a lowercase package name and a semantic version. The default entry point is `src/main.xcx`. PAX accepts `author`, `description`, `license`, `main`, `repository` and `xcx` as optional string metadata, plus `tags` and `files` as arrays of strings. The `[package]` and `[dependencies]` tables support quoted string values, comments and multiline string arrays. Dependency keys are the names used under `lib/`.
 
-| Field         | Required | Description                                                                 |
-|---------------|----------|-----------------------------------------------------------------------------|
-| `name`        | Yes      | Logical name of the project/package.                                        |
-| `version`     | Yes      | Semantic version string (e.g. `"1.0.0"`).                                  |
-| `author`      | No       | Author name, shown on the registry.                                         |
-| `description` | No       | Short description of the project.                                           |
-| `main`        | No       | Custom entry point. Defaults to `src/main.xcx` if omitted.                 |
-| `tags`        | No       | List of tags for registry discoverability.                                  |
-| `files`       | No       | Explicit list of files to include when publishing. If omitted, PAX excludes known non-code files automatically. |
-| `deps`        | No       | List of dependencies. Supports versioned names, `author/repo` shortcuts, and direct URLs. |
+| Requirement | Resolution |
+| --- | --- |
+| `"1.2.3"` or `"=1.2.3"` | Exact registry version |
+| `"*"` | Latest registry version when first resolving or updating |
+| `"github:owner/repo@1.2.3"` | GitHub release tagged `v1.2.3` or `1.2.3` |
+| `"github:owner/repo@*"` | Latest GitHub release when first resolving or updating |
+| HTTPS URL ending in `.xcx` | Standalone source file pinned by SHA-256 |
 
-### Dependency Formats
+## Installation and lockfile
 
-```pax
-deps :: [
-    "mylib@1.0.0",           --- versioned registry package
-    "mylib@latest",          --- latest registry package
-    "author/mylib@2.1.0",    --- with author prefix
-    "https://example.com/lib.xcx"  --- direct URL
-]
-```
+`xcx pax add mathlib@4.4.1` installs the package and records the exact requirement in `project.toml`. `xcx pax add github:owner/repo@1.2.3` installs the first ZIP asset in that GitHub release. Use `xcx pax install` to install all declared dependencies.
 
----
+PAX installs each package under `lib/<name>/`. It uses a package's `files` list when present and otherwise omits common non-runtime files. `xcx pax clone` copies the full package to `./<name>/`.
 
-## Lock File: `pax.lock`
+Commit `pax.lock` with the project. Each entry records the source, exact version, URL, format, byte count, SHA-256, and installation path. Installed entries matching the lock can be reused offline. A reinstall uses the locked URL and verifies the hash before extraction. For an indexed ZIP, PAX uses the registry's advertised size and SHA-256. For a direct GitHub asset, PAX uses the release asset digest when available and records the downloaded digest. Legacy file manifests are hashed as downloaded.
 
-PAX automatically maintains a `pax.lock` file after each install. It records the exact resolved version and local path of every installed dependency.
+`xcx pax update [package]` resolves again within the declared requirements. An exact requirement stays pinned and a wildcard can advance to a new version. A changed payload at the same locked version fails verification.
 
-```json
-{
-  "mylib": { "version": "mylib@1.0.0", "file": "lib/mylib/" },
-  "otherlib": { "version": "otherlib@latest", "file": "lib/otherlib/" }
-}
-```
+## Publishing
 
-- Do **not** edit `pax.lock` manually.
-- Commit it to version control for reproducible builds.
+Set `[package].repository` to `owner/repo` or its HTTPS GitHub URL. Run
+`xcx pax pack` in the project directory to create
+`pax-<name>-<version>.zip`. PAX prints the archive path, its size in bytes
+and its SHA-256 digest.
 
----
+`[package].files` must list at least one regular file, using relative paths
+with `/` separators. Include `[package].main` in this list if it is set.
+PAX adds `project.toml` at the root of the archive automatically. It
+rejects duplicates, links, version-control paths, environment files,
+PAX credentials and local PAX state. An existing ZIP is preserved.
 
-## Directory Structure
-
-A standard PAX project follows this layout:
-
-```
-my_project/
-├── project.pax       # Project configuration
-├── pax.lock          # Auto-generated lockfile
-├── src/
-│   └── main.xcx      # Main entry point
-├── lib/              # Installed dependencies (managed by PAX)
-└── tests/            # Project-specific tests
-```
-
----
-
-## Command Reference
-
-PAX is invoked via `xcx pax <command>`.
-
-| Command                    | Description                                            |
-|----------------------------|--------------------------------------------------------|
-| `xcx pax new <name>`       | Scaffold a new project structure.                      |
-| `xcx pax install`          | Fetch all dependencies into `lib/`.                    |
-| `xcx pax add <dep>`        | Add a dependency and install it immediately.           |
-| `xcx pax remove <name>`    | Remove a dependency from `project.pax`.                |
-| `xcx pax clone <package>`  | Download a published package as a local project.       |
-| `xcx pax run [path]`       | Execute the project entry point.                       |
-| `xcx pax search <query>`   | Search the registry for available packages.            |
-| `xcx pax upgrade <target>` | Upgrade the local XCX installation (xcx, tools, or all).|
-| `xcx pax login <token>`    | Store a registry authentication token.                 |
-| `xcx pax logout`           | Remove the stored authentication token.                |
-| `xcx pax whoami`           | Verify your current registry account.                  |
-| `xcx pax publish`          | Publish the project to the PAX registry.               |
-
----
-
-## Command Details
-
-### `xcx pax new <name>`
-
-Scaffolds a new project with the standard directory layout.
+Create a GitHub release whose tag matches the manifest version and attach
+the ZIP produced by `pack`. Then register that release:
 
 ```sh
-xcx pax new my_project
-```
-
-Creates:
-```
-my_project/
-├── project.pax
-├── src/
-│   └── main.xcx
-└── README.md
-```
-
----
-
-### `xcx pax install`
-
-Reads `project.pax`, resolves all `deps`, and downloads them into `lib/`. Skips packages already present (by name).
-
-```sh
-xcx pax install
-```
-
-- Only installs files declared in the dependency's own `files` field.
-- If the dependency has no `files` field, PAX automatically excludes `README.md`, `LICENSE`, `tests/`, `docs/`, `.git*`, and `project.pax`.
-- Updates `pax.lock` after each successful fetch.
-
----
-
-### `xcx pax add <dep>`
-
-Adds a dependency to `project.pax` and immediately runs install.
-
-```sh
-xcx pax add mylib@1.0.0
-xcx pax add author/mylib@latest
-```
-
----
-
-### `xcx pax remove <name>`
-
-Removes a dependency entry from `project.pax`.
-
-```sh
-xcx pax remove mylib
-```
-
-> **Note:** `lib/` folders and `pax.lock` entries are not automatically cleaned up. Re-run `xcx pax install` or remove them manually.
-
----
-
-### `xcx pax clone <package>`
-
-Downloads a published package from the PAX registry as a full local project, ready to run or modify.
-
-```sh
-xcx pax clone snake_game
-xcx pax clone author/snake_game
-```
-
-- Creates a directory named after the package in the current working directory.
-- Copies the full project structure including `project.pax`, `src/`, and all declared files.
-- Does **not** install dependencies automatically.
-
-**Typical workflow:**
-```sh
-xcx pax clone snake_game
-cd snake_game
-xcx pax install
-xcx pax run
-```
-
----
-
-### `xcx pax run [path]`
-
-Executes the project. Entry point resolution order:
-
-1. Path provided as argument (e.g. `xcx pax run other/main.xcx`)
-2. `main` field in `project.pax`
-3. Default: `src/main.xcx`
-
-```sh
-xcx pax run
-xcx pax run src/alt.xcx
-```
-
----
-
-### `xcx pax search <query>`
-
-Searches the PAX registry for packages matching the query.
-
-```sh
-xcx pax search json
-```
-
-Output format:
-```
-- json_utils (v1.2.0) by alice
-- fast_json (v0.9.1) by bob
-```
-
----
-
-### `xcx pax upgrade <target>`
-
-Upgrades the local XCX installation itself, separate from project dependency management. Pulls release artifacts from the official GitHub releases.
-
-```sh
-xcx pax upgrade xcx      --- upgrade only the xcx binary (compiler/VM/JIT, includes REPL)
-xcx pax upgrade tools    --- upgrade only pax, stdlib, and docs (installed under lib/ next to the binary)
-xcx pax upgrade all      --- upgrade both xcx and tools
-```
-
-`<target>` is required. Running `xcx pax upgrade` with no target prints an error:
-
-```
-Error: specify what to upgrade: xcx, tools, all
-```
-
-#### `--check`
-
-Add `--check` to any of the three targets to only compare the local version against the latest GitHub release tag and print the result, without downloading or installing anything.
-
-```sh
-xcx pax upgrade xcx --check
-xcx pax upgrade tools --check
-xcx pax upgrade all --check
-```
-
-#### Install layout
-
-`tools` (pax, stdlib, docs) installs into `lib/` next to the `xcx` binary itself — this is a global, installation-level directory, distinct from a project's own `lib/` (which holds dependencies declared in that project's `project.pax`). Upgrading `tools` does not touch project-level dependencies.
-
-```
-<xcx install directory>/
-├── xcx          --- binary (source)
-└── lib/         --- pax, stdlib, docs (tools)
-```
-
-> **Note:** Downgrading to a specific older version is not currently supported.
-
----
-
-### `xcx pax login <token>`
-
-Stores a registry authentication token locally in `.pax_token`.
-
-```sh
-xcx pax login your_token_here
-```
-
----
-
-### `xcx pax logout`
-
-Removes the stored authentication token.
-
-```sh
-xcx pax logout
-```
-
----
-
-### `xcx pax whoami`
-
-Verifies your current registry session and prints your account info.
-
-```sh
-xcx pax whoami
-# Account: alice [developer]
-```
-
----
-
-### `xcx pax publish`
-
-Publishes the current project to the PAX registry. Requires login.
-
-```sh
+xcx pax login <token>
+xcx pax publish --dry-run
 xcx pax publish
 ```
 
-- Reads `project.pax` for metadata (`name`, `version`, `description`).
-- Scans and uploads all project files (excluding `.zip`, `.pax_token`, `.git`).
-- Sends a compressed archive + file manifest to the registry.
+The default tag is `v<version>`. Use `--tag <tag>` for a matching tag without
+the prefix. The dry run shows the package, version, repository and tag.
+Publishing requires a verified developer or administrator account. Open
+**Profile → GitHub Repositories**, install the PAX GitHub App on the public
+repository, and verify access using a GitHub account with Maintain or
+Admin access. PAX checks the permission again on each publication. An
+administrator reviews the first package in PAX.
 
-> **Note:** Bump `version` in `project.pax` before each publish. The registry may reject duplicate versions.
+The registry checks the ZIP against `project.toml`, computes
+its own SHA-256 and returns the digest and publication status. An existing
+version keeps its original asset and hash.
 
----
+## Commands
 
-## Registry Configuration
+| Command | Purpose |
+| --- | --- |
+| `new <name>` | Create a project with `project.toml` |
+| `pack` | Create a release ZIP from `project.toml` and its declared files |
+| `add <package>` | Resolve, install, and declare a dependency |
+| `install` | Install declared dependencies into `lib/` |
+| `install --global <package> ...` | Install into the XCX installation library |
+| `update [package]` | Refresh one or all declared dependencies |
+| `remove <package>` | Remove a declaration, its lock entry and its managed installation |
+| `clone <package>` | Unpack a package as a standalone project |
+| `run [path]` | Install missing dependencies and run the entry point or specified script |
+| `test [file]` | Run the project's tests or a specified test script |
+| `search <query>` | Search the registry |
+| `info <package>` | Show registry package metadata |
+| `outdated` | Compare the lock with available versions |
+| `login <token>`, `logout`, `whoami` | Manage and inspect the registry session |
+| `publish [--tag <tag>] [--dry-run]` | Index a tagged release ZIP |
+| `upgrade <xcx\|tools\|all> [--check]` | Check or upgrade the installed compiler and tools |
 
-By default PAX connects to `pax.xcxlang.com`. You can override this via a `.pax_config` file in the project root:
+PAX uses `https://pax.xcxlang.com/` by default. A project's `.pax_config`
+can specify a `registry` URL, set `color` to `false` to disable colors,
+or set `anim` to `false` to disable live progress. On an interactive
+terminal, PAX shows a download status and counts the files written
+during installation.
 
-```json
-{
-  "registry": "https://my-custom-registry.example.com"
-}
-```
-
-- HTTP is used automatically for `localhost` and `127.0.0.1`.
-- HTTPS is used for all other hosts.
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success |
+| `1` | Local I/O failure |
+| `2` | Invalid arguments, invalid project manifest, or authentication required |
+| `3` | HTTP, registry or release lookup failure |
+| `4` | Package integrity or format failure |
+| `5` | Project execution or test failure |
+| `6` | Missing project, package, dependency, or target |

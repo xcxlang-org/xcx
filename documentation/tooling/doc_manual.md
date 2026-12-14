@@ -18,30 +18,11 @@ No network access is required — the entire registry is bundled with the projec
 
 ---
 
-## Directory Structure
-
-```
-doc/
-├── project.pax        # Project configuration
-├── doc.xcx             # Entry point — argument parsing & dispatch
-└── src/
-    ├── errors.xcx      # Full error registry (code -> packed entry)
-    ├── lookup.xcx      # Code lookup & parsing logic
-    └── format.xcx      # Terminal output formatting
-```
-
----
-
 ## Installation
 
-```sh
-xcx pax clone doc
-cd doc
-xcx pax run
-```
-
-- `xcx pax clone doc` downloads the published package as a local project.
-- No `xcx pax install` step is needed — `doc` declares zero dependencies.
+`doc` ships bundled with the XCX distribution (`lib/doc` next to the
+binary), so `xcx doc` is available wherever the compiler is installed.
+No setup step is needed and the tool declares zero dependencies.
 
 ---
 
@@ -54,6 +35,10 @@ xcx pax run
 | `xcx doc <CODE>`    | Look up a single error code and print its explanation.    |
 | `xcx doc list`      | Print every registered code, grouped by series.            |
 | `xcx doc`           | Print usage help (no argument supplied).                  |
+
+Every command exits 0 on success. A usage error exits 2 and an unknown
+code exits 6, so scripts can branch on the outcome without parsing the
+output.
 
 ---
 
@@ -90,6 +75,8 @@ doc: unknown error code 'Z999'
 Run 'xcx doc list' to see all available codes.
 ```
 
+The command exits 6 in this case.
+
 ---
 
 ### `xcx doc list`
@@ -109,7 +96,6 @@ xcx doc list
   -- Runtime --
   R103  Input type mismatch
   R303  Index out of bounds
-  R304  Column not found
   R305  Invalid JSON
   ...
 
@@ -155,26 +141,7 @@ Codes are grouped into series by prefix letter:
 
 ---
 
-## Extending the Registry
-
-The registry lives entirely in `src/errors.xcx`, inside `buildRegistry()`. Each entry is a single pipe-delimited string:
-
-```
-CODE|TITLE|SERIES|EXPLANATION|EXAMPLE
-```
-
-To add a new code, insert a new line following the existing pattern:
-
-```xcx
-reg.insert("S112", "S112|My new error|Semantic|Explanation goes here.|example.code(); --- S112");
-```
-
-`src/lookup.xcx` splits this string on `|` into a `json` entry with `code`, `title`, `series`, `explanation`, and `example` fields; `src/format.xcx` renders it to the terminal. No changes to either file are needed when adding new codes — only `errors.xcx` needs updating.
-
----
-
 ## Notes
 
-- `doc` works fully offline; the registry is compiled into the binary at build time, not fetched at runtime.
-- Code lookup is case-insensitive and trims surrounding whitespace, so `xcx doc s103`, `xcx doc S103`, and `xcx doc " S103 "` all resolve identically.
-- Unknown codes never crash `doc` — they fall through to a graceful "unknown error code" message pointing to `xcx doc list`.
+- Code lookup is case-insensitive and trims surrounding whitespace. `xcx doc s103`, `xcx doc S103` and `xcx doc " S103 "` resolve identically.
+- An unknown code exits with code 6 and points to `xcx doc list`.

@@ -1,4 +1,4 @@
-# XCX 4.4.1 Data Types
+# Data Types
 
 ## Simple Types
 
@@ -29,6 +29,7 @@
 | `map`        | Key-Value Map           | `map: m { schema = [s <-> i] data = [...] }` |
 | `table`      | Relational Table        | `table: t { columns = [...] rows = [...] }`  |
 | `database:`  | Database Connection     | `database: db { engine = "sqlite", path = "app.db" }` |
+| `mail`       | Configured SMTP Mailer  | `mail: copied = out`                        |
 | `fiber:T`    | Typed Fiber             | `fiber:b: f = my_fiber(arg)`                 |
 | `fiber:`     | Void Fiber              | `fiber: f = my_void_fiber(arg)`              |
 
@@ -43,12 +44,12 @@ array:json: items;
 --- Iterate over a JSON array (e.g. from a network response)
 i: size = resp.body.size();
 i: idx = 0;
-while (idx < size) do;
+while (idx < size) do
     json: item = resp.body.get(idx);
     s: name; item.bind("name", name);
     >! name;
     idx = idx + 1;
-end;
+end
 
 --- Add an element
 json: obj <<< {"key": "value"} >>>;
@@ -65,7 +66,7 @@ Methods on `array:json` are identical to other array types (`.push()`, `.pop()`,
 database: app {
     engine = "sqlite",
     path   = "app.db"
-};
+}
 
 yield app.sync(users);
 table: all = yield app.fetch(users);
@@ -73,12 +74,24 @@ table: all = yield app.fetch(users);
 
 ## Default Values
 
+The `mail` type has no empty default. Initialize it with a configuration
+block or an existing handle. It supports function/fiber parameters and
+returns, copies and `array:mail`; see [Mail](mail.md#mailer-handles).
+
 ```xcx
 int:   def_int;     --- 0 (alias for i)
 float: def_float;   --- 0.0 (alias for f)
 str:   def_str;     --- "" (alias for s)
 bool:  def_bool;    --- false (alias for b)
 ```
+
+> [!NOTE]
+> **Full type names are valid in every declaration position**, not only
+> simple variables: complex types (`array:str: words {"a"}`,
+> `array:int: nums {1, 2}`), map schemas (`schema = [str <-> int]`),
+> function parameters and return types (`func add_one(int: v -> int)`),
+> and casts (`str(42)`). The short symbols and the full names are
+> interchangeable.
 
 ## Type Casting
 
@@ -93,5 +106,60 @@ i: num = 99;
 s: str = s(num);   --- "99"
 ```
 
+`b(value)` returns `false` only when the input is the boolean `false`.
+Every other value converts to `true`, including numeric zero and empty
+strings. The result always has type `bool`.
+
 > [!NOTE]
-> `b → i` conversion is **intentionally blocked**. `true + 1` is a type error to prevent logical bugs common in C-family languages.
+> `b → i` conversion is blocked: `true + 1` is a type error.
+
+## Runtime Type Introspection — `.type()`
+
+Every value carries a `.type()` method — as with `.toStr()`, it works on
+any receiver. It returns the value's
+**runtime type name** as a string:
+
+| Value | `.type()` result |
+|---|---|
+| integer | `"int"` |
+| float | `"float"` |
+| boolean | `"bool"` |
+| string | `"string"` |
+| date | `"date"` |
+| `array:*` (incl. `array:b`) | `"array"` |
+| `set:*` | `"set"` |
+| `map` | `"map"` |
+| `table` | `"table"` |
+| row (fetched table row) | `"row"` |
+| fiber | `"fiber"` |
+| database connection | `"database"` |
+| mailer | `"mail"` |
+| json **object or array** | `"json"` |
+| json **null** | `"null"` |
+| json **scalar** (materialized) | `"int"` / `"float"` / `"bool"` / `"string"` |
+
+For `json` values: `.get()` materializes scalars
+as raw `bool`/`int`/`float`/`string` values, and objects/arrays stay
+`"json"`. Discriminate with `.type()` instead of probing container
+methods — probing raises `R308` on scalars:
+
+```xcx
+json: d <<< {"tls": true, "tags": [1, 2]} >>>;
+
+func describe(json: v -> s) {
+    if (v.type() == "json") then
+        return "container with " + s(v.size()) + " children";
+    end
+    return "scalar of type " + v.type();
+}
+
+>! describe(d.get("tls"));    --- scalar of type bool
+>! describe(d.get("tags"));   --- container with 2 children
+```
+
+> [!NOTE]
+> A json `null` remains null when extracted, bound, serialized or passed as
+> an SQL parameter. `.type()` reports `"null"`; a stored `false` reports
+> `"bool"`. Independently extracted nulls compare equal. Null remains a
+> value of the `json` type, rather than a standalone declaration type.
+> `.exists()` on the parent tests presence, including a stored null.

@@ -1,5 +1,5 @@
-# XCX 4.4.1 Database
-XCX 4.4.1 has native relational database support via the `database:` type and a set of built-in methods. Version 4.4.1 supports **SQLite** only.
+# Database
+XCX has native relational database support via the `database:` type and a set of built-in methods. Only **SQLite** is supported.
 
 ---
 
@@ -28,28 +28,28 @@ XCX 4.4.1 has native relational database support via the `database:` type and a 
 database: app {
     engine  = "sqlite",
     path    = "app.db"
-};
+}
 ```
 
 ### Fields
 
 | Field      | Type | Required | Default | Description                                      |
 |------------|------|----------|---------|--------------------------------------------------|
-| `engine`   | `s`  | yes      | —       | Database engine. Currently only `"sqlite"`.      |
+| `engine`   | `s`  | yes      | —       | Database engine; only `"sqlite"` is supported.   |
 | `path`     | `s`  | yes      | —       | Path to the `.db` file (relative to project root).|
-| `timeout`  | `i`  | no       | `5000`  | Operation timeout in ms.                         |
+| `timeout`  | `i`  | no       | `5000`  | Maximum wait for SQLite locks in milliseconds. `0` disables waiting. |
 | `readonly` | `b`  | no       | `false` | Read-only mode.                                  |
 
 ### Behavior
 
-- Connections are **lazy** — opened on first use.
+- Connections open when a database operation first needs SQLite. `isOpen()` returns `false` before that operation. Closing an unopened connection leaves the file uncreated.
 - On connection failure (e.g. missing permissions) `halt.error` is triggered automatically.
 - SQLite creates the database file if it does not exist (unless `readonly = true`).
 - Multiple simultaneous connections are allowed — each has its own name.
 
 ```xcx
-database: main { engine = "sqlite", path = "main.db" };
-database: logs { engine = "sqlite", path = "logs.db" };
+database: main { engine = "sqlite", path = "main.db" }
+database: logs { engine = "sqlite", path = "logs.db" }
 
 yield main.sync(users);
 yield logs.sync(events);
@@ -66,12 +66,40 @@ All DB operations that touch disk or the driver are I/O operations:
 
 This applies to **read** (`fetch`, `query`, `queryRaw`), **write** (`push`, `save`, `insert`, `exec`), **delete** (`remove`, `exec`), and **DDL** (`sync`, `drop`) operations.
 
+Ordinary functions call these methods synchronously without `yield`.
+Writing `yield` inside a `func` raises `S208`, including in an initializer
+or return expression. Script-level database calls may use the explicit
+`yield` spelling for synchronous execution.
+
 **Exception — methods without `yield`.** Methods that only operate on transaction state or metadata do not require `yield` in any context:
 
 - `db.has()`, `db.close()`, `db.isOpen()`
 - `db.begin()`, `db.commit()`, `db.rollback()`
 
-> `begin()`, `commit()` and `rollback()` do not touch data — they only manage transaction state in the driver.
+### SQL Parameter Lists
+
+`queryRaw(sql, parameters)`, `query(schema, sql, parameters)` and
+`exec(sql, parameters)` accept native XCX arrays or JSON array values.
+Literal lists, variables and lists passed through helper fibers bind in
+the same order. Elements may be strings, numbers, booleans or null; native
+arrays may also contain `date` values. Boolean parameters bind as integer
+0/1 and null binds as SQL NULL. Nested containers are not SQL scalars.
+
+Omitting parameters and passing an empty `[]` both mean zero parameters.
+An argument with a statically known non-array type is rejected during
+checking. A JSON value whose root is not an array, or a nested container element,
+raises catchable `R403` before executing SQL.
+
+A parameter-count mismatch also raises `R403`. In a function, fiber or
+HTTP handler, execution does not reach statements after the failed query.
+A matching `on halt.error` arm may recover; an uncaught handler failure
+returns HTTP 500.
+
+```xcx
+json: parameters <<< [7, "Alice"] >>>;
+json: row = app.queryRaw("SELECT ? AS id, ? AS name", parameters).first();
+app.exec("DELETE FROM sessions", []);
+```
 
 ---
 
@@ -101,7 +129,7 @@ table: users {
         role    :: s @default("user")
     ]
     rows = [EMPTY]
-};
+}
 
 table: posts {
     columns = [
@@ -111,12 +139,12 @@ table: posts {
         body    :: s @optional
     ]
     rows = [EMPTY]
-};
+}
 ```
 
 ### `@optional` Behavior
 
-XCX has no `null` as a standalone type. `@optional` columns in SQL may store `NULL`, but when read into XCX the value is automatically replaced with the type's default:
+XCX has no `null` as a standalone declaration type. `@optional` columns in SQL may store `NULL`. Typed `fetch()` and schema-directed `query()` replace SQL NULL with the declared type's default:
 
 | XCX Type | Value when SQL NULL |
 |----------|---------------------|
@@ -124,8 +152,15 @@ XCX has no `null` as a standalone type. `@optional` columns in SQL may store `NU
 | `f`      | `0.0`               |
 | `s`      | `""`                |
 | `b`      | `false`             |
+| `date`   | Unix epoch (0 ms)   |
 
-> **Note:** `@optional` only signals `NULL` acceptability on the SQL side. XCX does not preserve the distinction between `NULL` and the default value — that information is lost on read. If your application logic requires distinguishing these cases, store a flag in a separate column.
+> [!NOTE]
+> `queryRaw()` preserves SQL NULL as JSON null. Extracting it with `.get()`
+> or `.bind()` retains null identity: `.type()` is `"null"`, serialization
+> produces `null`, and rebinding it as an SQL parameter produces SQL NULL.
+> SQL integer zero remains an integer, and JSON `false` binds as integer
+> zero. Use `queryRaw()` when SQL NULL must remain distinguishable from a
+> typed column's default.
 
 ### Column Omission Rules for `add()` and `insert()`
 
@@ -137,20 +172,21 @@ XCX has no `null` as a standalone type. `@optional` columns in SQL may store `NU
 | `@optional @default(v)` | yes             | value `v` from `DEFAULT`       |
 | no attributes           | **no**          | compile error                  |
 
+> [!IMPORTANT]
 > `@auto` columns can never be provided explicitly — neither positionally nor via named argument. Attempting to do so is a **compile error**.
 
 ---
 
 ## 3. Named Arguments
 
-Named arguments allow passing values to `table.add()`, `table.insert()`, and `db.insert()` **by column name** rather than by position. They are an optional, additive feature — all existing positional calls remain fully valid.
+Named arguments allow passing values to `table.add()`, `table.insert()`, and `db.insert()` **by column name** rather than by position.
 
 Named arguments work **only** for table insert operations. They do not apply to user-defined functions, fibers, or other built-in methods. Column names are statically known to the compiler from the `table:` schema.
 
 ### Syntax
 
 ```xcx
---- Positional (backward compatible)
+--- Positional
 users.add("Alice", 25, "", "user");
 
 --- Named
@@ -224,15 +260,7 @@ users.add("Alice", name = "Bob", age = 25);
 | Required column omitted | compile error |
 | Named arg before positional arg | compile error |
 
-**Completeness table:**
-
-| Column Attribute        | Can be omitted? | Value when omitted                   |
-|-------------------------|-----------------|--------------------------------------|
-| `@auto`                 | yes (always)    | auto-generated value                 |
-| `@default(v)`           | yes             | value `v` from `DEFAULT`             |
-| `@optional`             | yes             | `NULL` (→ XCX default on read)       |
-| `@optional @default(v)` | yes             | value `v` from `DEFAULT`             |
-| no attributes           | **no**          | compile error                        |
+Which columns can be omitted: see [Column Omission Rules](#column-omission-rules-for-add-and-insert).
 
 ```xcx
 --- OK — role has @default("user"), phone is @optional
@@ -264,7 +292,7 @@ Operations `db.insert()`, `db.save()`, `db.push()`, and `db.exec()` return an ob
 | Field      | Type | Description                                                         |
 |------------|------|---------------------------------------------------------------------|
 | `affected` | `i`  | Number of rows changed / inserted by the operation                  |
-| `insertId` | `i`  | ID of the last inserted record (`@auto @pk`); `0` if no insert      |
+| `insertId` | `i`  | ID of the last inserted record (`@auto @pk`); for a `save()` update, the ID of the conflicting row; `0` if no insert |
 
 ```xcx
 yield app.insert(users, name = "Alice", age = 25) as saved;
@@ -287,11 +315,24 @@ yield app.save(users);
 | `insert()` — single row    | `1`                             | ID of inserted row                |
 | `push()` — multiple rows   | number of inserted rows         | ID of last inserted row           |
 | `save()` — upsert (insert) | `1`                             | ID of inserted row                |
-| `save()` — upsert (update) | `1`                             | `0`                               |
+| `save()` — upsert (update) | `1`                             | ID of the conflicting (`@pk`) row |
 | `exec(DELETE ...)`         | number of deleted rows          | `0`                               |
 | `exec(UPDATE ...)`         | number of updated rows          | `0`                               |
 
-> On operation failure (constraint violation, no connection, `readonly`) `halt.error` is triggered and execution does not reach the code using the `as` result. The result object is always valid if the code can see it.
+When `save()` writes multiple rows, `affected` counts all written rows and
+`insertId` identifies the last one. For a key stored as text or real, the ID
+is the SQLite rowid when accessible, or `0` when no rowid is accessible.
+
+> [!NOTE]
+> In functions and fibers, including HTTP handlers, an operation failure
+> (constraint violation, no connection, `readonly`) raises `halt.error`.
+> Execution does not reach the code using the `as` result; a matching
+> `on halt.error` arm may recover the failure.
+>
+> SQL write failures also raise `halt.error` at the top level of a script.
+> The active transaction, if any, is rolled back. No result is assigned and
+> subsequent statements do not execute unless an enclosing recovery arm
+> handles the failure. Connection and read failures follow the same error model.
 
 ---
 
@@ -310,14 +351,18 @@ yield app.drop(users);
 b: exists = app.has(users);
 ```
 
+SQLite enforces declared `@fk` constraints on each connection. `sync()` creates
+the references on new tables and raises `R406` when an existing table lacks a
+declared reference. Migrate the existing SQLite schema before calling `sync()`.
+
 ### 5.2 Write Operations
 
 ```xcx
 --- INSERT all rows from a local XCX table into SQL
 yield app.push(users);
 
---- INSERT OR UPDATE (upsert) — requires @pk; no @pk = compile error
---- Implementation: INSERT INTO ... ON CONFLICT(pk) DO UPDATE SET ...
+--- INSERT OR UPDATE (upsert) requires an @pk column
+--- On @pk conflict the existing row is updated (INSERT ... ON CONFLICT DO UPDATE)
 yield app.save(users);
 
 --- INSERT a single row — positional or named
@@ -325,7 +370,11 @@ yield app.insert(users, "Alice", 25) as saved;
 yield app.insert(users, name = "Alice", age = 25) as saved;
 ```
 
-On error (violation of `@unique`, `@fk`, no connection) the operation triggers `halt.error`.
+`db.save()` raises `halt.error` with code `R410` at runtime if the table has no `@pk` column. Constraint violations and connection failures also trigger `halt.error`.
+
+After `sync()` binds an XCX table to SQLite, `table.insert()`, `table.save()` and
+row updates publish the local row change after SQLite accepts the statement.
+A rejected statement leaves the local rows unchanged.
 
 ### 5.3 Read Operations
 
@@ -349,6 +398,12 @@ json: row = yield app.queryRaw("SELECT COUNT(*) as n FROM users").first();
 --- halt.error if result is empty
 ```
 
+Typed results follow the SQL projection order. Result column names that match a
+declared column use its XCX type. For example, a SQLite `INTEGER` returned for a
+declared `b` column becomes an XCX boolean. `queryRaw()` still returns that cell
+as a JSON number. If SQLite fails while producing rows, the read raises `R403`
+and discards the partial result.
+
 #### `.first()` on `queryRaw` Result
 
 `.first()` returns the first element of the JSON array as a single `json` object. It triggers `halt.error` if the query returned no rows. Typical use is for aggregate queries (`COUNT`, `SUM`, `MAX`) and lookups that return at most one row.
@@ -363,9 +418,9 @@ If you are not certain the result will be non-empty, check the size before using
 
 ```xcx
 json: results = yield app.queryRaw("SELECT * FROM users WHERE age > ?", [100]);
-if (results.size() > 0) then;
+if (results.size() > 0) then
     json: row = results.get(0);
-end;
+end
 ```
 
 #### Supported Operators in `.where()`
@@ -376,16 +431,19 @@ The `.where()` filter compiles to a SQL `WHERE` clause. A limited subset of XCX 
 |---------------|----------------------------------|
 | Comparisons   | `==`, `!=`, `<`, `<=`, `>`, `>=` |
 | Logical       | `AND`, `OR`, `NOT`               |
-| Values        | literals, local variables        |
-| Left operands | column names only                |
+| Operands      | columns, scalar literals, captured scalar variables |
+| Grouping      | nested comparisons and logical expressions |
 
-Function calls, string methods, and nested expressions are not supported in `.where()` with `db.fetch()`. Using an unsupported expression is a **compile error**.
+SQLite-backed filters accept the subset above. A string method on a typed
+column in a shorthand predicate for an explicit SQLite query is a compile
+error. Unsupported predicates that reach SQLite-backed execution raise
+`R414` before the filter runs.
 
 ```xcx
 --- OK
 table: r = yield app.fetch(users).where(age > 18 AND role == "admin");
 
---- COMPILE ERROR — string method not allowed in where() with fetch
+--- Unsupported SQLite predicate
 table: r = yield app.fetch(users).where(name.lower() == "alice");
 ```
 
@@ -406,7 +464,7 @@ table: r = yield app.fetch(users)
 table: users {
     columns = [ id :: i @auto @pk, name :: s ]
     rows = [ ("Alice") ]   --- these rows do NOT go into fetch
-};
+}
 
 yield app.sync(users);
 
@@ -429,7 +487,10 @@ yield app.truncate(users);
 yield app.exec("DELETE FROM users WHERE id = ?", [5]) as res;
 ```
 
+> [!IMPORTANT]
 > **`db.remove()` without `.where()` is a compile error (D401).** To delete all rows, use `db.truncate(users)` explicitly.
+> The entire predicate must be valid for SQLite. An unsupported predicate raises
+> `R414` before any rows are deleted.
 
 ### 5.5 Transactions
 
@@ -440,6 +501,7 @@ yield app.save(posts);
 app.commit();
 ```
 
+> [!NOTE]
 > If any operation inside the transaction triggers `halt.error`, the transaction is **automatically rolled back** before the frame is aborted. The connection returns to the state before `begin()`.
 
 `rollback()` is for explicitly cancelling a transaction in conditional logic before an error occurs:
@@ -447,9 +509,9 @@ app.commit();
 ```xcx
 app.begin();
 b: valid = validate_users(users);
-if (NOT valid) then;
+if (NOT valid) then
     app.rollback();
-end;
+end
 yield app.save(users);
 app.commit();
 ```
@@ -471,7 +533,14 @@ b: alive = app.isOpen();
 | `f`      | `REAL`                         |
 | `s`      | `TEXT`                         |
 | `b`      | `INTEGER` (0 / 1)              |
-| `date`   | `TEXT` (`YYYY-MM-DD HH:mm:ss`) |
+| `date`   | UTC `TEXT` (`YYYY-MM-DD HH:mm:ss.SSS`) |
+
+Date parameters preserve their instant and millisecond precision in raw
+SQL writes and native table writes. Typed `fetch()` and `query()` restore
+`date` values using the declared column schema. Reads also accept UTC SQL
+date/time text without fractional seconds, date-only text, and RFC3339
+timestamps with offsets. Invalid date text raises `R403`. `queryRaw()`
+returns the stored text because it has no declared column schema.
 
 ---
 
@@ -483,7 +552,7 @@ b: alive = app.isOpen();
 | Absolute path                       | `halt.fatal`                                               |
 | Raw SQL with unvalidated input      | Developer is responsible for sanitization — use `?` params |
 | `readonly = true` + DML operation   | `halt.error`                                               |
-| `save()` on table without `@pk`     | compile error                                              |
+| `save()` on table without `@pk`     | `halt.error` at runtime (R410)                               |
 | `remove()` without `.where()`       | compile error (D401)                                       |
 
 Always use prepared statements with `?`:
@@ -504,7 +573,7 @@ app.exec("DELETE FROM users WHERE name = ?", [name]);
 database: app {
     engine = "sqlite",
     path   = "data.db"
-};
+}
 
 table: users {
     columns = [
@@ -515,14 +584,14 @@ table: users {
         phone :: s @optional
     ]
     rows = [EMPTY]
-};
+}
 
 yield app.sync(users);
 
 fiber handle_get_users(json: req -> json) {
     table: all = yield app.fetch(users);
     yield net.respond(200, all.toJson());
-};
+}
 
 fiber handle_create_user(json: req -> json) {
     json: body;
@@ -538,7 +607,7 @@ fiber handle_create_user(json: req -> json) {
     json: resp <<< {"ok": true, "id": 0} >>>;
     resp.set("id", saved.insertId);
     yield net.respond(201, resp);
-};
+}
 
 serve: api {
     port   = 8080,
@@ -546,5 +615,5 @@ serve: api {
         "GET  /users" :: handle_get_users,
         "POST /users" :: handle_create_user
     ]
-};
+}
 ```

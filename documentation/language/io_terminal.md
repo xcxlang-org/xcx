@@ -1,4 +1,4 @@
-# XCX 4.4.1 I/O and System Commands
+# I/O and System Commands
 
 ## Console Output (`>!`)
 
@@ -67,15 +67,15 @@ Regular characters are returned directly: `"a"`, `"Z"`, `"5"`, `" "`.
 
 ```xcx
 s: k = input.key();
-if (k == "UP") then;
+if (k == "UP") then
     y = y - 1;
-end;
+end
 
 --- wait for specific key
 s: confirm = input.key() @wait;
-if (confirm == "q") then;
+if (confirm == "q") then
     return;
-end;
+end
 ```
 
 ## Terminal Commands (`.terminal`)
@@ -84,14 +84,14 @@ Directly interact with the system environment or current process.
 
 | Directive              | Description                                      |
 |------------------------|--------------------------------------------------|
-| `.terminal !clear`     | Clears the screen                                |
+| `.terminal !clear`     | Clears the screen and moves the cursor to the top-left (`\x1b[2J\x1b[H`) |
 | `.terminal !exit`      | Terminates the VM process                        |
-| `.terminal !run s`     | Runs `s` as a child process and returns its captured stdout — see the note below |
+| `.terminal !run s`     | Runs a child process. Returns captured stdout or a boolean status — see Error Handling and Constraints |
 | `.terminal !raw`       | Raw mode — no echo, no buffering                 |
-| `.terminal !normal`    | Restores normal terminal mode                    |
+| `.terminal !normal`    | Restores normal terminal mode, including line input and echo |
 | `.terminal !cursor on` | Shows the cursor                                 |
 | `.terminal !cursor off`| Hides the cursor                                 |
-| `.terminal !move x y`  | Moves the cursor to position `x`, `y` (`i`)      |
+| `.terminal !move x y`  | Moves the cursor to 0-based position `x` (column), `y` (row) (`i`); top-left is `0, 0` |
 | `.terminal !write expr`| Prints `expr` without a trailing newline         |
 
 ### Example — Game Loop
@@ -101,14 +101,14 @@ Directly interact with the system environment or current process.
 .terminal !cursor off;
 .terminal !clear;
 
-while (true) do;
+while (true) do
     s: k = input.key();
-    if (k == "ESC") then; break; end;
-    if (k == "UP") then; y = y - 1; end;
+    if (k == "ESC") then break; end
+    if (k == "UP") then y = y - 1; end
     .terminal !move x y;
     .terminal !write "@";
     @wait 16;
-end;
+end
 
 .terminal !cursor on;
 .terminal !normal;
@@ -118,7 +118,39 @@ end;
 
 - **`input.key()` in normal mode**: Returns `""` and prints a warning alert.
 - **`@wait` on `input.ready()`**: Compilation error.
-- **`.terminal` directives**: Are expressions and return a value. Every directive returns `true` (`b`) on success; `.terminal !run` returns the child's captured stdout as `s`, `true` when the process succeeded with no output, and `false` when it failed.
-- **`.terminal !move`**: Arguments must be integers (`i`).
-- **Terminal Availability**: The VM will halt with a fatal error if console handles are redirected or unavailable.
-- **`.terminal !run`**: Runs the argument as a child process and is usable in expressions. When the first argument is a `.xcx` file, it is executed directly by the currently running `xcx` executable (extra arguments are forwarded to the script) — no OS file association is involved. Any other command goes through the OS shell (`cmd /C` on Windows, `sh -c` elsewhere). The child's stdout is printed to the terminal and returned as an `s` value; `true` when the process succeeded with no output; `false` when the process failed or could not be started.
+- **`.terminal` results**: Display and mode directives return `true` on success. `.terminal !exit` ends the process. `.terminal !run` has the result rules below.
+- **`.terminal !move`**: Arguments must be integers (`i`) and are 0-based (`0, 0` is the top-left cell: `x` is the column, `y` is the row). Coordinates outside `0..=32767` (or a failed terminal write) raise `R441` (`halt.error`). Physical terminal window dimensions are not checked or exposed (there is no directive to query terminal width or height); coordinates inside `0..=32767` that exceed the visible window are passed through to the terminal, which normally clamps the cursor to the last visible row or column.
+- **Terminal mode**: If the operating system cannot enable raw mode or restore normal mode, the directive raises `R440` (`halt.error`).
+- **`.terminal !run`**: Runs the argument as a child process and is usable in expressions. When the first argument is a `.xcx` file, it is executed directly by the currently running `xcx` executable (extra arguments are forwarded to the script). Any other command goes through the OS shell (`cmd /C` on Windows, `sh -c` elsewhere). The child inherits standard input. Its stdout and stderr are displayed as they arrive, so a prompt is visible while the child waits for input. On Unix, an attached terminal is assigned to the child process group during execution and returned to the parent afterward. The result is the captured stdout as `s` when the child succeeds with output, `true` when it succeeds without stdout, or `false` when it fails or cannot be started.
+- **Child lifetime**: Child commands are managed by the runtime. On Unix,
+  ordinary descendants remain in the command's process group and residual
+  group members are terminated before the command scope finishes. On Windows,
+  inherited job membership ends descendants when the runtime exits. Surviving
+  background/daemon processes are not a supported result of `.terminal !run`;
+  deliberately escaping a Unix process group is outside this guarantee.
+
+## Process Shutdown
+
+SIGINT, SIGTERM, and SIGHUP request shutdown on Unix. Ctrl+C and Ctrl+Break
+request shutdown on Windows; an external forced process kill is different.
+
+An HTTP server stops admitting new work and drains already admitted requests.
+`XCX_SHUTDOWN_GRACE_MS` sets that interval in unsigned milliseconds, default
+20000. After grace, the runtime requests cancellation and permits a further
+5000 ms before forced nonzero termination. A second signal forces nonzero
+termination immediately. Invalid grace values fail before application
+execution. Normal help/version output does not require this runtime setting.
+
+Non-server work enters cancellation immediately. The interpreter observes
+its existing cancellation polls; pure native JIT loops may need the final
+process deadline. Blocking native calls can also require forced termination.
+These paths do not promise frame destructors or language recovery arms after
+an OS signal. A fully drained server exits successfully unless execution
+reported an error; cancelled or forced work exits nonzero.
+
+The runtime does not commit or migrate database state during shutdown.
+Handlers finishing within grace retain normal commit/rollback behavior;
+uncommitted work is subject to SQLite's rollback/recovery on closure.
+Native kernel/filesystem stalls are outside an unconditional userspace
+timing guarantee. Container/host stop deadlines must exceed the configured
+drain interval plus the 5000 ms cancellation budget.

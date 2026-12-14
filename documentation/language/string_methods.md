@@ -1,4 +1,4 @@
-# XCX 4.4.1 String Methods
+# String Methods
 
 String objects in XCX are immutable. Methods return a **new string** and do not modify the original.
 
@@ -36,6 +36,9 @@ String literals support standard escape sequences:
 | `.toInt()`           | `() → i`     | Parses string to Integer; `halt.error` if fail.  |
 | `.toFloat()`         | `() → f`     | Parses string to Float; `halt.error` if fail.    |
 | `.split(s)`          | `(s) → array:s` | Splits by separator `s`; returns array of strings. |
+
+Search results from `.indexOf()` and `.lastIndexOf()` are zero-based Unicode
+code point indices. For example, `"é😀x😀".lastIndexOf("😀")` returns `3`.
 
 ## Examples
 

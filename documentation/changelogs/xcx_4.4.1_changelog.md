@@ -82,3 +82,10 @@ XCX 4.4.1 vs XCX 4.4:
 - Main suite improved on all four tests: fib −3.2%, lcg −1.3%, sieve −16.2%, json −5.6%.
 - Cross-function calls: 14.79 → 7.62 ms (−48.5%).
 - Loop suite total: 1570.17 → 1544.30 ms (−1.6%).
+
+## Verification
+
+- `cargo test --release`: **270 tests passed, 0 failed**, including the CLI
+  stability suite (119 scenarios: 116 passed, 3 HTTP-server tests skipped).
+- The full suite is green on **Windows**, **Linux** (ubuntu-24.04) and
+  **macOS** (arm64); both Unix packages build in CI from this commit.
