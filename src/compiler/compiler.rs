@@ -10,6 +10,8 @@ use std::sync::Arc;
 use super::mapping;
 use super::defaults;
 use super::globals;
+use super::{CompileError, CompileResult};
+use super::registers::{register_at, RegisterWindow, REGISTER_LIMIT};
 
 const BUILT_INS: [&str; 5] = ["json", "date", "random", "store", "input"];
 
@@ -24,6 +26,84 @@ pub struct Compiler {
     pub disable_inline: bool,
 }
 
+pub struct CompiledProgram {
+    pub(crate) entry: Chunk,
+    pub(crate) context: crate::vm::SharedContext,
+}
+
+#[derive(Default)]
+pub(crate) struct SubmissionCompiler {
+    compiler: Compiler,
+    values: Vec<Arc<super::constant_pool::ProgramValues>>,
+}
+
+impl SubmissionCompiler {
+    pub(crate) fn try_compile(
+        &mut self,
+        program: &crate::frontend::ast::Program,
+        interner: &mut Interner,
+    ) -> CompileResult<CompiledProgram> {
+        let previous = &self.compiler;
+        let first_constant = previous.constants.len();
+        let first_function = previous.functions.len();
+        let mut compiler = Compiler {
+            globals: previous.globals.clone(),
+            global_types: previous.global_types.clone(),
+            func_indices: previous.func_indices.clone(),
+            functions: previous.functions.clone(),
+            constants: previous.constants.clone(),
+            string_constants: previous.string_constants.clone(),
+            numeric_constants: previous.numeric_constants.clone(),
+            disable_inline: previous.disable_inline,
+        };
+
+        let mut entry = match compiler.compile_entry(program, interner) {
+            Ok(entry) => entry,
+            Err(error) => {
+                compiler.discard_values(first_constant, first_function);
+                return Err(error);
+            }
+        };
+        let new_functions = &mut compiler.functions[first_function..];
+        let values = Arc::new(super::constant_pool::ProgramValues {
+            constants: Arc::new(compiler.constants[first_constant..].to_vec()),
+            defaults: new_functions.iter().filter_map(|chunk| chunk.ret_default).collect(),
+        });
+        entry.program_values = Some(Arc::clone(&values));
+        for chunk in new_functions {
+            Arc::make_mut(chunk).program_values = Some(Arc::clone(&values));
+        }
+        let context = crate::vm::SharedContext {
+            constants: Arc::new(compiler.constants.clone()),
+            functions: Arc::new(compiler.functions.clone()),
+            http_req: None,
+        };
+        self.values.push(values);
+        self.compiler = compiler;
+        Ok(CompiledProgram { entry, context })
+    }
+}
+
+impl Default for Compiler {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl CompiledProgram {
+    pub fn entry(&self) -> &Chunk {
+        &self.entry
+    }
+
+    pub fn constants(&self) -> &[Value] {
+        &self.context.constants
+    }
+
+    pub fn functions(&self) -> &[Arc<Chunk>] {
+        &self.context.functions
+    }
+}
+
 pub struct CompileContext<'a> {
     pub constants: &'a mut Vec<Value>,
     pub string_constants: &'a mut HashMap<Vec<u8>, usize>,
@@ -35,12 +115,39 @@ pub struct CompileContext<'a> {
     pub interner: &'a mut Interner,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct EmissionCheckpoint {
+    constants: usize,
+    functions: usize,
+}
+
+impl CompileContext<'_> {
+    pub(crate) fn emission_checkpoint(&self) -> EmissionCheckpoint {
+        EmissionCheckpoint { constants: self.constants.len(), functions: self.functions.len() }
+    }
+
+    pub(crate) fn discard_emission(&mut self, checkpoint: EmissionCheckpoint) {
+        self.string_constants.retain(|_, index| *index < checkpoint.constants);
+        self.numeric_constants.retain(|_, index| *index < checkpoint.constants);
+        super::constant_pool::discard_values(self.constants, self.functions, checkpoint.constants, checkpoint.functions);
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct LoopFrame {
-    pub start_pc: usize,
     pub breaks: Vec<usize>,
     pub continues: Vec<usize>,
     pub fiber_reg: Option<usize>,
+}
+
+pub(crate) struct InlineFrame {
+    pub(crate) result: Option<InlineResult>,
+    pub(crate) returns: Vec<usize>,
+}
+
+pub(crate) struct InlineResult {
+    pub(crate) register: u8,
+    pub(crate) return_type: Option<crate::sema::types::Type>,
 }
 
 pub struct FunctionCompiler {
@@ -55,9 +162,13 @@ pub struct FunctionCompiler {
     pub is_main: bool,
     pub is_table_lambda: bool,
     pub max_locals_used: usize,
-    pub inline_stack: Vec<usize>,
-    pub inline_result_locals: Vec<Option<u8>>,
+    pub(crate) inline_frames: Vec<InlineFrame>,
+    pub(crate) hir_locals: Arc<[crate::hir::HirLocalDef]>,
+    pub(crate) hir_registers: Vec<usize>,
+    pub(crate) hir_branch_bindings: Vec<Vec<HashMap<StringId, usize>>>,
+    pub(crate) query_globals: Option<Arc<HashSet<StringId>>>,
     pub local_regs: HashSet<usize>,
+    pub reg_floor: usize,
 }
 
 impl FunctionCompiler {
@@ -74,10 +185,20 @@ impl FunctionCompiler {
             captures: Vec::new(),
             is_main,
             is_table_lambda: false,
-            inline_stack: Vec::new(),
-            inline_result_locals: Vec::new(),
+            inline_frames: Vec::new(),
+            hir_locals: Arc::from([]),
+            hir_registers: Vec::new(),
+            hir_branch_bindings: Vec::new(),
+            query_globals: None,
             local_regs: HashSet::new(),
+            reg_floor: 0,
         }
+    }
+
+    pub(crate) fn nested(&self, locals: Option<HashMap<StringId, usize>>) -> Self {
+        let mut compiler = Self::new(false, locals);
+        compiler.query_globals.clone_from(&self.query_globals);
+        compiler
     }
 
     pub fn map_method_kind(&self, name: &str) -> Option<MethodKind> {
@@ -88,21 +209,43 @@ impl FunctionCompiler {
         defaults::get_default_value(ty, ctx)
     }
 
-    pub fn sync_max_locals(&mut self) {
+    pub fn sync_max_locals(&mut self) -> CompileResult<()> {
+        if self.next_local > REGISTER_LIMIT { return Err(CompileError::register_capacity()); }
         if self.next_local > self.max_locals_used {
             self.max_locals_used = self.next_local;
         }
+        Ok(())
     }
 
-    pub fn push_reg(&mut self) -> u8 {
-        let reg = self.next_local as u8;
-        self.next_local += 1;
-        self.sync_max_locals();
-        reg
+    pub fn reserve_registers(&mut self, count: usize) -> CompileResult<RegisterWindow> {
+        let window = RegisterWindow::new(self.next_local, count)?;
+        self.next_local = window.end();
+        self.sync_max_locals()?;
+        Ok(window)
+    }
+
+    pub fn push_reg(&mut self) -> CompileResult<u8> {
+        Ok(self.reserve_registers(1)?.base())
+    }
+
+    pub fn register_at(&self, slot: usize) -> CompileResult<u8> {
+        register_at(slot)
+    }
+
+    pub(crate) fn hir_slot(&self, local: crate::hir::HirLocal) -> usize {
+        if self.hir_registers.is_empty() {
+            local as usize
+        } else {
+            self.hir_registers[local as usize]
+        }
+    }
+
+    pub(crate) fn hir_register(&self, local: crate::hir::HirLocal) -> CompileResult<u8> {
+        self.register_at(self.hir_slot(local))
     }
 
     pub fn pop_reg(&mut self) {
-        if self.next_local > 0 {
+        if self.next_local > self.reg_floor {
             let reg_to_pop = self.next_local - 1;
             let is_local = self.scopes.iter().any(|scope| {
                 scope.values().any(|&slot| slot == reg_to_pop)
@@ -129,26 +272,67 @@ impl Compiler {
     }
 
     pub fn compile(&mut self, program: &crate::frontend::ast::Program, interner: &mut Interner) -> (Chunk, Arc<Vec<Value>>, Arc<Vec<Arc<Chunk>>>) {
+        self.try_compile(program, interner).unwrap_or_else(|error| panic!("{error}"))
+    }
+
+    pub fn try_compile(&mut self, program: &crate::frontend::ast::Program, interner: &mut Interner) -> CompileResult<(Chunk, Arc<Vec<Value>>, Arc<Vec<Arc<Chunk>>>)> {
+        let result = self.compile_entry(program, interner);
+        self.string_constants.clear();
+        self.numeric_constants.clear();
+        self.func_indices.clear();
+        let entry = match result {
+            Ok(entry) => entry,
+            Err(error) => {
+                self.discard_values(0, 0);
+                self.globals.clear();
+                self.global_types.clear();
+                return Err(error);
+            }
+        };
+        Ok((entry, Arc::new(std::mem::take(&mut self.constants)), Arc::new(std::mem::take(&mut self.functions))))
+    }
+
+    fn discard_values(&mut self, first_constant: usize, first_function: usize) {
+        super::constant_pool::discard_values(&mut self.constants, &mut self.functions, first_constant, first_function);
+    }
+
+    pub fn try_compile_owned(
+        &mut self,
+        program: &crate::frontend::ast::Program,
+        interner: &mut Interner,
+    ) -> CompileResult<CompiledProgram> {
+        let (mut entry, constants, mut functions) = self.try_compile(program, interner)?;
+        let values = Arc::new(super::constant_pool::ProgramValues {
+            constants: Arc::clone(&constants),
+            defaults: functions.iter().filter_map(|chunk| chunk.ret_default).collect(),
+        });
+        entry.program_values = Some(Arc::clone(&values));
+        for chunk in Arc::make_mut(&mut functions) {
+            Arc::make_mut(chunk).program_values = Some(Arc::clone(&values));
+        }
+        Ok(CompiledProgram {
+            entry,
+            context: crate::vm::SharedContext { constants, functions, http_req: None },
+        })
+    }
+
+    fn compile_entry(&mut self, program: &crate::frontend::ast::Program, interner: &mut Interner) -> CompileResult<Chunk> {
         let mut main_compiler = FunctionCompiler::new(true, None);
         for (i, name) in BUILT_INS.iter().enumerate() {
             let id = interner.intern(name);
             self.globals.insert(id, i);
             
             let val = Value::from_string(Arc::new(StringObj::new(name.to_string().into_bytes())));
-            let key = name.to_string().into_bytes();
-            let val_idx = if let Some(&idx) = self.string_constants.get(&key) {
-                idx as u32
-            } else {
-                let idx = self.constants.len();
-                self.string_constants.insert(key, idx);
-                self.constants.push(val);
-                idx as u32
-            };
-            let dst = main_compiler.push_reg();
+            let val_idx = super::constant_pool::add_string_constant(
+                &mut self.constants, &mut self.string_constants, val,
+            );
+            let dst = main_compiler.push_reg()?;
             main_compiler.emit(OpCode::LoadConst { dst, idx: val_idx }, &crate::error::Span::default());
             main_compiler.emit(OpCode::SetVar { idx: i as u32, src: dst }, &crate::error::Span::default());
             main_compiler.pop_reg();
         }
+        let entry_globals = self.globals.clone();
+        main_compiler.query_globals = Some(Arc::new(entry_globals.keys().copied().collect()));
         globals::register_globals_recursive(&program.stmts, &mut self.globals, &mut self.func_indices, &mut self.functions, &mut self.global_types, true);
         
         let mut ctx = CompileContext {
@@ -163,10 +347,8 @@ impl Compiler {
         };
 
         
-        let mut hir_funcs = crate::hir::lower_program(program, &self.func_indices, &self.globals);
-        if !self.disable_inline {
-            crate::hir::run_inliner_pass(&mut hir_funcs);
-        }
+        let hir_funcs = crate::hir::lower::lower_program_in_scope(program, &self.func_indices, &self.globals, entry_globals);
+        let inline_plan = (!self.disable_inline).then(|| crate::hir::pass::InlinePlan::new(&hir_funcs, ctx.interner));
 
         for stmt in &program.stmts {
             match &stmt.kind {
@@ -174,10 +356,13 @@ impl Compiler {
                     let fid = *self.func_indices.get(name).unwrap();
                     let name_str = ctx.interner.lookup(*name).to_string();
                     if let Some(hir) = hir_funcs.get(&(fid as u32)) {
-                        let chunk = crate::hir::compile_hir_to_chunk(hir, false, &mut ctx, name_str, params.len());
+                        let chunk = match &inline_plan {
+                            Some(plan) => crate::hir::compile_hir::compile_inlined_hir(plan, fid as u32, hir, &mut ctx, name_str, params.len()),
+                            None => crate::hir::compile_hir_to_chunk(hir, false, &mut ctx, name_str, params.len()),
+                        }.map_err(|error| error.at(stmt.span))?;
                         ctx.functions[fid] = Arc::new(chunk);
                     } else {
-                        let chunk = compile_function_helper(params, body, false, &mut ctx, name_str);
+                        let chunk = compile_function_in_scope(main_compiler.nested(None), params, body, false, &mut ctx, name_str).map_err(|error| error.at(stmt.span))?;
                         ctx.functions[fid] = Arc::new(chunk);
                     }
                 }
@@ -185,25 +370,19 @@ impl Compiler {
                     let fid = *self.func_indices.get(name).unwrap();
                     let name_str = ctx.interner.lookup(*name).to_string();
                     if let Some(hir) = hir_funcs.get(&(fid as u32)) {
-                        let chunk = crate::hir::compile_hir_to_chunk(hir, true, &mut ctx, name_str, params.len());
+                        let chunk = crate::hir::compile_hir_to_chunk(hir, true, &mut ctx, name_str, params.len()).map_err(|error| error.at(stmt.span))?;
                         ctx.functions[fid] = Arc::new(chunk);
                     } else {
-                        let chunk = compile_function_helper(params, body, true, &mut ctx, name_str);
+                        let chunk = compile_function_in_scope(main_compiler.nested(None), params, body, true, &mut ctx, name_str).map_err(|error| error.at(stmt.span))?;
                         ctx.functions[fid] = Arc::new(chunk);
                     }
                 }
-                _ => main_compiler.compile_stmt(stmt, &mut ctx),
+                _ => main_compiler.compile_stmt(stmt, &mut ctx)?,
             }
         }
         
         main_compiler.max_locals_used = main_compiler.max_locals_used.max(main_compiler.next_local);
-        let main_chunk = Chunk::new(main_compiler.bytecode, main_compiler.spans, false, main_compiler.max_locals_used, "main".to_string(), 0);
-        
-        self.string_constants.clear();
-        self.numeric_constants.clear();
-        self.func_indices.clear();
-        
-        (main_chunk, Arc::new(std::mem::take(&mut self.constants)), Arc::new(std::mem::take(&mut self.functions)))
+        Ok(Chunk::new(main_compiler.bytecode, main_compiler.spans, false, main_compiler.max_locals_used, "main".to_string(), 0))
     }
 }
 
@@ -213,26 +392,31 @@ pub fn compile_function_helper(
     is_fiber: bool,
     ctx: &mut CompileContext,
     name: String,
-) -> Chunk {
-    let mut compiler = FunctionCompiler::new(false, None);
+) -> CompileResult<Chunk> {
+    compile_function_in_scope(FunctionCompiler::new(false, None), params, body, is_fiber, ctx, name)
+}
+
+fn compile_function_in_scope(
+    mut compiler: FunctionCompiler,
+    params: &[(crate::frontend::ast::Type, StringId)],
+    body: &[Stmt],
+    is_fiber: bool,
+    ctx: &mut CompileContext,
+    name: String,
+) -> CompileResult<Chunk> {
     for (i, (_, param_name)) in params.iter().enumerate() {
         compiler.define_local(*param_name, i);
     }
     compiler.next_local = params.len();
+    compiler.sync_max_locals()?;
     for s in body {
-        compiler.compile_stmt(s, ctx);
+        compiler.compile_stmt(s, ctx)?;
     }
     if !compiler.bytecode.last().map_or(false, |op| {
         matches!(op, OpCode::Return { .. } | OpCode::ReturnVoid)
     }) {
         compiler.emit(OpCode::ReturnVoid, &crate::error::Span::default());
     }
-    let max_locals = compiler.max_locals_used.max(compiler.next_local);
-
-    let mut chunk = Chunk::new(compiler.bytecode, compiler.spans, is_fiber, max_locals.into(), name, params.len());
-    chunk.param_types = params
-        .iter()
-        .map(|(ty, _)| crate::hir::compile_hir::declared_type_tag(ty))
-        .collect();
-    chunk
+    let parameters = params.iter().map(|(ty, _)| ty).enumerate();
+    Ok(compiler.finish_callable(name, is_fiber, params.len(), parameters, None, Vec::new()))
 }
