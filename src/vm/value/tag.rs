@@ -12,14 +12,14 @@ pub const TAG_ROW:     u64 = 10;
 pub const TAG_JSON:    u64 = 11;
 pub const TAG_FIB:     u64 = 12;
 pub const TAG_DB:      u64 = 13;
-pub const TAG_FUNC_PTR: u64 = 16;
+pub const TAG_MAIL:    u64 = 14;
 pub const TAG_BOOL_ARR: u64 = 17;
 
 pub const TAG_FIRST_PTR: u64 = TAG_STR;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tag {
-    Float, Int, Bool, Date, String, Array, Set, Map, Table, Function, Row, Json, Fiber, Database, BoolArray, Unknown
+    Float, Int, Bool, Date, String, Array, Set, Map, Table, Function, Row, Json, Fiber, Database, Mail, BoolArray, Unknown
 }
 
 impl Tag {
@@ -39,6 +39,7 @@ impl Tag {
             Tag::Json     => "json",
             Tag::Fiber    => "fiber",
             Tag::Database => "database",
+            Tag::Mail => "mail",
             Tag::BoolArray => "bool_array",
             Tag::Unknown  => "unknown",
         }
