@@ -1,8 +1,49 @@
 use std::sync::Arc;
+use crate::frontend::ast::Type;
 use crate::vm::core::vm::OpResult;
 use crate::vm::Executor;
 use crate::vm::value::Value;
 use crate::vm::object::{DatabaseObj, JsonObj};
+use crate::vm::object::sql_filter::quote_identifier;
+use crate::vm::opcode::MethodKind;
+
+fn sqlite_rowid_expression(conn: &rusqlite::Connection, table: &str) -> rusqlite::Result<String> {
+    conn.query_row(
+        "WITH target AS (
+            SELECT tables.schema, tables.wr
+            FROM pragma_table_list AS tables
+            JOIN pragma_database_list AS db ON db.name = tables.schema
+            WHERE tables.name = ?1 COLLATE NOCASE
+            ORDER BY tables.schema <> 'temp', db.seq
+            LIMIT 1
+        ), aliases(name) AS (VALUES ('rowid'), ('_rowid_'), ('oid'))
+        SELECT coalesce((
+            SELECT aliases.name FROM target, aliases
+            WHERE target.wr = 0 AND NOT EXISTS (
+                SELECT 1 FROM pragma_table_xinfo(?1, target.schema) AS cols
+                WHERE cols.name = aliases.name COLLATE NOCASE
+            ) LIMIT 1
+        ), 'NULL')",
+        [table],
+        |row| row.get(0),
+    )
+}
+
+fn execute_save(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    params: Vec<Box<dyn rusqlite::ToSql>>,
+) -> rusqlite::Result<(usize, i64)> {
+    let mut statement = conn.prepare(sql)?;
+    let mut rows = statement.query(rusqlite::params_from_iter(params))?;
+    let mut affected = 0;
+    let mut row_id = 0;
+    while let Some(row) = rows.next()? {
+        affected += 1;
+        row_id = row.get::<_, Option<i64>>(0)?.unwrap_or(0);
+    }
+    Ok((affected, row_id))
+}
 
 impl Executor {
     pub fn handle_database_write(&mut self, dst: u8, db_rc: Arc<DatabaseObj>, kind: crate::vm::opcode::MethodKind, args: &[Value], names: Option<&[String]>, ip: usize, locals: &mut [Value]) -> OpResult {
@@ -10,13 +51,12 @@ impl Executor {
         
         let mut sqls = Vec::new();
         let mut params_list = Vec::new();
+        let mut save_rowid_table = None;
         
         match kind {
             crate::vm::opcode::MethodKind::Insert => {
                 if !args[0].is_table() {
-                    self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    eprintln!("R409: Insert expects a table as first argument{}", self.current_span_info(ip));
-                    return OpResult::Halt;
+                    return self.raise_runtime_error("R409: Insert expects a table as first argument".to_string(), ip);
                 }
                 let table_rc = args[0].as_table();
                 let table = table_rc.read();
@@ -102,19 +142,16 @@ impl Executor {
                     params_list.push(params);
                 }
             }
-            crate::vm::opcode::MethodKind::Save => {
-                // Simplified UPSERT for SQLite
+            MethodKind::Save => {
                 if !args[0].is_table() { return OpResult::Halt; }
                 let table_rc = args[0].as_table();
                 let table = table_rc.read();
                 
-                let pk_col = table.columns.iter().find(|c| c.is_pk);
-                if pk_col.is_none() {
-                    self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    eprintln!("R410: Save (upsert) requires a primary key in table schema{}", self.current_span_info(ip));
-                    return OpResult::Halt;
-                }
-                let pk_name = pk_col.unwrap().name.clone();
+                let Some(pk_col) = table.columns.iter().find(|c| c.is_pk) else {
+                    return self.raise_runtime_error("R410: Save (upsert) requires a primary key in table schema".to_string(), ip);
+                };
+                let table_name = quote_identifier(&table.table_name);
+                let pk_name = quote_identifier(&pk_col.name);
                 
                 let mut col_names = Vec::new();
                 let mut placeholders = Vec::new();
@@ -122,16 +159,23 @@ impl Executor {
                 let mut updates = Vec::new();
                 for (i, col) in table.columns.iter().enumerate() {
                     if col.is_auto { continue; }
-                    col_names.push(format!("[{}]", col.name));
+                    let col_name = quote_identifier(&col.name);
+                    if !col.is_pk {
+                        updates.push(format!("{col_name} = excluded.{col_name}"));
+                    }
+                    col_names.push(col_name);
                     placeholders.push("?".to_string());
                     col_indices.push(i);
-                    if !col.is_pk {
-                        updates.push(format!("[{}] = excluded.[{}]", col.name, col.name));
-                    }
                 }
                 
-                let sql = format!("INSERT INTO [{}] ({}) VALUES ({}) ON CONFLICT([{}]) DO UPDATE SET {}", 
-                    table.table_name, col_names.join(", "), placeholders.join(", "), pk_name, updates.join(", "));
+                let mut sql = format!("INSERT INTO {table_name} ({}) VALUES ({}) ON CONFLICT({pk_name}) DO UPDATE SET {}",
+                    col_names.join(", "), placeholders.join(", "), updates.join(", "));
+                if matches!(pk_col.ty, Type::Int | Type::Bool) {
+                    sql.push_str(" RETURNING ");
+                    sql.push_str(&pk_name);
+                } else {
+                    save_rowid_table = Some(table.table_name.clone());
+                }
                 
                 let num_cols = table.columns.len();
                 let num_rows = table.len();
@@ -146,14 +190,15 @@ impl Executor {
                 }
             }
             _ => {
-                // Direct SQL (Execute/Exec)
+
                 sqls.push(args[0].to_string());
                 let mut params = Vec::new();
-                if args.len() > 1 && args[1].is_array() {
-                    let arr_rc = args[1].as_array();
-                    for v in &arr_rc.read().elements {
-                        params.push(Box::new(v.to_sql_value()) as Box<dyn rusqlite::ToSql>);
-                    }
+                if args.len() > 1 {
+                    let values = match super::parameters::bind(&args[1]) {
+                        Ok(values) => values,
+                        Err(message) => return self.raise_runtime_error(message, ip),
+                    };
+                    params = values.into_iter().map(|value| Box::new(value) as Box<dyn rusqlite::ToSql>).collect();
                 }
                 params_list.push(params);
             }
@@ -161,25 +206,47 @@ impl Executor {
 
         let mut affected = 0;
         let mut last_id = 0;
-        let conn_guard = db_rc.conn.lock();
-        let Some(conn) = conn_guard.as_ref() else {
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            eprintln!("R401: database connection is closed{}", self.current_span_info(ip));
-            return OpResult::Halt;
+        let conn = match db_rc.conn.open() {
+            Ok(connection) => connection,
+            Err(error) => return self.raise_runtime_error(error, ip),
         };
 
-        for (sql, params) in sqls.into_iter().zip(params_list.into_iter()) {
-            match conn.execute(&sql, rusqlite::params_from_iter(params)) {
-                Ok(n) => {
+        let mut save_rowid = None::<String>;
+        for (mut sql, params) in sqls.into_iter().zip(params_list) {
+            let result = if kind == MethodKind::Save {
+                (|| {
+                    if let Some(table) = &save_rowid_table {
+                        let expression = match &save_rowid {
+                            Some(expression) => expression,
+                            None => save_rowid.insert(sqlite_rowid_expression(&conn, table)?),
+                        };
+                        sql.push_str(" RETURNING ");
+                        sql.push_str(expression);
+                    }
+                    execute_save(&conn, &sql, params)
+                })()
+            } else {
+                conn.execute(&sql, rusqlite::params_from_iter(params))
+                    .map(|affected| (affected, conn.last_insert_rowid()))
+            };
+            match result {
+                Ok((n, row_id)) => {
                     affected += n;
-                    last_id = conn.last_insert_rowid();
+                    if n != 0 || kind != MethodKind::Save {
+                        last_id = row_id;
+                    }
                 }
                 Err(e) => {
-                    eprintln!("R403: DB write error: {} in SQL: {}{}", e, sql, self.current_span_info(ip));
-                    let _ = conn.execute("ROLLBACK", []);
-                    unsafe { locals[dst as usize].dec_ref(); }
-                    locals[dst as usize] = Value::from_bool(false);
-                    return OpResult::Continue;
+                    let message = format!("R403: DB write error: {} in SQL: {}", e, sql);
+                    if !conn.is_autocommit() {
+                        if let Err(rollback_error) = conn.execute("ROLLBACK", []) {
+                            return self.raise_runtime_error(
+                                format!("{}; rollback failed: {}", message, rollback_error),
+                                ip,
+                            );
+                        }
+                    }
+                    return self.raise_runtime_error(message, ip);
                 }
             }
         }
