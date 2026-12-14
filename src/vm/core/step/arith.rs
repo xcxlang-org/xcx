@@ -1,10 +1,9 @@
 use crate::vm::value::Value;
 use crate::vm::opcode::OpCode;
 use crate::vm::core::vm::OpResult;
-use crate::vm::VM;
-use std::sync::Arc;
+use crate::vm::core::executor::Executor;
 
-pub fn handle(op: OpCode, locals: &mut [Value], vm_arc: &Arc<VM>) -> Option<OpResult> {
+pub fn handle(exec: &mut Executor, op: OpCode, locals: &mut [Value], ip: usize) -> Option<OpResult> {
     match op {
         OpCode::Add { dst, src1, src2 } => {
             let a = locals[src1 as usize];
@@ -36,9 +35,10 @@ pub fn handle(op: OpCode, locals: &mut [Value], vm_arc: &Arc<VM>) -> Option<OpRe
                     locals[dst as usize] = res;
                 }
                 Err(_) => {
-                    crate::runtime::builtin::io::eprint_buffered("ERROR halt: division by zero\n");
-                    vm_arc.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    return Some(OpResult::Halt);
+                    return Some(exec.raise_runtime_error(
+                        "ERROR halt: division by zero".to_string(),
+                        ip,
+                    ));
                 }
             }
         }
@@ -51,9 +51,10 @@ pub fn handle(op: OpCode, locals: &mut [Value], vm_arc: &Arc<VM>) -> Option<OpRe
                     locals[dst as usize] = res;
                 }
                 Err(_) => {
-                    crate::runtime::builtin::io::eprint_buffered("ERROR halt: modulo by zero\n");
-                    vm_arc.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                    return Some(OpResult::Halt);
+                    return Some(exec.raise_runtime_error(
+                        "ERROR halt: modulo by zero".to_string(),
+                        ip,
+                    ));
                 }
             }
         }
