@@ -26,8 +26,7 @@ pub unsafe extern "C" fn xcx_jit_method_dispatch(
             unsafe { *out = val; }
         }
         Err(_) => {
-            executor.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            unsafe { *out = Value::from_i64(0); }
+            unsafe { *out = Value::from_bool(false); }
         }
     }
 }
@@ -69,8 +68,7 @@ pub unsafe extern "C" fn xcx_jit_method_dispatch_named(
             unsafe { *out = val; }
         }
         Err(_) => {
-            executor.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            unsafe { *out = Value::from_i64(0); }
+            unsafe { *out = Value::from_bool(false); }
         }
     }
 }
@@ -105,41 +103,8 @@ pub unsafe extern "C" fn xcx_jit_method_call_custom(
             unsafe { *out = locals[0]; }
         }
         _ => {
-            executor.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            unsafe { *out = Value::from_i64(0); }
+            executor.ensure_halt_diagnosed("R502: method call aborted without a result".to_string());
+            unsafe { *out = Value::from_bool(false); }
         }
     }
 }
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn xcx_jit_string_starts_with(
-    str_bits: u64,
-    str_tag: u64,
-    pattern_bits: u64,
-    pattern_tag: u64,
-) -> i8 {
-    let s_val = Value { bits: str_bits, tag: str_tag };
-    let p_val = Value { bits: pattern_bits, tag: pattern_tag };
-    if !s_val.is_string() || !p_val.is_string() { return 0; }
-    
-    let s_bytes = s_val.as_string();
-    let p_bytes = p_val.as_string();
-    if s_bytes.data.starts_with(&p_bytes.data) { 1 } else { 0 }
-}
-
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn xcx_jit_string_ends_with(
-    str_bits: u64,
-    str_tag: u64,
-    pattern_bits: u64,
-    pattern_tag: u64,
-) -> i8 {
-    let s_val = Value { bits: str_bits, tag: str_tag };
-    let p_val = Value { bits: pattern_bits, tag: pattern_tag };
-    if !s_val.is_string() || !p_val.is_string() { return 0; }
-    
-    let s_bytes = s_val.as_string();
-    let p_bytes = p_val.as_string();
-    if s_bytes.data.ends_with(&p_bytes.data) { 1 } else { 0 }
-}
-
