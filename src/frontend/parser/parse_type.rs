@@ -12,6 +12,7 @@ impl<'a> Parser<'a> {
             self.advance();
         }
         let ty = match self.current.kind {
+            TokenKind::Identifier(id) if self.interner.lookup(id) == "mail" => { self.advance(); Type::Mail }
             TokenKind::TypeI => { self.advance(); Type::Int },
             TokenKind::TypeF => { self.advance(); Type::Float },
             TokenKind::TypeS => { self.advance(); Type::String },
@@ -50,7 +51,7 @@ impl<'a> Parser<'a> {
                         Type::Map(Box::new(k_ty), Box::new(Type::Int))
                     }
                 } else {
-                    Type::Map(Box::new(Type::Int), Box::new(Type::Int))
+                    Type::Map(Box::new(Type::Unknown), Box::new(Type::Unknown))
                 }
             }
             TokenKind::Table => { self.advance(); Type::Table(crate::sema::types::TableType::empty()) }
@@ -69,6 +70,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(super) fn is_type_intro(&self, kind: &TokenKind) -> bool {
+        if matches!(kind, TokenKind::Identifier(id) if self.interner.lookup(*id) == "mail") { return true; }
         matches!(kind, TokenKind::TypeI | TokenKind::TypeF | TokenKind::TypeS | TokenKind::TypeB | 
                  TokenKind::Date | TokenKind::Json | TokenKind::Set | TokenKind::Map | 
                  TokenKind::Table | TokenKind::Database | TokenKind::Fiber | TokenKind::Array)
