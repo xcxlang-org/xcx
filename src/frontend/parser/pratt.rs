@@ -4,23 +4,28 @@ use super::parser::Parser;
 use super::precedence::Precedence;
 
 impl<'a> Parser<'a> {
-    // Parses an expression based on the current precedence level.
     pub fn parse_expression(&mut self, precedence: Precedence) -> Option<Expr> {
         self.depth += 1;
-        if self.depth > 500 {
-            panic!("Parser recursion depth limit exceeded in parse_expression (current token: {:?})", self.current.kind);
+        if self.depth > 128 {
+            self.depth -= 1;
+            self.error("Expression nesting exceeds the parser limit (128 levels).");
+            return None;
         }
+        let result = self.parse_expression_tail(precedence);
+        self.depth -= 1;
+        result
+    }
+
+    fn parse_expression_tail(&mut self, precedence: Precedence) -> Option<Expr> {
         let mut left = self.parse_prefix()?;
 
         while self.current.kind != TokenKind::Semicolon && self.current.kind != TokenKind::EOF && precedence < self.current_precedence() {
             left = self.parse_infix(left)?;
         }
 
-        self.depth -= 1;
         Some(left)
     }
 
-    // Calculates the precedence of the current token.
     pub fn current_precedence(&self) -> Precedence {
         match self.current.kind {
             TokenKind::Arrow => Precedence::Lambda,
