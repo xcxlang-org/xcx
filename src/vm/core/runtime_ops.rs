@@ -113,35 +113,36 @@ impl RuntimeOps {
         }))))
     }
 
-    pub fn get_member(c: Value, name: &str) -> Value {
-        let mut res = Value::from_bool(false);
+    pub fn get_member(c: Value, name: &str) -> Result<Value, ()> {
+        let size_property = matches!(name, "size" | "count" | "len" | "length");
+        let mut res = Ok(Value::from_bool(false));
         match c.tag() {
             crate::vm::value::Tag::String => {
                 if name == "length" {
                     let s = c.as_string();
                     let s_str = String::from_utf8_lossy(&s.data);
-                    res = Value::from_i64(s_str.chars().count() as i64);
+                    res = Ok(Value::from_i64(s_str.chars().count() as i64));
                 }
             }
             crate::vm::value::Tag::Array => {
                 let arr = c.as_array();
                 let len = arr.read().len() as i64;
                 if name == "size" || name == "count" || name == "length" || name == "len" {
-                    res = Value::from_i64(len);
+                    res = Ok(Value::from_i64(len));
                 }
             }
             crate::vm::value::Tag::Set => {
                 let set = c.as_set();
                 let len = set.read().elements.len() as i64;
                 if name == "size" || name == "count" || name == "len" {
-                    res = Value::from_i64(len);
+                    res = Ok(Value::from_i64(len));
                 }
             }
             crate::vm::value::Tag::Map => {
                 let map = c.as_map();
                 let len = map.read().elements.len() as i64;
                 if name == "size" || name == "count" || name == "len" {
-                    res = Value::from_i64(len);
+                    res = Ok(Value::from_i64(len));
                 }
             }
             crate::vm::value::Tag::Json => {
@@ -150,47 +151,49 @@ impl RuntimeOps {
                     crate::vm::object::JsonVal::Object(o) => {
                         let o_read = o.read();
                         if let Some((_, val)) = o_read.iter().find(|(k, _)| k.as_str() == name) {
-                            res = crate::vm::utils::json_val_to_value(val);
+                            res = Ok(crate::vm::utils::json_val_to_value(val));
                         }
                         if name == "size" || name == "count" || name == "length" || name == "len" {
-                            res = Value::from_i64(o_read.len() as i64);
+                            res = Ok(Value::from_i64(o_read.len() as i64));
                         }
                     }
                     crate::vm::object::JsonVal::Array(a) => {
                         let a_read = a.read();
                         if name == "size" || name == "count" || name == "length" || name == "len" {
-                            res = Value::from_i64(a_read.len() as i64);
+                            res = Ok(Value::from_i64(a_read.len() as i64));
                         }
                     }
-                    _ => {}
+
+                    _ => {
+                        if size_property {
+                            return Err(());
+                        }
+                    }
                 }
             }
             crate::vm::value::Tag::Table => {
                 let tbl = c.as_table();
                 let tbl_rd = tbl.read();
-                if name == "count" || name == "size" {
-                    res = Value::from_i64(tbl_rd.len() as i64);
+                if matches!(name, "count" | "size" | "len") {
+                    res = Ok(Value::from_i64(tbl_rd.len() as i64));
                 } else if name == "name" {
-                    res = Value::from_string(Arc::new(crate::vm::object::StringObj::new(tbl_rd.table_name.as_bytes().to_vec())));
+                    res = Ok(Value::from_string(Arc::new(crate::vm::object::StringObj::new(tbl_rd.table_name.as_bytes().to_vec()))));
                 }
             }
             crate::vm::value::Tag::Date => {
                 let ts = c.as_date();
                 use chrono::{Datelike, Timelike};
-                // Local-time view, consistent with .format() (handle_date_method):
-                // date("YYYY-MM-DD") stores midnight **local** as UTC millis, and
-                // date.now() stores the true instant — both must present the same
-                // wall clock through properties and formatting.
+
                 if let Some(dt) = chrono::DateTime::from_timestamp_millis(ts) {
                     let local = dt.with_timezone(&chrono::Local);
                     match name {
-                        "year" => res = Value::from_i64(local.year() as i64),
-                        "month" => res = Value::from_i64(local.month() as i64),
-                        "day" => res = Value::from_i64(local.day() as i64),
-                        "hour" => res = Value::from_i64(local.hour() as i64),
-                        "minute" => res = Value::from_i64(local.minute() as i64),
-                        "second" => res = Value::from_i64(local.second() as i64),
-                        "ms" => res = Value::from_i64(dt.timestamp_subsec_millis() as i64),
+                        "year" => res = Ok(Value::from_i64(local.year() as i64)),
+                        "month" => res = Ok(Value::from_i64(local.month() as i64)),
+                        "day" => res = Ok(Value::from_i64(local.day() as i64)),
+                        "hour" => res = Ok(Value::from_i64(local.hour() as i64)),
+                        "minute" => res = Ok(Value::from_i64(local.minute() as i64)),
+                        "second" => res = Ok(Value::from_i64(local.second() as i64)),
+                        "ms" => res = Ok(Value::from_i64(dt.timestamp_subsec_millis() as i64)),
                         _ => {}
                     }
                 }
@@ -205,8 +208,9 @@ impl RuntimeOps {
                     let values = &tbl.rows[start_idx..start_idx + cols_len];
                     for i in 0..cols_len {
                         if tbl.columns[i].name == name {
-                            res = values[i];
-                            unsafe { res.inc_ref(); }
+                            let v = values[i];
+                            unsafe { v.inc_ref(); }
+                            res = Ok(v);
                             break;
                         }
                     }
@@ -216,48 +220,39 @@ impl RuntimeOps {
                 let db = c.as_database();
                 let tables = db.tables.read();
                 if let Some(val) = tables.get(name) {
-                    res = *val;
-                    if res.is_table() {
-                        let tbl_rc = res.as_table();
-                        let tbl_read = tbl_rc.read();
-                        let binding_opt = tbl_read.sql_binding.clone();
-                        let cols = tbl_read.columns.clone();
-                        drop(tbl_read);
-
-                        if let Some(binding) = binding_opt {
-                            let table_name = binding.table_name.clone();
-                            let sql = format!("SELECT * FROM [{}]", table_name);
-                            let conn_guard = binding.db_conn.lock();
-                            let mut prepared = conn_guard.as_ref().and_then(|c| c.prepare(&sql).ok());
-                             if let (_conn, Some(stmt)) = (conn_guard.as_ref(), prepared.as_mut()) {
-                                 let mut new_rows = Vec::new();
-                                 if let Ok(rows_iter) = stmt.query_map(rusqlite::params![], |row| {
-                                     let mut row_vals = Vec::with_capacity(cols.len());
-                                     for (i, col) in cols.iter().enumerate() {
-                                         let v = crate::vm::utils::table::sqlite_row_to_value(row, &col.ty, i);
-                                         row_vals.push(v);
-                                     }
-                                     Ok(row_vals)
-                                 }) {
-                                     for r in rows_iter {
-                                         if let Ok(row) = r {
-                                             new_rows.extend(row);
-                                         }
-                                     }
-                                 }
-                                 let mut tbl_write = tbl_rc.write();
-                                 for old_val in std::mem::replace(&mut tbl_write.rows, new_rows) {
-                                     unsafe { old_val.dec_ref(); }
-                                 }
-                             }
+                    let v = *val;
+                    if v.is_table() {
+                        let table_ref = v.as_table();
+                        let mut table = table_ref.write();
+                        if let Some(binding) = &table.sql_binding {
+                            let sql = format!("SELECT * FROM {}",
+                                crate::vm::object::sql_filter::quote_identifier(&binding.table_name));
+                            let connection = binding.db_conn.open().map_err(|_| ())?;
+                            let data = crate::runtime::builtin::db::read::select(&connection, &sql, &[], Some(&table))
+                                .map_err(|_| ())?;
+                            drop(connection);
+                            let materialized = data.as_table();
+                            {
+                                let mut materialized = materialized.write();
+                                std::mem::swap(&mut table.rows, &mut materialized.rows);
+                                std::mem::swap(&mut table.columns, &mut materialized.columns);
+                            }
+                            unsafe { data.dec_ref(); }
                         }
                     }
+                    res = Ok(v);
                 }
             }
-            _ => {}
+
+            _ => {
+                if size_property {
+                    return Err(());
+                }
+            }
         }
+        let res = res?;
         if res.is_ptr() { unsafe { res.inc_ref(); } }
-        res
+        Ok(res)
     }
 
     pub fn set_member(c: Value, name: &str, val: Value) {
