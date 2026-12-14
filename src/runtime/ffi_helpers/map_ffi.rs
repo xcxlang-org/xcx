@@ -37,10 +37,7 @@ pub unsafe extern "C" fn xcx_jit_map_get(out: *mut Value, map_bits: u64, _map_ta
         }
     }
 
-    // A missing key is a halt.error in the interpreter (which increments the
-    // error tally without printing); mirror that so the JIT-side error
-    // checkpoint terminates the frame identically.
-    crate::vm::core::vm::increment_error_count();
+    crate::vm::core::executor::Executor::raise_runtime_error_active("Map key not found in .get()".to_string());
     unsafe { *out = Value::from_i64(0); }
 }
 
