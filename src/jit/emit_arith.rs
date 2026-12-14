@@ -2,14 +2,10 @@ use cranelift::prelude::*;
 use cranelift_codegen::ir::FuncRef;
 use super::codegen_ctx::CodegenCtx;
 use crate::vm::value::{TAG_INT, TAG_FLOAT, TAG_BOOL};
-use super::nan_ops::emit_conditional_dec_ref;
 
 pub fn emit_const_int(ctx: &mut CodegenCtx, symbols: &super::symbols::ImportedSymbols, dst: u8, val: i64) {
     let res = ctx.b.ins().iconst(types::I64, val);
-    if ctx.uses_heap && !ctx.should_skip_dec_ref(dst) {
-        let (v_bits, v_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-    }
+    ctx.release_local(symbols, dst);
     let int_tag = ctx.b.ins().iconst(types::I64, TAG_INT as i64);
     ctx.def_local(dst, res, int_tag);
     ctx.known_types[dst as usize] = crate::vm::opcode::TypeTag::Int;
@@ -29,10 +25,7 @@ pub fn emit_binop_int<F>(
     
     let res = op(ctx.b, l_bits, r_bits);
     
-    if ctx.uses_heap && !ctx.should_skip_dec_ref(dst) {
-        let (v_bits, v_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-    }
+    ctx.release_local(symbols, dst);
 
     let int_tag = ctx.b.ins().iconst(types::I64, TAG_INT as i64);
     ctx.def_local(dst, res, int_tag);
@@ -82,10 +75,7 @@ pub fn emit_binop_float<F>(
     let res_bits = ctx.b.ins().bitcast(types::I64, MemFlags::new(), res);
     let float_tag = ctx.b.ins().iconst(types::I64, TAG_FLOAT as i64);
     
-    if ctx.uses_heap && !ctx.should_skip_dec_ref(dst) {
-        let (v_bits, v_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-    }
+    ctx.release_local(symbols, dst);
     
     ctx.def_local(dst, res_bits, float_tag);
     ctx.known_types[dst as usize] = crate::vm::opcode::TypeTag::Float;
@@ -117,22 +107,19 @@ pub fn emit_div_float(ctx: &mut CodegenCtx, symbols: &super::symbols::ImportedSy
     let slow_blk = ctx.create_block();
     
     ctx.b.ins().brif(is_zero, slow_blk, &[], fast_blk, &[]);
-    
+
     ctx.b.switch_to_block(slow_blk);
+    ctx.mark_jit_ip();
     ctx.b.ins().call(symbols.xcx_jit_abort_div, &[ctx.executor_ptr]);
-    ctx.spill_all();
-    let t_status = ctx.b.ins().iconst(types::I32, 1);
-    ctx.b.ins().return_(&[t_status]);
-    
+    ctx.emit_halt_poll(symbols);
+    ctx.b.ins().jump(fast_blk, &[]);
+
     ctx.b.switch_to_block(fast_blk);
     let res = ctx.b.ins().fdiv(l_f64, r_f64);
     let res_bits = ctx.b.ins().bitcast(types::I64, MemFlags::new(), res);
     let float_tag = ctx.b.ins().iconst(types::I64, TAG_FLOAT as i64);
     
-    if ctx.uses_heap && !ctx.should_skip_dec_ref(dst) {
-        let (v_bits, v_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-    }
+    ctx.release_local(symbols, dst);
     
     ctx.def_local(dst, res_bits, float_tag);
     ctx.known_types[dst as usize] = crate::vm::opcode::TypeTag::Float;
@@ -143,10 +130,7 @@ pub fn emit_neg_int(ctx: &mut CodegenCtx, symbols: &super::symbols::ImportedSymb
     let s = ctx.b.ins().irsub_imm(sv_bits, 0);
     let int_tag = ctx.b.ins().iconst(types::I64, TAG_INT as i64);
     
-    if !ctx.should_skip_dec_ref(dst) {
-        let (v_bits, v_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-    }
+    ctx.release_local(symbols, dst);
     ctx.def_local(dst, s, int_tag);
 }
 
@@ -157,10 +141,7 @@ pub fn emit_neg_float(ctx: &mut CodegenCtx, symbols: &super::symbols::ImportedSy
     let res_bits = ctx.b.ins().bitcast(types::I64, MemFlags::new(), s);
     let float_tag = ctx.b.ins().iconst(types::I64, TAG_FLOAT as i64);
     
-    if !ctx.should_skip_dec_ref(dst) {
-        let (v_bits, v_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-    }
+    ctx.release_local(symbols, dst);
     ctx.def_local(dst, res_bits, float_tag);
 }
 
@@ -170,10 +151,7 @@ pub fn emit_cast_to_float(ctx: &mut CodegenCtx, symbols: &super::symbols::Import
     if ctx.get_reg_type(src as usize) == CTypeTag::Float {
         let (v_bits, v_tag) = ctx.use_local(src);
         if dst != src {
-            if !ctx.should_skip_dec_ref(dst) {
-                let (old_bits, old_tag) = ctx.use_local(dst);
-                super::nan_ops::emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-            }
+            ctx.release_local(symbols, dst);
             ctx.def_local(dst, v_bits, v_tag);
         }
         return;
@@ -184,22 +162,16 @@ pub fn emit_cast_to_float(ctx: &mut CodegenCtx, symbols: &super::symbols::Import
         let f = ctx.b.ins().fcvt_from_sint(types::F64, sv_bits);
         let res_bits = ctx.b.ins().bitcast(types::I64, MemFlags::new(), f);
         let float_tag = ctx.b.ins().iconst(types::I64, crate::vm::value::TAG_FLOAT as i64);
-        
-        if !ctx.should_skip_dec_ref(dst) {
-            let (v_bits, v_tag) = ctx.use_local(dst);
-            super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-        }
+
+        ctx.release_local(symbols, dst);
         ctx.def_local(dst, res_bits, float_tag);
         return;
     }
 
     let (s_bits, s_tag) = ctx.use_local(src);
     let (res_bits, res_tag) = ctx.call_ffi_value(symbols.xcx_jit_cast_float, &[s_bits, s_tag]);
-    
-    if !ctx.should_skip_dec_ref(dst) {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
+
+    ctx.release_local(symbols, dst);
     ctx.def_local(dst, res_bits, res_tag);
 }
 
@@ -224,14 +196,27 @@ pub fn emit_cmp_int(
         _ => IntCC::Equal,
     };
 
-    let cond = ctx.b.ins().icmp(cc, l_bits, r_bits);
+    let zero_test = if matches!(cc, IntCC::Equal | IntCC::NotEqual) {
+        if ctx.register_const[src2 as usize] == Some(0) {
+            ctx.remainder_zero_tests[src1 as usize]
+        } else if ctx.register_const[src1 as usize] == Some(0) {
+            ctx.remainder_zero_tests[src2 as usize]
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    let cond = if let Some((dividend, mask)) = zero_test {
+        let masked = ctx.b.ins().band_imm(dividend, mask);
+        ctx.b.ins().icmp_imm(cc, masked, 0)
+    } else {
+        ctx.b.ins().icmp(cc, l_bits, r_bits)
+    };
     let res_i64 = ctx.b.ins().uextend(types::I64, cond);
     let bool_tag = ctx.b.ins().iconst(types::I64, TAG_BOOL as i64);
     
-    if !ctx.should_skip_dec_ref(dst) {
-        let (v_bits, v_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-    }
+    ctx.release_local(symbols, dst);
     ctx.def_local(dst, res_i64, bool_tag);
 }
 
@@ -254,10 +239,7 @@ pub fn emit_cmp_float(
     let res = ctx.b.ins().uextend(types::I64, cmp);
     let bool_tag = ctx.b.ins().iconst(types::I64, TAG_BOOL as i64);
     
-    if !ctx.should_skip_dec_ref(dst) {
-        let (v_bits, v_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-    }
+    ctx.release_local(symbols, dst);
     ctx.def_local(dst, res, bool_tag);
 }
 
@@ -273,10 +255,7 @@ pub fn emit_int_concat(
 
     let (res_bits, res_tag) = ctx.call_ffi_value(symbols.xcx_jit_int_concat, &[l_bits, r_bits]);
     
-    if !ctx.should_skip_dec_ref(dst) {
-        let (v_bits, v_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-    }
+    ctx.release_local(symbols, dst);
     ctx.def_local(dst, res_bits, res_tag);
 }
 
@@ -291,10 +270,7 @@ pub fn emit_cast_to_int(
     if ctx.get_reg_type(src as usize) == CTypeTag::Int {
         let (v_bits, v_tag) = ctx.use_local(src);
         if dst != src {
-            if !ctx.should_skip_dec_ref(dst) {
-                let (old_bits, old_tag) = ctx.use_local(dst);
-                emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-            }
+            ctx.release_local(symbols, dst);
             ctx.def_local(dst, v_bits, v_tag);
         }
         return;
@@ -302,11 +278,8 @@ pub fn emit_cast_to_int(
 
     let (s_bits, s_tag) = ctx.use_local(src);
     let (res_bits, res_tag) = ctx.call_ffi_value(symbols.xcx_jit_cast_int, &[s_bits, s_tag]);
-    
-    if !ctx.should_skip_dec_ref(dst) {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
+
+    ctx.release_local(symbols, dst);
     ctx.def_local(dst, res_bits, res_tag);
 }
 
@@ -317,6 +290,7 @@ pub fn emit_poly_int_fast_path<F>(
     src1: u8,
     src2: u8,
     ffi_func: FuncRef,
+    ffi_consume: Option<FuncRef>,
     op: F
 ) where F: FnOnce(&mut FunctionBuilder, Value, Value) -> Value {
     use crate::vm::opcode::TypeTag as CTypeTag;
@@ -327,10 +301,7 @@ pub fn emit_poly_int_fast_path<F>(
         let s = op(ctx.b, l_bits, r_bits);
         let int_tag = ctx.b.ins().iconst(types::I64, TAG_INT as i64);
         
-        if ctx.uses_heap && !ctx.should_skip_dec_ref(dst) {
-            let (v_bits, v_tag) = ctx.use_local(dst);
-            super::nan_ops::emit_conditional_dec_ref(ctx, symbols, v_bits, v_tag);
-        }
+        ctx.release_local(symbols, dst);
         ctx.def_local(dst, s, int_tag);
         return;
     }
@@ -351,45 +322,67 @@ pub fn emit_poly_int_fast_path<F>(
     let res_tag_var  = ctx.b.declare_var(types::I64);
 
     ctx.b.ins().brif(both_int, fast_path, &[], slow_path, &[]);
-    
-    // --- Fast Path ---
+
     ctx.b.switch_to_block(fast_path);
     let s = op(ctx.b, v1_bits, v2_bits);
     ctx.b.def_var(res_bits_var, s);
     ctx.b.def_var(res_tag_var, cmp_int_tag);
     ctx.b.ins().jump(next_blk, &[]);
 
-    // --- Slow Path ---
     ctx.b.switch_to_block(slow_path);
-    let (s_bits, s_tag) = ctx.call_ffi_value(ffi_func, &[v1_bits, v1_tag, v2_bits, v2_tag]);
+    let consume = match ffi_consume {
+        Some(ffi) => {
+            let string_result = ctx.uses_heap
+                && !ctx.unowned_recv_regs[dst as usize]
+                && ctx.defined_locals[dst as usize]
+                && (ctx.get_reg_type(src1 as usize) == crate::vm::opcode::TypeTag::String
+                    || ctx.get_reg_type(src2 as usize) == crate::vm::opcode::TypeTag::String);
+            if string_result { Some(ffi) } else { None }
+        }
+        None => None,
+    };
+    let consumed_old = consume.is_some();
+    let (s_bits, s_tag) = if let Some(ffi) = consume {
+        let (old_bits, old_tag) = ctx.use_local(dst);
+        ctx.call_ffi_value(ffi, &[v1_bits, v1_tag, v2_bits, v2_tag, old_bits, old_tag])
+    } else {
+        ctx.call_ffi_value(ffi_func, &[v1_bits, v1_tag, v2_bits, v2_tag])
+    };
     ctx.b.def_var(res_bits_var, s_bits);
     ctx.b.def_var(res_tag_var, s_tag);
     ctx.b.ins().jump(next_blk, &[]);
 
-    // --- Next Blk ---
     ctx.b.switch_to_block(next_blk);
     let final_bits = ctx.b.use_var(res_bits_var);
     let final_tag = ctx.b.use_var(res_tag_var);
-    
-    if ctx.uses_heap && !ctx.should_skip_dec_ref(dst) {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
+
+    if !consumed_old {
+        ctx.release_local(symbols, dst);
     }
-    
+
     ctx.def_local(dst, final_bits, final_tag);
     ctx.clear_block_state(true);
 }
 
+
 pub fn emit_add_poly(ctx: &mut CodegenCtx, symbols: &super::symbols::ImportedSymbols, dst: u8, src1: u8, src2: u8) {
-    emit_poly_int_fast_path(ctx, symbols, dst, src1, src2, symbols.xcx_jit_add, |b, l, r| b.ins().iadd(l, r));
+    emit_poly_int_fast_path(ctx, symbols, dst, src1, src2, symbols.xcx_jit_add, Some(symbols.xcx_jit_add_consume), |b, l, r| b.ins().iadd(l, r));
 }
 
 pub fn emit_sub_poly(ctx: &mut CodegenCtx, symbols: &super::symbols::ImportedSymbols, dst: u8, src1: u8, src2: u8) {
-    emit_poly_int_fast_path(ctx, symbols, dst, src1, src2, symbols.xcx_jit_sub, |b, l, r| b.ins().isub(l, r));
+    emit_poly_int_fast_path(ctx, symbols, dst, src1, src2, symbols.xcx_jit_sub, None, |b, l, r| b.ins().isub(l, r));
 }
 
 pub fn emit_mul_poly(ctx: &mut CodegenCtx, symbols: &super::symbols::ImportedSymbols, dst: u8, src1: u8, src2: u8) {
-    emit_poly_int_fast_path(ctx, symbols, dst, src1, src2, symbols.xcx_jit_mul, |b, l, r| b.ins().imul(l, r));
+    emit_poly_int_fast_path(ctx, symbols, dst, src1, src2, symbols.xcx_jit_mul, None, |b, l, r| b.ins().imul(l, r));
+}
+
+pub fn emit_pow_poly(ctx: &mut CodegenCtx, symbols: &super::symbols::ImportedSymbols, dst: u8, src1: u8, src2: u8) {
+    let (a_bits, a_tag) = ctx.use_local(src1);
+    let (b_bits, b_tag) = ctx.use_local(src2);
+    let (res_bits, res_tag) = ctx.call_ffi_value(symbols.xcx_jit_pow, &[a_bits, a_tag, b_bits, b_tag]);
+    ctx.release_local(symbols, dst);
+    ctx.def_local(dst, res_bits, res_tag);
 }
 
 pub fn emit_poly_div_mod_fast_path(
@@ -411,15 +404,20 @@ pub fn emit_poly_div_mod_fast_path(
         if is_mod {
             if let Some(divisor) = divisor_opt {
                 if divisor > 0 && (divisor & (divisor - 1)) == 0 {
-                    let s = if divisor < 65536 {
+                    let s = if ctx.nonnegative_remainders.get(ctx.current_ip).copied().unwrap_or(false) {
+                        if divisor - 1 <= u32::MAX as i64 {
+                            let low = ctx.b.ins().ireduce(types::I32, l_bits);
+                            let masked = ctx.b.ins().band_imm(low, divisor - 1);
+                            ctx.b.ins().uextend(types::I64, masked)
+                        } else {
+                            ctx.b.ins().band_imm(l_bits, divisor - 1)
+                        }
+                    } else if divisor < 65536 {
                         let temp = ctx.b.ins().sshr_imm(l_bits, 63);
                         let mask = ctx.b.ins().band_imm(temp, divisor - 1);
                         let adjusted = ctx.b.ins().iadd(l_bits, mask);
                         let res = ctx.b.ins().band_imm(adjusted, divisor - 1);
                         ctx.b.ins().isub(res, mask)
-                    } else if divisor == 4294967296 {
-                        let reduced = ctx.b.ins().ireduce(types::I32, l_bits);
-                        ctx.b.ins().uextend(types::I64, reduced)
                     } else {
                         let is_neg = ctx.b.ins().icmp_imm(IntCC::SignedLessThan, l_bits, 0);
                         let fast_blk = ctx.create_block();
@@ -445,10 +443,7 @@ pub fn emit_poly_div_mod_fast_path(
                     
                     let cmp_int_tag = ctx.b.ins().iconst(types::I64, TAG_INT as i64);
                     
-                    if ctx.uses_heap && !ctx.should_skip_dec_ref(dst) {
-                        let (old_bits, old_tag) = ctx.use_local(dst);
-                        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-                    }
+                    ctx.release_local(symbols, dst);
                     
                     ctx.def_local(dst, s, cmp_int_tag);
                     ctx.known_types[dst as usize] = crate::vm::opcode::TypeTag::Int;
@@ -499,8 +494,9 @@ pub fn emit_poly_div_mod_fast_path(
             ctx.b.ins().jump(local_next, &[]);
 
             ctx.b.switch_to_block(local_slow);
+            ctx.mark_jit_ip();
             let (s_bits, s_tag) = ctx.call_ffi_value(ffi_func, &[l_bits, cmp_int_tag, r_bits, cmp_int_tag, ctx.executor_ptr]);
-            ctx.emit_halt_if_errors(symbols);
+            ctx.emit_halt_poll(symbols);
             ctx.b.def_var(res_bits_var, s_bits);
             ctx.b.def_var(res_tag_var, s_tag);
             ctx.b.ins().jump(local_next, &[]);
@@ -509,11 +505,8 @@ pub fn emit_poly_div_mod_fast_path(
             (ctx.b.use_var(res_bits_var), ctx.b.use_var(res_tag_var))
         };
         
-        if ctx.uses_heap && !ctx.should_skip_dec_ref(dst) {
-            let (old_bits, old_tag) = ctx.use_local(dst);
-            super::nan_ops::emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-        }
-        
+        ctx.release_local(symbols, dst);
+
         ctx.def_local(dst, final_bits, final_tag);
         ctx.clear_block_state(true);
         return;
@@ -557,8 +550,9 @@ pub fn emit_poly_div_mod_fast_path(
     ctx.b.ins().jump(next_blk, &[]);
     
     ctx.b.switch_to_block(slow_path);
+    ctx.mark_jit_ip();
     let (s_bits, s_tag) = ctx.call_ffi_value(ffi_func, &[v1_bits, v1_tag, v2_bits, v2_tag, ctx.executor_ptr]);
-    ctx.emit_halt_if_errors(symbols);
+    ctx.emit_halt_poll(symbols);
     ctx.b.def_var(res_bits_var, s_bits);
     ctx.b.def_var(res_tag_var, s_tag);
     ctx.b.ins().jump(next_blk, &[]);
@@ -567,10 +561,7 @@ pub fn emit_poly_div_mod_fast_path(
     let final_bits = ctx.b.use_var(res_bits_var);
     let final_tag = ctx.b.use_var(res_tag_var);
 
-    if ctx.uses_heap && !ctx.should_skip_dec_ref(dst) {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        super::nan_ops::emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
+    ctx.release_local(symbols, dst);
     ctx.def_local(dst, final_bits, final_tag);
     ctx.clear_block_state(true);
 }
@@ -578,10 +569,7 @@ pub fn emit_poly_div_mod_fast_path(
 pub fn emit_neg_poly(ctx: &mut CodegenCtx, symbols: &super::symbols::ImportedSymbols, dst: u8, src: u8) {
     let (v_bits, v_tag) = ctx.use_local(src);
     let (res_bits, res_tag) = ctx.call_ffi_value(symbols.xcx_jit_neg, &[v_bits, v_tag]);
-    if !ctx.should_skip_dec_ref(dst) {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
+    ctx.release_local(symbols, dst);
     ctx.def_local(dst, res_bits, res_tag);
 }
 
@@ -649,10 +637,7 @@ pub fn emit_poly_cmp_fast_path(
     let final_res = ctx.b.use_var(res_var);
     let final_tag = ctx.b.use_var(bool_tag_var);
     
-    if !ctx.should_skip_dec_ref(dst) {
-        let (old_bits, old_tag) = ctx.use_local(dst);
-        emit_conditional_dec_ref(ctx, symbols, old_bits, old_tag);
-    }
+    ctx.release_local(symbols, dst);
     ctx.def_local(dst, final_res, final_tag);
 }
 
