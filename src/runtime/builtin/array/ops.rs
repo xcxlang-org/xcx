@@ -30,7 +30,9 @@ impl Executor {
                 locals[dst as usize] = res;
             }
             MethodKind::Pop  => { 
-                let res = arr_rc.write().elements.pop().unwrap_or(Value::from_bool(false)); 
+                let Some(res) = arr_rc.write().elements.pop() else {
+                    return self.raise_runtime_error("Cannot pop an empty array".into(), ip);
+                };
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = res;
             }
@@ -66,9 +68,10 @@ impl Executor {
                         unsafe { locals[dst as usize].dec_ref(); }
                         locals[dst as usize] = v;
                     } else {
-                        self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        eprintln!("R303: Array index out of bounds: {} (Array length: {}){}", i, arr.elements.len(), self.current_span_info(ip));
-                        return OpResult::Halt;
+                        return self.raise_runtime_error(
+                            format!("R303: Array index out of bounds: {} (Array length: {})", i, arr.elements.len()),
+                            ip,
+                        );
                     }
                 } else if args[0].is_string() {
                     let path = args[0].to_string();
@@ -97,9 +100,10 @@ impl Executor {
                         unsafe { locals[dst as usize].dec_ref(); }
                         locals[dst as usize] = res;
                     } else {
-                        self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        eprintln!("R303: Array insert index out of bounds: {}{}", i, self.current_span_info(ip));
-                        return OpResult::Halt;
+                        return self.raise_runtime_error(
+                            format!("R303: Array insert index out of bounds: {} (Array length: {})", i, arr.elements.len()),
+                            ip,
+                        );
                     }
                 } else { 
                     unsafe { locals[dst as usize].dec_ref(); }
@@ -120,9 +124,10 @@ impl Executor {
                         unsafe { locals[dst as usize].dec_ref(); }
                         locals[dst as usize] = res;
                     } else {
-                        self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        eprintln!("R303: Array update index out of bounds: {}{}", i, self.current_span_info(ip));
-                        return OpResult::Halt;
+                        return self.raise_runtime_error(
+                            format!("R303: Array update index out of bounds: {} (Array length: {})", i, arr.elements.len()),
+                            ip,
+                        );
                     }
                 } else if args[0].is_string() {
                     let path = args[0].to_string();
@@ -152,9 +157,10 @@ impl Executor {
                         unsafe { locals[dst as usize].dec_ref(); }
                         locals[dst as usize] = res;
                     } else {
-                        self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        eprintln!("R303: Array delete index out of bounds: {}{}", i, self.current_span_info(ip));
-                        return OpResult::Halt;
+                        return self.raise_runtime_error(
+                            format!("R303: Array delete index out of bounds: {} (Array length: {})", i, arr.elements.len()),
+                            ip,
+                        );
                     }
                 } else { 
                     unsafe { locals[dst as usize].dec_ref(); }
@@ -231,10 +237,11 @@ impl Executor {
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = res;
             }
-            _ => { 
-                eprintln!("Method {:?} not supported for Array{}", kind, self.current_span_info(ip)); 
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                return OpResult::Halt; 
+            _ => {
+                return self.raise_runtime_error(
+                    format!("Method {:?} not supported for Array", kind),
+                    ip,
+                );
             }
         }
         OpResult::Continue
@@ -266,7 +273,10 @@ impl Executor {
             }
             MethodKind::Pop  => {
                 let popped = arr_rc.write().data.pop();
-                let res = popped.map(|b| Value::from_bool(b != 0)).unwrap_or(Value::from_bool(false));
+                let Some(popped) = popped else {
+                    return self.raise_runtime_error("Cannot pop an empty array".into(), ip);
+                };
+                let res = Value::from_bool(popped != 0);
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = res;
             }
@@ -295,9 +305,10 @@ impl Executor {
                         unsafe { locals[dst as usize].dec_ref(); }
                         locals[dst as usize] = v;
                     } else {
-                        self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        eprintln!("R303: BoolArray index out of bounds: {} (Array length: {}){}", i, arr.data.len(), self.current_span_info(ip));
-                        return OpResult::Halt;
+                        return self.raise_runtime_error(
+                            format!("R303: BoolArray index out of bounds: {} (Array length: {})", i, arr.data.len()),
+                            ip,
+                        );
                     }
                 } else {
                     unsafe { locals[dst as usize].dec_ref(); }
@@ -320,9 +331,10 @@ impl Executor {
                         unsafe { locals[dst as usize].dec_ref(); }
                         locals[dst as usize] = res;
                     } else {
-                        self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        eprintln!("R303: BoolArray update index out of bounds: {}{}", i, self.current_span_info(ip));
-                        return OpResult::Halt;
+                        return self.raise_runtime_error(
+                            format!("R303: BoolArray update index out of bounds: {} (Array length: {})", i, arr.data.len()),
+                            ip,
+                        );
                     }
                 } else {
                     unsafe { locals[dst as usize].dec_ref(); }
@@ -330,9 +342,10 @@ impl Executor {
                 }
             }
             _ => {
-                eprintln!("Method {:?} not supported for BoolArray{}", kind, self.current_span_info(ip));
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                return OpResult::Halt;
+                return self.raise_runtime_error(
+                    format!("Method {:?} not supported for BoolArray", kind),
+                    ip,
+                );
             }
         }
         OpResult::Continue
