@@ -1,7 +1,8 @@
 use crate::error::diagnostic::{Diagnostic, Severity};
+use crate::error::hint::print_hint;
 
 pub struct Reporter<'a> {
-    lines: Vec<&'a str>,
+    files: Vec<(String, Vec<&'a str>)>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -14,7 +15,17 @@ const ANSI_RESET: &str = "\x1b[0m";
 impl<'a> Reporter<'a> {
     pub fn new(source: &'a str) -> Self {
         Self {
-            lines: source.lines().collect(),
+            files: vec![(String::new(), source.lines().collect())],
+            diagnostics: Vec::new(),
+        }
+    }
+
+    pub fn with_files(files: &'a [(String, String)]) -> Self {
+        Self {
+            files: files
+                .iter()
+                .map(|(path, src)| (path.clone(), src.lines().collect()))
+                .collect(),
             diagnostics: Vec::new(),
         }
     }
@@ -30,7 +41,7 @@ impl<'a> Reporter<'a> {
             Severity::Warning => ANSI_YELLOW,
             Severity::Note => ANSI_CYAN,
         };
-        
+
         let level_str = match d.severity {
             Severity::Error => "ERROR",
             Severity::Warning => "WARNING",
@@ -38,29 +49,41 @@ impl<'a> Reporter<'a> {
         };
 
         println!("{}{}{}: {}{}{}", level_color, ANSI_BOLD, level_str, ANSI_RESET, ANSI_BOLD, d.message);
-        
+
+        let file_idx = if d.span.file < self.files.len() { d.span.file } else { 0 };
+        let (path, lines) = &self.files[file_idx];
         let line = d.span.line;
         let col = d.span.col;
         let len = d.span.len;
 
-        if line > 0 && line <= self.lines.len() {
-            let line_content = self.lines[line - 1];
+        if line > 0 && line <= lines.len() {
+            if file_idx != 0 {
+                println!("{}--> {}:{}:{}{}", ANSI_CYAN, path, line, col, ANSI_RESET);
+            }
+            let line_content = lines[line - 1];
             println!("{} {:>3} |{} {}", ANSI_CYAN, line, ANSI_RESET, line_content);
-            
+
             let padding = " ".repeat(col + 6);
             let highlight = if len > 0 { "~".repeat(len) } else { "^".to_string() };
             println!("{}{}{}{}", padding, ANSI_YELLOW, highlight, ANSI_RESET);
+        }
+        if let Some(hint) = &d.hint {
+            print_hint(hint);
         }
         println!();
     }
 
     pub fn error(&mut self, line: usize, col: usize, len: usize, message: &str) {
+        self.error_with_hint(line, col, len, message, None);
+    }
+
+    pub fn error_with_hint(&mut self, line: usize, col: usize, len: usize, message: &str, hint: Option<&str>) {
         use crate::error::span::Span;
         self.emit(Diagnostic {
             message: message.to_string(),
-            span: Span { line, col, len },
+            span: Span { file: 0, line, col, len },
             severity: Severity::Error,
-            code: None,
+            hint: hint.map(str::to_string),
         });
     }
 }
