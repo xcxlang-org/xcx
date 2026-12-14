@@ -1,5 +1,5 @@
 #!/bin/sh
-# Release checksum generation for XCX (4.4.1) — POSIX-native,
+# Release checksum generation for XCX (5.0a and later) — POSIX-native,
 # no installation required (needs only sh, awk, find, sed and one of:
 # sha256sum/sha512sum, shasum or openssl — stock on Linux / macOS /
 # FreeBSD and inside Git Bash).

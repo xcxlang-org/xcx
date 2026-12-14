@@ -1,4 +1,4 @@
-# Release checksum generation for XCX (4.4.1) — Windows-native,
+# Release checksum generation for XCX (5.0a and later) — Windows-native,
 # no installation required (PowerShell 5.1 is built into Windows).
 #
 # Collects release artifacts and writes two coreutils-format checksum
