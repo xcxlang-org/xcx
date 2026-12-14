@@ -1,57 +1,22 @@
-# Rust
 /target/
-
-# IDEs and OS
-.vscode/
-.DS_Store
-Thumbs.db
-*.sln
-*.user
-*.suo
-*.pdb
-
-# Temporary files
-*.tmp
-*.log
-/Benchmarks/
 /temp/
-
-# Runtime artifacts
-nul
-*.pax_token
-
-
-# AI/Agent metadata
-AGENTS.md
-.agents/
-.gemini/
-
-# Database files
-*.db
-
-#other
-TODO.md
-baseline.json
-baseline.md
-cms_db.json
-
-# Local-only working directories (never pushed)
-/bugs/
 /documentation/work/
-/programs/
-
-# Windows installer build and binaries
-/Windows/bin/
-/Windows/Output/
-
-# macOS, Linux and FreeBSD installer build output
-/MacOS/dist/
-/Linux/dist/
-/FreeBSD/dist/
-
-/xcx-benchmarks/
-
-# Stray built binaries
-xcx.exe
-xcx-linux
-xcx-macos
+/bugs/
+/test_output/
+/lib_backup/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+minisign.key
+.video_agent/
+/packaging/windows/bin/
+/packaging/windows/Output/
+/packaging/*/dist/
+/packaging/docker/runtime/dist/
+PAXWORKSPACE/pax.xcxlang.com/.env
+PAXWORKSPACE/pax.xcxlang.com/public_html/.env
+PAXWORKSPACE/pax.xcxlang.com/storage/
+PAXWORKSPACE/pax.xcxlang.com/.env.xcxlang-backup
+PAXWORKSPACE/pax.private.env
+/test/

@@ -1,0 +1,6 @@
+/documentation/work export-ignore
+/bugs export-ignore
+/lib/pax/new export-ignore
+/lib/pax/src/demo export-ignore
+/packaging/windows/lib export-ignore
+/packaging/**/*.sh text eol=lf
