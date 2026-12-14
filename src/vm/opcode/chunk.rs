@@ -4,6 +4,10 @@ use super::opcode::OpCode;
 use crate::vm::value::Value;
 use super::opcode::TypeTag;
 
+pub const HALT_LEVEL_ERROR: u8 = 0;
+pub const HALT_LEVEL_FATAL: u8 = 1;
+static NEXT_CHUNK_ID: AtomicUsize = AtomicUsize::new(0);
+
 #[derive(Clone)]
 pub struct Chunk {
     pub bytecode: Arc<Vec<OpCode>>,
@@ -16,20 +20,12 @@ pub struct Chunk {
     pub arity: usize,
     pub uses_heap: Arc<AtomicBool>,
     pub used_locals: Arc<Vec<u8>>,
-    /// Default value of the declared return type. Frame recovery after a
-    /// halt.error writes it into the caller's destination register so a
-    /// recovered call still yields a value of the declared type. `None` for
-    /// chunks without a single declared return type (main, lambdas, fibers,
-    /// void functions).
     pub ret_default: Option<Value>,
-    /// Declared types of this chunk's parameters, indexed by parameter
-    /// register (param i -> register i). Empty when the declared types are
-    /// not statically known (main chunk, lambdas). The JIT's register type
-    /// analysis is seeded with these: inferring param types from the
-    /// bytecode alone is flow-insensitive and can mark a string parameter
-    /// as Bool, which then corrupts spill-time tag reconstruction and
-    /// refcount-elision decisions.
     pub param_types: Vec<TypeTag>,
+    pub halt_pads: Arc<Vec<(u8, usize)>>,
+    pub(crate) sql_predicate: Option<Arc<crate::vm::object::sql_filter::SqlPredicate>>,
+    pub(crate) program_values: Option<Arc<crate::compiler::constant_pool::ProgramValues>>,
+    pub(crate) id: usize,
 }
 
 impl Chunk {
@@ -48,6 +44,10 @@ impl Chunk {
             used_locals: Arc::new(used_locals),
             ret_default: None,
             param_types: Vec::new(),
+            halt_pads: Arc::new(Vec::new()),
+            sql_predicate: None,
+            program_values: None,
+            id: NEXT_CHUNK_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }
 }
