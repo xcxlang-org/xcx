@@ -10,14 +10,4 @@ func parseEntry(s: raw -> json) {
     e.set("explanation", parts.get(3));
     e.set("example",     parts.get(4));
     return e;
-};
-
-func lookupCode(s: code, map:s<->s: reg -> json) {
-    s: upper = code.upper().trim();
-    if (reg.contains(upper)) then;
-        return parseEntry(reg.get(upper));
-    end;
-    json: notFound <<< {"code": "", "title": "Not found", "series": "", "explanation": "", "example": ""} >>>;
-    notFound.set("code", upper);
-    return notFound;
-};
+}

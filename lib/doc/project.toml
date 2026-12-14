@@ -1,0 +1,10 @@
+[package]
+name = "doc"
+version = "1.4.0"
+author = "xcx-official"
+description = "XCX compiler error code explainer"
+main = "doc.xcx"
+tags = ["tools", "diagnostics", "compiler", "errors"]
+files = ["doc.xcx", "src/errors.xcx", "src/lookup.xcx", "src/format.xcx"]
+
+[dependencies]

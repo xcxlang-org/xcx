@@ -8,19 +8,11 @@ xcx doc R305
 xcx doc list
 ```
 
-Works fully offline — no network required.
+Works fully offline — no network required. The tool ships bundled with the
+XCX distribution (`lib/doc` next to the binary), so `xcx doc` is available
+wherever the compiler is installed.
 
-## Install
+## Exit codes
 
-```sh
-xcx pax clone doc
-cd doc
-xcx pax run
-```
-
-## Files
-
-- `doc.xcx` — entry point
-- `src/errors.xcx` — full error registry
-- `src/lookup.xcx` — code lookup logic
-- `src/format.xcx` — terminal output formatting
+Success exits 0. A usage error (no argument) exits 2 and an unknown code
+exits 6, so scripts can branch on the outcome without parsing the output.

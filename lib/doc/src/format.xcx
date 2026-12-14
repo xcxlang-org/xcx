@@ -7,24 +7,18 @@ func printEntry(json: e) {
     s: explanation; e.bind("explanation", explanation);
     s: example;     e.bind("example",     example);
 
-    if (title == "Not found") then;
-        >! "doc: unknown error code '" + code + "'";
-        >! "Run 'xcx doc list' to see all available codes.";
-        return;
-    end;
-
     >! "";
     >! "  " + code + "  " + title;
     >! "  Series : " + series;
     >! "";
     >! "  " + explanation;
     >! "";
-    if (example != "") then;
+    if (example != "") then
         >! "  Example";
         >! "    " + example;
         >! "";
-    end;
-};
+    end
+}
 
 func printList(map:s<->s: reg) {
     array:s: codes = reg.keys();
@@ -33,15 +27,15 @@ func printList(map:s<->s: reg) {
     >! "  XCX Error Codes";
     >! "";
     s: lastSeries = "";
-    for c in codes do;
+    for c in codes do
         s: raw = reg.get(c);
         array:s: parts = raw.split("|");
         s: series = parts.get(2);
-        if (series != lastSeries) then;
+        if (series != lastSeries) then
             >! "  -- " + series + " --";
             lastSeries = series;
-        end;
+        end
         >! "  " + parts.get(0) + "  " + parts.get(1);
-    end;
+    end
     >! "";
-};
+}
