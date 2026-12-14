@@ -1,13 +1,60 @@
+use rand::TryRngCore;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
 use zip::{ZipWriter, ZipArchive, write::SimpleFileOptions, CompressionMethod};
-use std::path::Path;
 use walkdir::WalkDir;
+
+struct ArchiveStage {
+    path: PathBuf,
+    published: bool,
+}
+
+impl ArchiveStage {
+    fn create(parent: &Path) -> io::Result<(Self, File)> {
+        for _ in 0..16 {
+            let mut bytes = [0; 16];
+            rand::rngs::OsRng.try_fill_bytes(&mut bytes).map_err(io::Error::other)?;
+            let path = parent.join(format!(".zip-{:032x}.tmp", u128::from_be_bytes(bytes)));
+            match OpenOptions::new().write(true).create_new(true).open(&path) {
+                Ok(file) => return Ok((Self { path, published: false }, file)),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
+                Err(error) => return Err(error),
+            }
+        }
+        Err(io::Error::new(ErrorKind::AlreadyExists, "could not create ZIP staging file"))
+    }
+
+    fn publish(mut self, target: &Path) -> io::Result<()> {
+        fs::rename(&self.path, target)?;
+        self.published = true;
+        Ok(())
+    }
+}
+
+impl Drop for ArchiveStage {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
 
 pub fn zip_folder(source: &str, target: &str) -> std::io::Result<()> {
     let target_path = Path::new(target);
-    let tmp_target = format!("{}.tmp", target);
-    let tmp_path = Path::new(&tmp_target);
+    let target_name = target_path.file_name()
+        .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "ZIP target has no file name"))?;
+    let parent = target_path.parent().filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new(".")).canonicalize()?;
+    let target_path = parent.join(target_name);
+    let existing_output = match fs::symlink_metadata(&target_path) {
+        Ok(metadata) if metadata.is_file() => Some(target_path.canonicalize()?),
+        Ok(_) => Some(target_path.clone()),
+        Err(error) if error.kind() == ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
 
-    let file = std::fs::File::create(tmp_path)?;
+    let (stage, file) = ArchiveStage::create(&parent)?;
     let mut zip = ZipWriter::new(file);
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
@@ -15,43 +62,34 @@ pub fn zip_folder(source: &str, target: &str) -> std::io::Result<()> {
 
     let src_path = Path::new(source);
     if src_path.is_file() {
-        let name = match src_path.file_name().and_then(|n| n.to_str()) {
-            Some(n) => n,
-            None => return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "zip: source path has no usable file name",
-            )),
-        };
-        zip.start_file(name, options)?;
+        let fname = src_path.file_name().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("zip: source path has no file name: {}", source))
+        })?;
+        let fname = fname.to_str().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("zip: source path is not valid UTF-8: {}", source))
+        })?;
+        zip.start_file(fname, options)?;
         let mut f = std::fs::File::open(src_path)?;
         std::io::copy(&mut f, &mut zip)?;
     } else {
-        for entry in WalkDir::new(source) {
+        let src_path = src_path.canonicalize()?;
+        for entry in WalkDir::new(&src_path) {
             let entry = entry.map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
             let path = entry.path();
-            let name = path.strip_prefix(src_path).unwrap();
+            let name = path.strip_prefix(&src_path)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e))?;
 
             if name.as_os_str().is_empty() { continue; }
 
-            if let Some(n) = path.file_name() {
-                if n == ".pax_token" {
-                    continue;
-                }
-                if let Some(tn) = target_path.file_name() {
-                    if n == tn { continue; }
-                }
-                if let Some(tn) = tmp_path.file_name() {
-                    if n == tn { continue; }
-                }
+            if path == stage.path || existing_output.as_deref() == Some(path)
+                || path.file_name().is_some_and(|name| name == ".pax_token")
+            {
+                continue;
             }
 
-            let name_str = match name.to_str() {
-                Some(s) => s.replace('\\', "/"),
-                None => return Err(std::io::Error::new(
-                    std::io::ErrorKind::InvalidInput,
-                    "zip: entry name is not valid UTF-8",
-                )),
-            };
+            let name_str = name.to_str()
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("zip: entry path is not valid UTF-8: {}", path.display())))?
+                .replace('\\', "/");
 
             if path.is_file() {
                 zip.start_file(&name_str, options)?;
@@ -63,13 +101,8 @@ pub fn zip_folder(source: &str, target: &str) -> std::io::Result<()> {
             }
         }
     }
-    zip.finish()?;
-
-    if target_path.exists() {
-        std::fs::remove_file(target_path)?;
-    }
-    std::fs::rename(tmp_path, target_path)?;
-    Ok(())
+    drop(zip.finish()?);
+    stage.publish(&target_path)
 }
 
 pub fn unzip_archive(zip_file: &str, dest_dir: &str) -> std::io::Result<()> {
