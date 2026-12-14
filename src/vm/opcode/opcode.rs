@@ -4,7 +4,7 @@ pub enum MethodKind {
     Add, Remove, Has, Length, Upper, Lower, Trim, IndexOf, LastIndexOf, Replace, Slice, Split, StartsWith, EndsWith,
     ToInt, ToFloat, Set, Keys, Values, Where, Year, Month, Day, Hour, Minute, Second, Format, Exists, Append, Inject, ToStr, ToJson,
     Next, Run, IsDone, Close, Begin, Commit, Rollback, Query, QueryRaw, Sync, Drop, Fetch, Save, Truncate, Exec, IsOpen, First,
-    Key, Ready, Put, Stringify, Start, Result, Table, Execute, Status, Ms,
+    Key, Ready, Put, Stringify, Start, Result, Table, Execute, Status, Ms, Type,
 }
 
 impl MethodKind {
@@ -26,6 +26,7 @@ impl MethodKind {
             61 => Some(Self::Save), 62 => Some(Self::Truncate), 63 => Some(Self::Exec), 64 => Some(Self::IsOpen), 65 => Some(Self::First),
             66 => Some(Self::Key), 67 => Some(Self::Ready), 68 => Some(Self::Put), 69 => Some(Self::Stringify), 70 => Some(Self::Start),
             71 => Some(Self::Result), 72 => Some(Self::Table), 73 => Some(Self::Execute), 74 => Some(Self::Status), 75 => Some(Self::Ms),
+            76 => Some(Self::Type),
             _ => None,
         }
     }
@@ -49,6 +50,7 @@ pub enum TypeTag {
     Fiber,
     Database,
     Unknown,
+    Mail,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -86,7 +88,7 @@ pub enum OpCode {
     Input { dst: u8, ty: TypeTag },
     HaltAlert { src: u8 }, 
     HaltError { src: u8 }, 
-    HaltFatal { src: u8 },
+    HaltFatal { src: u8, code_src: u8 },
     TerminalExit { dst: u8 },
     TerminalRun { dst: u8, cmd_src: u8 },
 
@@ -107,9 +109,6 @@ pub enum OpCode {
     ReturnVoid,
     Halt,
 
-    SetName { src: u8, name_idx: u32 },
-
-    // Collections
     ArrayInit { dst: u8, base: u8, count: u32 },
     BoolArrayInit { dst: u8 },
     SetInit { dst: u8, base: u8, count: u32 },
@@ -129,7 +128,6 @@ pub enum OpCode {
     RandomInt { dst: u8, min: u8, max: u8, step: u8, has_step: u8 },
     RandomFloat { dst: u8, min: u8, max: u8, step: u8, has_step: u8 },
 
-    // Store operations
     StoreWrite { dst: u8, base: u8 }, 
     StoreRead { dst: u8, base: u8 },
     StoreAppend { dst: u8, base: u8 },
@@ -141,34 +139,38 @@ pub enum OpCode {
     StoreMkdir { dst: u8, base: u8 },
     StoreGlob { dst: u8, base: u8 },
     StoreZip { dst: u8, base: u8 },
+    StoreZipFiles { dst: u8, paths: u8, target: u8 },
     StoreUnzip { dst: u8, base: u8 },
 
-    // JSON/Date
     JsonParse { dst: u8, src: u8 },
+    MailTemplate { dst: u8, source: u8, data: u8, operation: crate::mail::contract::TemplateOperation },
+    MailInit { dst: u8, base: u8, fields: u16, declaration: u32 },
+    MailSend { dst: u8, receiver: u8, base: u8, fields: u16 },
     DateNow { dst: u8 },
+    DateFromString { dst: u8, src: u8, fmt_src: u8, has_fmt: u8 },
     PerfMs { dst: u8 },
     PerfUs { dst: u8 },
     PerfNs { dst: u8 },
     JsonBind { idx: u32, json_src: u8, path_src: u8 },
     JsonBindLocal { dst: u8, json_src: u8, path_src: u8 },
+    LoadHaltPayload { dst: u8 },
+    HaltRecover,
+    HaltTerminate,
     JsonInject { table_idx: u32, json_src: u8, mapping_src: u8 },
     JsonInjectLocal { table_reg: u8, json_src: u8, mapping_src: u8 },
     JsonFastGetPush { json_src: u8, path_src: u8, val_src: u8 },
 
-    // Fibers/Concurrency
     FiberCreate { dst: u8, func_idx: u32, base: u8, arg_count: u8 },
     Yield { src: u8 },
     YieldWithTarget { dst: u8, src: u8 },
     YieldVoid,
     Wait { src: u8 },
 
-    // HTTP
     HttpCall { dst: u8, method_idx: u32, url_src: u8, body_src: u8 },
     HttpRequest { dst: u8, arg_src: u8 },
     HttpRespond { dst: u8, status_src: u8, body_src: u8, headers_src: u8 },
-    HttpServe { func_idx: u32, port_src: u8, host_src: u8, workers_src: u8, routes_src: u8 },
+    HttpServe { func_idx: u32, port_src: u8, host_src: u8, workers_src: u8, max_body_src: u8, routes_src: u8, hooks_src: u8 },
 
-    // Misc and Casts
     EnvGet { dst: u8, src: u8 },
     EnvArgs { dst: u8 },
     CryptoHash { dst: u8, pass_src: u8, alg_src: u8 },
@@ -181,7 +183,6 @@ pub enum OpCode {
     CastBool { dst: u8, src: u8 },
     Neg { dst: u8, src: u8 },
 
-    // Optimizations
     IncLocal { reg: u8 },
     DecLocal { reg: u8 },
     LoopNext { reg: u8, limit_reg: u8, target: u32 },
@@ -195,7 +196,7 @@ pub enum OpCode {
     StrAppendVar { var_idx: u32, src: u8 },
     StrAppendLocal { local_idx: u8, src: u8 },
     ArrayLoopNext { idx_reg: u8, size_reg: u8, target: u32 },
-    DatabaseInit { dst: u8, engine_src: u8, path_src: u8, tables_base_reg: u8, table_count: u32 },
+    DatabaseInit { dst: u8, engine_src: u8, path_src: u8, options_base_reg: u8, table_count: u32 },
     MethodCallNamed { dst: u8, kind: MethodKind, base: u8, arg_count: u8, names_idx: u32 },
     Typeof { dst: u8, src: u8 },
 
@@ -209,7 +210,6 @@ pub enum OpCode {
     RowGet { dst: u8, row_reg: u8, col_idx: u16 },
     TableIter { tbl_reg: u8, idx_reg: u8, row_reg: u8, limit_reg: u8, target: u32 },
     TablePushRow { tbl_reg: u8, row_reg: u8 },
-    TableCloneSkeleton { dst: u8, src: u8 },
     TableBegin { dst: u8, skeleton_idx: u32 },
     TableInitRow { tbl_dst: u8, base: u8, col_count: u8 },
 }
@@ -257,6 +257,7 @@ impl OpCode {
         match self {
             OpCode::Move { dst, .. } |
             OpCode::LoadConst { dst, .. } |
+            OpCode::GetVar { dst, .. } |
             OpCode::Add { dst, .. } |
             OpCode::Sub { dst, .. } |
             OpCode::Mul { dst, .. } |
@@ -286,8 +287,10 @@ impl OpCode {
             OpCode::Typeof { dst, .. } |
             OpCode::RandomChoice { dst, .. } |
             OpCode::JsonParse { dst, .. } |
+            OpCode::MailTemplate { dst, .. } |
+            OpCode::MailInit { dst, .. } |
+            OpCode::MailSend { dst, .. } |
             OpCode::EnvGet { dst, .. } |
-            OpCode::TableCloneSkeleton { dst, .. } |
             OpCode::Input { dst, .. } |
             OpCode::TerminalExit { dst, .. } |
             OpCode::TerminalClear { dst, .. } |
@@ -301,6 +304,7 @@ impl OpCode {
             OpCode::InputKeyWait { dst, .. } |
             OpCode::InputReady { dst, .. } |
             OpCode::DateNow { dst, .. } |
+            OpCode::DateFromString { dst, .. } |
             OpCode::EnvArgs { dst, .. } |
             OpCode::Call { dst, .. } |
             OpCode::MethodCall { dst, .. } |
@@ -327,8 +331,10 @@ impl OpCode {
             OpCode::StoreMkdir { dst, .. } |
             OpCode::StoreGlob { dst, .. } |
             OpCode::StoreZip { dst, .. } |
+            OpCode::StoreZipFiles { dst, .. } |
             OpCode::StoreUnzip { dst, .. } |
             OpCode::JsonBindLocal { dst, .. } |
+            OpCode::LoadHaltPayload { dst } |
             OpCode::JsonInjectLocal { table_reg: dst, .. } |
             OpCode::YieldWithTarget { dst, .. } |
             OpCode::HttpCall { dst, .. } |
@@ -352,6 +358,18 @@ impl OpCode {
 
     pub fn src_regs(&self, regs: &mut Vec<u8>) {
         match self {
+            OpCode::MailTemplate { source, data, .. } => { regs.push(*source); regs.push(*data); }
+            OpCode::MailInit { base, fields, .. } => {
+                for field in crate::mail::contract::MailFieldKind::ALL {
+                    if fields & field.mask() != 0 { regs.push(*base + field as u8); }
+                }
+            }
+            OpCode::MailSend { receiver, base, fields, .. } => {
+                regs.push(*receiver);
+                for field in crate::mail::contract::MessageFieldKind::ALL {
+                    if fields & field.mask() != 0 { regs.push(*base + field as u8); }
+                }
+            }
             OpCode::Move { src, .. } => regs.push(*src),
             OpCode::Add { src1, src2, .. } |
             OpCode::Sub { src1, src2, .. } |
@@ -376,13 +394,17 @@ impl OpCode {
                 regs.push(*src1);
                 regs.push(*src2);
             }
+            OpCode::DateFromString { src, fmt_src, has_fmt, .. } => {
+                regs.push(*src);
+                regs.push(*fmt_src);
+                regs.push(*has_fmt);
+            }
             OpCode::Not { src, .. } |
             OpCode::JumpIfFalse { src, .. } |
             OpCode::JumpIfTrue { src, .. } |
             OpCode::Print { src, .. } |
             OpCode::HaltAlert { src, .. } |
             OpCode::HaltError { src, .. } |
-            OpCode::HaltFatal { src, .. } |
             OpCode::Return { src, .. } |
             OpCode::Yield { src, .. } |
             OpCode::YieldWithTarget { src, .. } |
@@ -393,14 +415,16 @@ impl OpCode {
             OpCode::CastBool { src, .. } |
             OpCode::Neg { src, .. } |
             OpCode::Typeof { src, .. } |
-            OpCode::SetName { src, .. } |
             OpCode::SetVar { src, .. } |
             OpCode::RandomChoice { src, .. } |
             OpCode::JsonParse { src, .. } |
             OpCode::EnvGet { src, .. } |
-            OpCode::TableCloneSkeleton { src, .. } |
             OpCode::TerminalWrite { src, .. } => {
                 regs.push(*src);
+            }
+            OpCode::HaltFatal { src, code_src, .. } => {
+                regs.push(*src);
+                regs.push(*code_src);
             }
             
             OpCode::TerminalRun { cmd_src, .. } => { regs.push(*cmd_src); }
@@ -473,6 +497,7 @@ impl OpCode {
             OpCode::StoreGlob { base, .. } |
             OpCode::StoreZip { base, .. } |
             OpCode::StoreUnzip { base, .. } => { regs.push(*base); }
+            OpCode::StoreZipFiles { paths, target, .. } => { regs.push(*paths); regs.push(*target); }
 
             OpCode::JsonBind { json_src, path_src, .. } |
             OpCode::JsonBindLocal { json_src, path_src, .. } => { regs.push(*json_src); regs.push(*path_src); }
@@ -485,7 +510,7 @@ impl OpCode {
             OpCode::HttpCall { url_src, body_src, .. } => { regs.push(*url_src); regs.push(*body_src); }
             OpCode::HttpRequest { arg_src, .. } => { regs.push(*arg_src); }
             OpCode::HttpRespond { status_src, body_src, headers_src, .. } => { regs.push(*status_src); regs.push(*body_src); regs.push(*headers_src); }
-            OpCode::HttpServe { port_src, host_src, workers_src, routes_src, .. } => { regs.push(*port_src); regs.push(*host_src); regs.push(*workers_src); regs.push(*routes_src); }
+            OpCode::HttpServe { port_src, host_src, workers_src, max_body_src, routes_src, hooks_src, .. } => { regs.push(*port_src); regs.push(*host_src); regs.push(*workers_src); regs.push(*max_body_src); regs.push(*routes_src); regs.push(*hooks_src); }
             
             OpCode::CryptoHash { pass_src, alg_src, .. } => { regs.push(*pass_src); regs.push(*alg_src); }
             OpCode::CryptoVerify { pass_src, hash_src, alg_src, .. } => { regs.push(*pass_src); regs.push(*hash_src); regs.push(*alg_src); }
@@ -502,7 +527,10 @@ impl OpCode {
             OpCode::StrAppendLocal { src, .. } => { regs.push(*src); }
             OpCode::ArrayLoopNext { idx_reg, size_reg, .. } => { regs.push(*idx_reg); regs.push(*size_reg); }
             
-            OpCode::DatabaseInit { engine_src, path_src, tables_base_reg, .. } => { regs.push(*engine_src); regs.push(*path_src); regs.push(*tables_base_reg); }
+            OpCode::DatabaseInit { engine_src, path_src, options_base_reg, table_count, .. } => {
+                regs.extend([*engine_src, *path_src]);
+                regs.extend((0..2 + table_count).map(|offset| (*options_base_reg as u32 + offset) as u8));
+            }
 
             OpCode::GetIndex { container, index, .. } => { regs.push(*container); regs.push(*index); }
             OpCode::SetIndex { container, index, src } |
