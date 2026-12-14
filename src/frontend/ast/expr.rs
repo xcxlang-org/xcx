@@ -4,7 +4,6 @@ use crate::frontend::lexer::TokenKind;
 use super::ty::{Type, SetType};
 use super::argument::Argument;
 
-// Represents a range for set literals (e.g., 1,,10 @step 2).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SetRange {
     pub start: Box<Expr>,
@@ -12,14 +11,12 @@ pub struct SetRange {
     pub step: Option<Box<Expr>>,
 }
 
-// Represents a single expression in the XCX AST.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Span,
 }
 
-// Enumerates all types of expressions in the XCX language.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ExprKind {
     IntLiteral(i64),
@@ -80,11 +77,17 @@ pub enum ExprKind {
         date_string: StringId,
         format: Option<StringId>,
     },
+    DateFrom {
+        value: Box<Expr>,
+        format: Option<Box<Expr>>,
+    },
     TableLiteral {
         columns: Vec<super::table::ColumnDef>,
         rows: Vec<Vec<Expr>>,
     },
     DatabaseLiteral(Vec<(StringId, Expr)>),
+    MailLiteral(super::mail::MailDeclaration),
+    MailSend { receiver: Box<Expr>, fields: Vec<super::mail::MessageField> },
     Index {
         receiver: Box<Expr>,
         index: Box<Expr>,
