@@ -1,6 +1,6 @@
 # Versioning Scheme
 
-This document describes the versioning schemes used by this project. Two schemes have been used across the project's history — the rules for each are described below. Concrete version numbers are given only as illustrative examples, not as part of the definitions themselves.
+This document describes the versioning schemes used by this project. Two schemes have been used across the project's history — the rules for each are described below. **The Letter Scheme is the current versioning scheme**; the Classic Scheme is kept for reading the project's historical version numbers. Concrete version numbers are given only as illustrative examples, not as part of the definitions themselves.
 
 ## Classic Scheme
 
@@ -16,7 +16,7 @@ A full rewrite of the underlying foundation (VM, JIT, etc.) has occurred within 
 
 *Example: version `4.2.1` corresponds to MAJOR=4, MINOR=2, PATCH=1, read as "four-two-one".*
 
-## Letter Scheme
+## Letter Scheme (current)
 
 Schema: `MAJOR.MINOR + LETTER [.HOTFIX]`
 

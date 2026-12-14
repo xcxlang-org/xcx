@@ -6,9 +6,10 @@ XCX is currently developed entirely by Heisenberg7312, solo - this is
 my first project of this scale, and I'd rather keep control over
 the core for now instead of opening it up more broadly. Development
 on `/src` (VM, JIT, compiler) happens in batches aligned with
-releases, not granular day to day commits - there's no CI, external
-code review, or per-feature branching yet. This may change as the
-project grows, but that's how it works for now.
+releases, not granular day to day commits. Automated native tests and
+release packaging are described in [the CI guide](tools/release/README.md).
+External code review and per-feature branching are not part of the current
+development process.
 
 ## What I'm accepting
 
@@ -25,3 +26,10 @@ project grows, but that's how it works for now.
   us the frustration, I'm not accepting them right now.
 
 Thanks for the interest either way.
+
+## Diagnostic reference
+
+Add diagnostic entries in [`lib/doc/src/errors.xcx`](lib/doc/src/errors.xcx),
+inside `buildRegistry()`. Each entry uses the format
+`CODE|TITLE|SERIES|EXPLANATION|EXAMPLE`. Look up the code with `xcx doc <CODE>`
+to check the rendered title, explanation and example.
