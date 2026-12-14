@@ -23,7 +23,7 @@ impl Executor {
                 self.handle_table_select(dst, t_rc, kind, args, ip, locals, vm_arc)
             }
             MethodKind::Insert | MethodKind::Add | MethodKind::Save => {
-                self.handle_table_insert(dst, t_rc, kind, args, names, locals)
+                self.handle_table_insert(dst, t_rc, kind, args, names, ip, locals)
             }
             MethodKind::Update => {
                 self.handle_table_update(dst, t_rc, args, locals)
@@ -43,10 +43,8 @@ impl Executor {
             MethodKind::ToJson => {
                 self.handle_table_to_json(dst, t_rc, locals)
             }
-            _ => { 
-                eprintln!("Method {:?} not supported for Table{}", kind, self.current_span_info(ip)); 
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                OpResult::Halt 
+            _ => {
+                self.raise_runtime_error(format!("Method {:?} not supported for Table", kind), ip)
             }
         }
     }
