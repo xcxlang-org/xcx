@@ -4,15 +4,22 @@ use super::parser::Parser;
 use super::precedence::Precedence;
 
 impl<'a> Parser<'a> {
-    // Main entry point for parsing any single XCX statement.
     pub(super) fn parse_statement_internal(&mut self) -> Option<Stmt> {
         match self.current.kind {
+            TokenKind::Alert | TokenKind::Error | TokenKind::Fatal | TokenKind::Columns |
+            TokenKind::Rows | TokenKind::Schema | TokenKind::Data | TokenKind::Empty => {
+                if self.peek.kind == TokenKind::Equal {
+                    self.parse_assignment()
+                } else {
+                    self.parse_expr_stmt()
+                }
+            }
             TokenKind::Const => {
-                // 'const' only introduces a declaration; there is no call,
-                // property, or assignment form. Every continuation goes
-                // through parse_var_decl, which reports a compile error on
-                // malformed input instead of misparsing it as an expression.
-                self.parse_var_decl()
+                if self.peek.kind == TokenKind::Colon {
+                    self.parse_var_decl(true)
+                } else {
+                    self.parse_var_decl(false)
+                }
             }
             TokenKind::TypeI | TokenKind::TypeF | TokenKind::TypeS | TokenKind::TypeB | TokenKind::Array | TokenKind::Set | TokenKind::Map | TokenKind::Date | TokenKind::Table | TokenKind::Json | TokenKind::Database | TokenKind::Crypto | TokenKind::Env | TokenKind::Store | TokenKind::Random => {
                 if self.peek.kind == TokenKind::Equal {
@@ -23,14 +30,14 @@ impl<'a> Parser<'a> {
                     if self.current.kind == TokenKind::Database {
                         self.parse_database_decl()
                     } else {
-                        self.parse_var_decl()
+                        self.parse_var_decl(true)
                     }
                 } else {
-                    self.parse_var_decl()
+                    self.parse_var_decl(false)
                 }
             }
             TokenKind::Identifier(id) if self.interner.lookup(id) == "var" => {
-                self.parse_var_decl()
+                self.parse_var_decl(false)
             }
             TokenKind::GreaterBang => {
                 self.parse_print_stmt()
@@ -43,6 +50,9 @@ impl<'a> Parser<'a> {
             }
             TokenKind::If => {
                 self.parse_if_statement()
+            }
+            TokenKind::Match => {
+                self.parse_match_statement()
             }
             TokenKind::While => {
                 self.parse_while_statement()
@@ -105,9 +115,11 @@ impl<'a> Parser<'a> {
                 } else if peek_kind == TokenKind::LeftParen {
                     self.parse_func_call_stmt()
                 } else if matches!(peek_kind, TokenKind::Colon) {
-                    self.parse_var_decl()
+                    self.parse_var_decl(true)
+                } else if matches!(self.current.kind, TokenKind::Identifier(id) if self.interner.lookup(id) == "mail") {
+                    self.parse_expr_stmt()
                 } else {
-                    self.parse_var_decl().or_else(|| self.parse_expr_stmt())
+                    self.parse_var_decl(false).or_else(|| self.parse_expr_stmt())
                 }
             }
             _ => {
@@ -203,6 +215,7 @@ impl<'a> Parser<'a> {
                             headers: None,
                             body,
                             timeout: None,
+                            binary: None,
                             target,
                         },
                         span,
@@ -240,6 +253,7 @@ impl<'a> Parser<'a> {
                 let mut r_headers = None;
                 let mut r_body = None;
                 let mut r_timeout = None;
+                let mut r_binary = None;
 
                 while self.current.kind != TokenKind::RightBrace && self.current.kind != TokenKind::EOF {
                     let field = if let Some(f_id) = self.parse_identifier_as_string_id(false) {
@@ -263,6 +277,7 @@ impl<'a> Parser<'a> {
                         "headers" => r_headers = Some(Box::new(val)),
                         "body"    => r_body    = Some(Box::new(val)),
                         "timeout" => r_timeout = Some(Box::new(val)),
+                        "binary" => r_binary = Some(Box::new(val)),
                         _ => {}
                     }
 
@@ -271,7 +286,9 @@ impl<'a> Parser<'a> {
                     }
                 }
 
-                if self.current.kind == TokenKind::RightBrace {
+                let closed_brace = self.current.kind == TokenKind::RightBrace;
+                if closed_brace {
+                    self.brace_expr_ended = true;
                     self.advance();
                 }
 
@@ -298,6 +315,7 @@ impl<'a> Parser<'a> {
                             headers: r_headers,
                             body: r_body,
                             timeout: r_timeout,
+                            binary: r_binary,
                             target,
                         },
                         span,
@@ -461,22 +479,40 @@ impl<'a> Parser<'a> {
 
     fn parse_halt_stmt(&mut self) -> Option<Stmt> {
         let start_span = self.current.span.clone();
-        self.advance(); 
-        if self.current.kind != TokenKind::Dot { return None; }
-        self.advance(); 
+        self.advance();
+        if self.current.kind != TokenKind::Dot {
+            self.error("Expected '.' after 'halt' — use 'halt.alert', 'halt.error' or 'halt.fatal'.");
+            return None;
+        }
+        self.advance();
         let level = match self.current.kind {
             TokenKind::Alert => HaltLevel::Alert,
             TokenKind::Error => HaltLevel::Error,
             TokenKind::Fatal => HaltLevel::Fatal,
-            _ => return None,
+            _ => {
+                self.error("Expected halt level: 'halt.alert', 'halt.error' or 'halt.fatal'.");
+                return None;
+            }
         };
-        self.advance(); 
-        if self.current.kind != TokenKind::GreaterBang { return None; }
-        self.advance(); 
-        let message = self.parse_expression(Precedence::Lowest)?;
-        
+        self.advance();
+        let mut code: Option<Box<Expr>> = None;
+        if self.current.kind == TokenKind::AtCode {
+            self.advance();
+            code = Some(Box::new(self.parse_expression(Precedence::Lowest)?));
+        }
+        let message = if self.current.kind == TokenKind::GreaterBang {
+            self.advance();
+            Box::new(self.parse_expression(Precedence::Lowest)?)
+        } else if code.is_some() {
+            let empty = self.interner.intern("");
+            Box::new(Expr { kind: ExprKind::StringLiteral(empty), span: start_span.clone() })
+        } else {
+            self.error("Expected '>!' after the halt level.");
+            return None;
+        };
+
         self.expect_semicolon();
-        Some(Stmt { kind: StmtKind::Halt { level, message: Box::new(message) }, span: start_span })
+        Some(Stmt { kind: StmtKind::Halt { level, message, code }, span: start_span })
     }
     fn parse_yield_stmt(&mut self) -> Option<Stmt> {
         let span = self.current.span.clone();
@@ -496,6 +532,7 @@ impl<'a> Parser<'a> {
         
         let value = self.parse_expression(Precedence::Lowest)?;
         
+        self.brace_expr_ended = Self::expr_ended_with_brace(&value);
         let mut target = None;
         if self.current.kind == TokenKind::As {
             self.advance(); // past 'as'
