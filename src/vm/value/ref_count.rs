@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use parking_lot::RwLock;
 use crate::vm::object::{
-    TableObj, SetObj, FiberObj, RowObj, DatabaseObj, StringObj, ArrayObj, MapObj, JsonObj, FunctionObj, BoolArrayObj
+    TableObj, SetObj, FiberObj, RowObj, DatabaseObj, StringObj, ArrayObj, MapObj, JsonObj, BoolArrayObj
 };
 use super::value::Value;
 use super::nan_boxing::*;
@@ -22,7 +22,7 @@ pub unsafe fn inc_ref(val: &Value) {
         TAG_FIB     => unsafe { Arc::increment_strong_count(p as *const RwLock<FiberObj>); }
         TAG_ROW     => unsafe { Arc::increment_strong_count(p as *const RowObj); }
         TAG_DB      => unsafe { Arc::increment_strong_count(p as *const DatabaseObj); }
-        TAG_FUNC_PTR => unsafe { Arc::increment_strong_count(p as *const FunctionObj); }
+        TAG_MAIL    => unsafe { Arc::increment_strong_count(p as *const crate::vm::object::MailObj); }
         _ => {}
     }
 }
@@ -42,7 +42,7 @@ pub unsafe fn dec_ref(val: &Value) {
         TAG_FIB     => unsafe { Arc::decrement_strong_count(p as *const RwLock<FiberObj>); }
         TAG_ROW     => unsafe { Arc::decrement_strong_count(p as *const RowObj); }
         TAG_DB      => unsafe { Arc::decrement_strong_count(p as *const DatabaseObj); }
-        TAG_FUNC_PTR => unsafe { Arc::decrement_strong_count(p as *const FunctionObj); }
+        TAG_MAIL    => unsafe { Arc::decrement_strong_count(p as *const crate::vm::object::MailObj); }
         _ => {}
     }
 }
