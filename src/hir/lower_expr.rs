@@ -97,8 +97,10 @@ pub fn lower_expr(
         ExprKind::Identifier(id) => {
             if let Some(&local_idx) = locals.get(id) {
                 HirExprKind::Local(local_idx)
-            } else {
+            } else if globals.contains_key(id) {
                 HirExprKind::Global(*id)
+            } else {
+                HirExprKind::UnresolvedName(*id)
             }
         }
         ExprKind::RawBlock(id) => HirExprKind::RawBlock(*id),
@@ -162,6 +164,10 @@ pub fn lower_expr(
             date_string: *date_string,
             format: *format,
         },
+        ExprKind::DateFrom { value, format } => HirExprKind::DateFrom {
+            value: Box::new(lower_expr(value, locals, func_indices, globals)),
+            format: format.as_ref().map(|f| Box::new(lower_expr(f, locals, func_indices, globals))),
+        },
         ExprKind::TableLiteral { columns, rows } => HirExprKind::TableLiteral {
             columns: columns.clone(),
             rows: rows
@@ -175,6 +181,22 @@ pub fn lower_expr(
                 .map(|(k, e)| (*k, lower_expr(e, locals, func_indices, globals)))
                 .collect(),
         ),
+        ExprKind::MailLiteral(declaration) => HirExprKind::MailLiteral {
+            identity: declaration.identity,
+            fields: declaration.fields.iter().map(|field| {
+                let kind = field.kind.expect("checked mail configuration field");
+                let value = if kind.credential() {
+                    crate::frontend::ast::mail::env_argument(&field.value).expect("checked credential binding")
+                } else { &field.value };
+                (kind, lower_expr(value, locals, func_indices, globals))
+            }).collect(),
+        },
+        ExprKind::MailSend { receiver, fields } => HirExprKind::MailSend {
+            receiver: Box::new(lower_expr(receiver, locals, func_indices, globals)),
+            fields: fields.iter().map(|field| {
+                (field.kind.expect("checked mail message field"), lower_expr(&field.value, locals, func_indices, globals))
+            }).collect(),
+        },
         ExprKind::Index { receiver, index } => HirExprKind::Index {
             receiver: Box::new(lower_expr(receiver, locals, func_indices, globals)),
             index: Box::new(lower_expr(index, locals, func_indices, globals)),
@@ -207,6 +229,7 @@ pub fn lower_expr(
                     name: *name,
                     ty: ty.clone(),
                     is_const: false,
+                    branch: None,
                 });
             }
 
