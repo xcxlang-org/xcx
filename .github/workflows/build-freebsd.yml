@@ -1,19 +1,33 @@
-name: Build & Test FreeBSD
+name: Experimental FreeBSD package
 
-# Manual runs only: Actions tab -> "Run workflow". No automatic builds
-# on push/pull_request, to keep Actions minutes in the maintainer's hands.
 on:
   workflow_dispatch:
+    inputs:
+      tests_only:
+        description: Run release tests without building distribution packages
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      tests_only:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
 
 jobs:
   freebsd:
-    runs-on: ubuntu-latest
-    name: FreeBSD Build and Test
+    runs-on: ubuntu-24.04
+    name: FreeBSD ${{ inputs.tests_only && 'tests' || 'package' }}
+    timeout-minutes: 90
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Run Test on FreeBSD VM
+      - name: Run on FreeBSD VM
         uses: vmactions/freebsd-vm@v1
         with:
           usesh: true
@@ -21,19 +35,62 @@ jobs:
           prepare: |
             pkg install -y rust
           run: |
-            # On FreeBSD the JIT cannot finalize executable memory (enforced
-            # W^X), so the VM legitimately falls back to the interpreter and
-            # the JIT-speedup perf guard is not applicable there. The guard
-            # still runs on Windows, Linux and macOS.
-            cargo test --release --verbose -- --skip perf_guards::fib_jit_is_substantially_faster_than_interpreter
-            chmod +x ./FreeBSD/build_freebsd_pkg.sh
-            ./FreeBSD/build_freebsd_pkg.sh
+            set -eu
+            mkdir -p temp/freebsd-evidence temp/release-freebsd
+            uname -a > temp/freebsd-evidence/host.txt
+            rustc -vV > temp/freebsd-evidence/toolchain.txt
+            cargo --version >> temp/freebsd-evidence/toolchain.txt
+            sha256 -q Cargo.lock > temp/freebsd-evidence/cargo-lock.sha256
+            if [ '${{ inputs.tests_only }}' = 'true' ]; then
+              if cargo test --release --locked -- --skip perf_guards::fib_jit_is_substantially_faster_than_interpreter > temp/freebsd-evidence/tests.log 2>&1; then
+                cat temp/freebsd-evidence/tests.log
+                exit 0
+              else
+                cat temp/freebsd-evidence/tests.log
+                exit 1
+              fi
+            fi
+            cargo build --release --locked
+            sh packaging/freebsd/build_package.sh
+            version="$(tr -d '[:space:]' < lib/VERSION)"
+            target/release/xcx --version > temp/freebsd-evidence/binary.txt
+            case "$(uname -m)" in
+              amd64) machine=x86_64 ;;
+              arm64|aarch64) machine=aarch64 ;;
+              *) exit 1 ;;
+            esac
+            test "$(target/release/xcx --version)" = "xcx $version (freebsd/$machine)"
+            find lib -type f | while IFS= read -r source; do
+              cmp "$source" "packaging/freebsd/dist/xcx-installer-freebsd/$source"
+            done
+            cmp target/release/xcx packaging/freebsd/dist/xcx-installer-freebsd/xcx
+            test -s packaging/freebsd/dist/xcx-installer-freebsd/resources/LICENSE.txt
+            test -s packaging/freebsd/dist/xcx-installer-freebsd/resources/README.txt
+            cp target/release/xcx temp/release-freebsd/xcx-freebsd
+            cp "packaging/freebsd/dist/xcx-installer-freebsd-v$version.tar.gz" temp/release-freebsd/
+            tar -tzf "temp/release-freebsd/xcx-installer-freebsd-v$version.tar.gz"
 
       - name: Resolve XCX version
-        run: echo "XCX_VERSION=$(tr -d '[:space:]' < lib/VERSION)" >> "$GITHUB_ENV"
+        shell: pwsh
+        run: |
+          "XCX_VERSION=$((Get-Content lib/VERSION -Raw).Trim())" >> $env:GITHUB_ENV
+          $env:GITHUB_SHA | Set-Content temp/freebsd-evidence/source-revision.txt
 
       - name: Upload FreeBSD package artifact
+        if: ${{ !inputs.tests_only }}
         uses: actions/upload-artifact@v4
         with:
-          name: xcx-installer-freebsd
-          path: FreeBSD/dist/xcx-installer-freebsd-v${{ env.XCX_VERSION }}.tar.gz
+          name: release-native-freebsd-v${{ env.XCX_VERSION }}
+          path: temp/release-freebsd/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload FreeBSD evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-freebsd
+          path: temp/freebsd-evidence/
+          if-no-files-found: warn
+          retention-days: 14

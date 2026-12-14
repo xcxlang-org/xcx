@@ -1,0 +1,201 @@
+name: Build XCX distribution
+
+on:
+  workflow_dispatch:
+    inputs:
+      docker:
+        description: Build and qualify both Docker runtime archives
+        type: boolean
+        default: false
+      freebsd:
+        description: Include the experimental FreeBSD package
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xcx-ci-${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  version:
+    name: Validate release version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate version and tag
+        id: version
+        shell: pwsh
+        run: |
+          $version = (Get-Content lib/VERSION -Raw).Trim()
+          if ($version -notmatch '^\d+\.\d+(?:[a-z](?:\.\d+)?|\.\d+)$') { throw 'Invalid release version.' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$version") { throw 'Tag does not match lib/VERSION.' }
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+  native:
+    name: Native (${{ matrix.platform }}-${{ matrix.architecture }})
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: windows
+            architecture: amd64
+            target: x86_64-pc-windows-msvc
+          - runner: ubuntu-24.04
+            platform: linux
+            architecture: amd64
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            platform: linux
+            architecture: arm64
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15
+            platform: macos
+            architecture: arm64
+            target: aarch64-apple-darwin
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      EVIDENCE_DIR: temp/ci-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.93.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: native-${{ matrix.platform }}-${{ matrix.architecture }}
+          cache-on-failure: true
+      - name: Install Linux linker
+        if: matrix.platform == 'linux' && matrix.architecture == 'amd64'
+        run: |
+          sudo apt-get update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          sudo apt-get install -y mold
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify native toolchain and record source
+        env:
+          EXPECTED_TARGET: ${{ matrix.target }}
+        run: |
+          New-Item -ItemType Directory -Path $env:EVIDENCE_DIR -Force | Out-Null
+          $env:GITHUB_SHA | Set-Content "$env:EVIDENCE_DIR/source-revision.txt"
+          Get-FileHash Cargo.lock | Format-List | Out-File "$env:EVIDENCE_DIR/cargo-lock.txt"
+          $toolchain = rustc -vV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $toolchain | Set-Content "$env:EVIDENCE_DIR/toolchain.txt"
+          if ($toolchain -cnotcontains "host: $env:EXPECTED_TARGET") { throw 'Unexpected native Rust host.' }
+      - name: Build release executable
+        run: |
+          cargo build --release --locked 2>&1 | Tee-Object -FilePath "$env:EVIDENCE_DIR/build.log"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build native installer and standalone binary
+        env:
+          PACKAGE_PLATFORM: ${{ matrix.platform }}
+          PACKAGE_ARCHITECTURE: ${{ matrix.architecture }}
+        run: |
+          $arguments = @{
+            Platform = $env:PACKAGE_PLATFORM
+            Architecture = $env:PACKAGE_ARCHITECTURE
+            Out = 'temp/release-native'
+          }
+          if ($env:PACKAGE_PLATFORM -eq 'windows') {
+            $arguments.Iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+            if (-not (Test-Path -LiteralPath $arguments.Iscc)) { throw 'Inno Setup 6 is required.' }
+          }
+          & ./tools/release/build_native.ps1 @arguments 2>&1 | Tee-Object -FilePath "$env:EVIDENCE_DIR/package.log"
+      - name: Upload native release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-native-${{ matrix.platform }}-${{ matrix.architecture }}-v${{ needs.version.outputs.version }}
+          path: temp/release-native/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload build evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-native-${{ matrix.platform }}-${{ matrix.architecture }}
+          path: temp/ci-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  docker:
+    name: Docker runtimes
+    needs: version
+    if: inputs.docker
+    uses: ./.github/workflows/check-docker-runtime.yml
+
+  freebsd:
+    name: Experimental FreeBSD
+    needs: version
+    if: inputs.freebsd
+    uses: ./.github/workflows/build-freebsd.yml
+
+  release:
+    name: Collect release files and checksums
+    needs: [version, native, docker, freebsd]
+    if: >-
+      always() && !cancelled() && needs.version.result == 'success' &&
+      needs.native.result == 'success' &&
+      (needs.docker.result == 'success' || needs.docker.result == 'skipped') &&
+      (needs.freebsd.result == 'success' || needs.freebsd.result == 'skipped')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download release assets from this run
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: temp/release-inputs
+      - name: Assemble and verify release bundle
+        shell: pwsh
+        env:
+          INCLUDE_DOCKER: ${{ needs.docker.result == 'success' }}
+          INCLUDE_FREEBSD: ${{ needs.freebsd.result == 'success' }}
+        run: |
+          & ./tools/release/assemble_release.ps1 -Artifacts temp/release-inputs -Out temp/release-output `
+            -IncludeDocker:($env:INCLUDE_DOCKER -eq 'true') -IncludeFreeBSD:($env:INCLUDE_FREEBSD -eq 'true')
+          @"
+          ## XCX release files
+          Version: ${{ needs.version.outputs.version }}
+          Source revision: $env:GITHUB_SHA
+          Docker runtime archives: $env:INCLUDE_DOCKER
+          Experimental FreeBSD: $env:INCLUDE_FREEBSD
+
+          Download **xcx-release-v${{ needs.version.outputs.version }}** for the combined ZIP and its SHA-256/SHA-512 sidecars.
+          Download **xcx-release-assets-v${{ needs.version.outputs.version }}** for individual files and both checksum sheets.
+          Checksum sheets are unsigned; sign them offline before release publication.
+          "@ >> $env:GITHUB_STEP_SUMMARY
+      - name: Upload individual release files and checksum sheets
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcx-release-assets-v${{ needs.version.outputs.version }}
+          path: temp/release-output/assets/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+      - name: Upload combined release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcx-release-v${{ needs.version.outputs.version }}
+          path: |
+            temp/release-output/xcx-release-v*.zip
+            temp/release-output/xcx-release-v*.zip.sha256
+            temp/release-output/xcx-release-v*.zip.sha512
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

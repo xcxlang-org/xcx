@@ -1,0 +1,99 @@
+name: Docker runtime packages
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    name: Runtime (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            platform: linux/amd64
+            machine: x86_64
+            architecture: amd64
+          - runner: ubuntu-24.04-arm
+            platform: linux/arm64
+            machine: aarch64
+            architecture: arm64
+    env:
+      QUALIFICATION_DIR: temp/docker-runtime-check
+      BUILDX_METADATA_PROVENANCE: max
+      BUILDX_METADATA_WARNINGS: "1"
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check native host and record inputs
+        env:
+          EXPECTED_MACHINE: ${{ matrix.machine }}
+          EXPECTED_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$QUALIFICATION_DIR"
+          uname -a > "$QUALIFICATION_DIR/host.txt"
+          test "$(uname -m)" = "$EXPECTED_MACHINE"
+          test "$(docker info --format '{{.OSType}}')" = linux
+          case "$(docker info --format '{{.Architecture}}')" in
+            x86_64|amd64) daemon_platform=linux/amd64 ;;
+            aarch64|arm64) daemon_platform=linux/arm64 ;;
+            *) exit 1 ;;
+          esac
+          test "$daemon_platform" = "$EXPECTED_PLATFORM"
+          docker version --format '{{json .}}' > "$QUALIFICATION_DIR/docker-version.json"
+          docker info --format '{{json .}}' > "$QUALIFICATION_DIR/docker-info.json"
+          docker compose version > "$QUALIFICATION_DIR/compose-version.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$QUALIFICATION_DIR/source-revision.txt"
+          sha256sum Cargo.lock > "$QUALIFICATION_DIR/cargo-lock.sha256"
+          version="$(tr -d '[:space:]' < lib/VERSION)"
+          test -n "$version"
+          printf 'XCX_VERSION=%s\n' "$version" >> "$GITHUB_ENV"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+        with:
+          driver: docker
+          name: default
+          use: false
+
+      - name: Build, import and qualify runtime archive
+        env:
+          TARGET_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          docker buildx version > "$QUALIFICATION_DIR/buildx-version.txt"
+          command -v curl
+          command -v jq
+          bash packaging/docker/runtime/build_package.sh \
+            --platform "$TARGET_PLATFORM" \
+            --source-revision "$GITHUB_SHA" \
+            --evidence-dir "$QUALIFICATION_DIR" \
+            2>&1 | tee "$QUALIFICATION_DIR/package.log"
+
+      - name: Upload runtime archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-runtime-linux-${{ matrix.architecture }}-v${{ env.XCX_VERSION }}
+          path: packaging/docker/runtime/dist/xcx-runtime-${{ env.XCX_VERSION }}-linux-${{ matrix.architecture }}.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Upload qualification evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: docker-runtime-${{ matrix.architecture }}-${{ github.run_id }}
+          path: temp/docker-runtime-check/
+          if-no-files-found: warn
+          retention-days: 14

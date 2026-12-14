@@ -1,0 +1,105 @@
+name: Test XCX
+
+on:
+  workflow_dispatch:
+    inputs:
+      freebsd:
+        description: Include experimental FreeBSD tests
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xcx-tests-${{ github.ref }}
+
+jobs:
+  native:
+    name: Tests (${{ matrix.platform }}-${{ matrix.architecture }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: windows
+            architecture: amd64
+            target: x86_64-pc-windows-msvc
+          - runner: ubuntu-24.04
+            platform: linux
+            architecture: amd64
+            target: x86_64-unknown-linux-gnu
+          - runner: ubuntu-24.04-arm
+            platform: linux
+            architecture: arm64
+            target: aarch64-unknown-linux-gnu
+          - runner: macos-15
+            platform: macos
+            architecture: arm64
+            target: aarch64-apple-darwin
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      EVIDENCE_DIR: temp/test-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.93.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: native-${{ matrix.platform }}-${{ matrix.architecture }}
+          cache-on-failure: true
+      - name: Install Linux linker
+        if: matrix.platform == 'linux' && matrix.architecture == 'amd64'
+        run: |
+          sudo apt-get update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          sudo apt-get install -y mold
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify native toolchain and record source
+        env:
+          EXPECTED_TARGET: ${{ matrix.target }}
+        run: |
+          New-Item -ItemType Directory -Path $env:EVIDENCE_DIR -Force | Out-Null
+          $env:GITHUB_SHA | Set-Content "$env:EVIDENCE_DIR/source-revision.txt"
+          Get-FileHash Cargo.lock | Format-List | Out-File "$env:EVIDENCE_DIR/cargo-lock.txt"
+          $toolchain = rustc -vV
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $toolchain | Set-Content "$env:EVIDENCE_DIR/toolchain.txt"
+          if ($toolchain -cnotcontains "host: $env:EXPECTED_TARGET") { throw 'Unexpected native Rust host.' }
+          @"
+          ## XCX tests
+          Source revision: $env:GITHUB_SHA
+          Platform: ${{ matrix.platform }}/${{ matrix.architecture }}
+
+          Build the distribution from this same source revision after all selected tests pass.
+          "@ >> $env:GITHUB_STEP_SUMMARY
+      - name: Run complete release test suite
+        run: |
+          if ('${{ matrix.platform }}' -eq 'linux') {
+            script --quiet --return --command 'cargo test --release --locked' /dev/null 2>&1 | Tee-Object -FilePath "$env:EVIDENCE_DIR/tests.log"
+          } elseif ('${{ matrix.platform }}' -eq 'macos') {
+            script -q /dev/null cargo test --release --locked 2>&1 | Tee-Object -FilePath "$env:EVIDENCE_DIR/tests.log"
+          } else {
+            cargo test --release --locked 2>&1 | Tee-Object -FilePath "$env:EVIDENCE_DIR/tests.log"
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload test evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: evidence-tests-${{ matrix.platform }}-${{ matrix.architecture }}
+          path: temp/test-evidence/
+          if-no-files-found: warn
+          retention-days: 14
+
+  freebsd:
+    name: Experimental FreeBSD tests
+    if: inputs.freebsd
+    uses: ./.github/workflows/build-freebsd.yml
+    with:
+      tests_only: true
