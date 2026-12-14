@@ -10,14 +10,24 @@ pub fn handle(
     op: OpCode,
     locals: &mut [Value],
     _vm_arc: &Arc<VM>,
+    ip: usize,
 ) -> Option<OpResult> {
     match op {
         OpCode::GetMember { dst, container, name_idx } => {
             let c = locals[container as usize];
             let name = exec.const_string(name_idx);
-            let res = crate::vm::core::runtime_ops::RuntimeOps::get_member(c, name.as_str());
-            unsafe { locals[dst as usize].dec_ref(); }
-            locals[dst as usize] = res;
+            match crate::vm::core::runtime_ops::RuntimeOps::get_member(c, name.as_str()) {
+                Ok(res) => {
+                    unsafe { locals[dst as usize].dec_ref(); }
+                    locals[dst as usize] = res;
+                }
+                Err(()) => {
+                    return Some(exec.raise_runtime_error(
+                        format!("R308: '.{}' does not exist on a json scalar value", name.as_str()),
+                        ip,
+                    ));
+                }
+            }
         }
         OpCode::SetMember { container, name_idx, src } => {
             let c = locals[container as usize];
