@@ -6,11 +6,9 @@ pub fn infer_param_types(bytecode: &[OpCode], _arity: usize, constants: &[VMValu
     let mut types = [TypeTag::Unknown; 256];
 
     for _ in 0..5 {
-        // Forward propagation pass
         for op in bytecode {
             propagate_op_types(*op, &mut types, constants);
         }
-        // Backward propagation pass
         for op in bytecode.iter().rev() {
             propagate_op_types(*op, &mut types, constants);
         }
@@ -38,6 +36,7 @@ fn propagate_op_types(op: OpCode, types: &mut [TypeTag; 256], constants: &[VMVal
                         else if val.is_json() { TypeTag::Json }
                         else if val.is_fiber() { TypeTag::Fiber }
                         else if val.is_db() { TypeTag::Database }
+                        else if val.is_mail() { TypeTag::Mail }
                         else { TypeTag::Unknown };
                 if ty != TypeTag::Unknown {
                     types[dst as usize] = ty;
@@ -68,11 +67,6 @@ fn propagate_op_types(op: OpCode, types: &mut [TypeTag; 256], constants: &[VMVal
         OpCode::Add { dst, src1, src2 } | OpCode::Sub { dst, src1, src2 } |
         OpCode::Mul { dst, src1, src2 } | OpCode::Div { dst, src1, src2 } |
         OpCode::Mod { dst, src1, src2 } | OpCode::Pow { dst, src1, src2 } => {
-            // Derive the destination type from the operands only. Copying the
-            // destination type back onto the source registers (the previous
-            // behavior) invented facts: one known destination typed every
-            // unknown operand, which could mark a string register as Int or
-            // Float and let an unchecked specialization consume it.
             let t1 = types[src1 as usize];
             let t2 = types[src2 as usize];
             let is_add = matches!(op, OpCode::Add { .. });
@@ -81,7 +75,6 @@ fn propagate_op_types(op: OpCode, types: &mut [TypeTag; 256], constants: &[VMVal
                 if (t1 == TypeTag::Date && t2 == TypeTag::Int) || (t1 == TypeTag::Int && t2 == TypeTag::Date) {
                     TypeTag::Date
                 } else if t1 == TypeTag::String || t2 == TypeTag::String {
-                    // String wins over Float — matches Value::add.
                     TypeTag::String
                 } else if t1 == TypeTag::Int && t2 == TypeTag::Int {
                     TypeTag::Int
@@ -161,17 +154,63 @@ fn propagate_op_types(op: OpCode, types: &mut [TypeTag; 256], constants: &[VMVal
     }
 }
 
+
+pub fn value_tag_to_type_tag(tag: u64) -> TypeTag {
+    use crate::vm::value::tag::*;
+    match tag {
+        TAG_INT => TypeTag::Int,
+        TAG_FLOAT => TypeTag::Float,
+        TAG_BOOL => TypeTag::Bool,
+        TAG_STR => TypeTag::String,
+        TAG_DATE => TypeTag::Date,
+        TAG_ARR => TypeTag::Array,
+        TAG_BOOL_ARR => TypeTag::BoolArray,
+        TAG_SET => TypeTag::Set,
+        TAG_MAP => TypeTag::Map,
+        TAG_TBL => TypeTag::Table,
+        TAG_FUNC => TypeTag::Function,
+        TAG_ROW => TypeTag::Row,
+        TAG_JSON => TypeTag::Json,
+        TAG_FIB => TypeTag::Fiber,
+        TAG_DB => TypeTag::Database,
+        TAG_MAIL => TypeTag::Mail,
+        _ => TypeTag::Unknown,
+    }
+}
+
+pub(crate) fn runtime_value_tag(ty: TypeTag) -> Option<u64> {
+    use crate::vm::value::tag::*;
+    Some(match ty {
+        TypeTag::Int => TAG_INT,
+        TypeTag::Float => TAG_FLOAT,
+        TypeTag::Bool => TAG_BOOL,
+        TypeTag::String => TAG_STR,
+        TypeTag::Date => TAG_DATE,
+        TypeTag::Array => TAG_ARR,
+        TypeTag::BoolArray => TAG_BOOL_ARR,
+        TypeTag::Set => TAG_SET,
+        TypeTag::Map => TAG_MAP,
+        TypeTag::Table => TAG_TBL,
+        TypeTag::Function => TAG_FUNC,
+        TypeTag::Row => TAG_ROW,
+        TypeTag::Json => TAG_JSON,
+        TypeTag::Fiber => TAG_FIB,
+        TypeTag::Database => TAG_DB,
+        TypeTag::Mail => TAG_MAIL,
+        TypeTag::Unknown => return None,
+    })
+}
+
 pub fn analyze_chunk_types(
     bytecode: &[OpCode],
     constants: &[VMValue],
     initial_types: Option<&[TypeTag; 256]>,
     arity: usize,
     self_func_idx: u32,
+    self_ret_type: TypeTag,
     bool_array_hints: &HashSet<u8>,
 ) -> (Vec<[TypeTag; 256]>, bool) {
-    let mut uses_heap = false;
 
-    // Identify block boundaries (for jump targets)
     let mut block_starts = HashSet::new();
     block_starts.insert(0);
     for op in bytecode {
@@ -180,19 +219,21 @@ pub fn analyze_chunk_types(
         }
     }
 
-    // Types at the START of each instruction
-    let mut types_at_ip: Vec<[TypeTag; 256]> = vec![[TypeTag::Unknown; 256]; bytecode.len()];
+    let end_ip = bytecode.len();
+    let mut types_at_ip: Vec<[TypeTag; 256]> = vec![[TypeTag::Unknown; 256]; end_ip + 1];
     if let Some(init) = initial_types {
         types_at_ip[0].copy_from_slice(init);
     } else {
         types_at_ip[0] = infer_param_types(bytecode, arity, constants);
     }
+    let mut uses_heap = types_at_ip[0][..arity.min(256)].iter()
+        .any(|ty| matches!(ty, TypeTag::Unknown | TypeTag::BoolArray));
 
     let mut worklist = VecDeque::new();
     worklist.push_back(0);
-    let mut in_worklist = vec![false; bytecode.len()];
+    let mut in_worklist = vec![false; types_at_ip.len()];
     in_worklist[0] = true;
-    let mut visited = vec![false; bytecode.len()];
+    let mut visited = vec![false; types_at_ip.len()];
     visited[0] = true;
 
     let mut global_types = std::collections::HashMap::new();
@@ -203,8 +244,7 @@ pub fn analyze_chunk_types(
         
         let op = &bytecode[ip];
         let mut out_types = types_at_ip[ip];
-        
-        // Transition function
+
         match op {
             OpCode::LoadConst { dst, idx } => {
                 if let Some(val) = constants.get(*idx as usize) {
@@ -223,6 +263,7 @@ pub fn analyze_chunk_types(
                             else if val.is_json() { TypeTag::Json }
                             else if val.is_fiber() { TypeTag::Fiber }
                             else if val.is_db() { TypeTag::Database }
+                            else if val.is_mail() { TypeTag::Mail }
                             else { TypeTag::Unknown };
                     out_types[*dst as usize] = ty;
                 }
@@ -232,10 +273,13 @@ pub fn analyze_chunk_types(
             OpCode::CastString { dst, .. } => { out_types[*dst as usize] = TypeTag::String; }
             OpCode::CastBool { dst, .. } => { out_types[*dst as usize] = TypeTag::Bool; }
             OpCode::IncLocal { reg } | OpCode::DecLocal { reg } => { out_types[*reg as usize] = TypeTag::Int; }
-            OpCode::LoopNext { reg, .. } | OpCode::LoopPrev { reg, .. } | OpCode::IncVarLoopNext { reg, .. } | 
-            OpCode::DecVarLoopPrev { reg, .. } | OpCode::ArrayLoopNext { idx_reg: reg, .. } |
-            OpCode::TableIter { idx_reg: reg, .. } => {
+            OpCode::LoopNext { reg, .. } | OpCode::LoopPrev { reg, .. } | OpCode::IncVarLoopNext { reg, .. } |
+            OpCode::DecVarLoopPrev { reg, .. } | OpCode::ArrayLoopNext { idx_reg: reg, .. } => {
                 out_types[*reg as usize] = TypeTag::Int;
+            }
+            OpCode::TableIter { idx_reg: reg, row_reg, .. } => {
+                out_types[*reg as usize] = TypeTag::Int;
+                out_types[*row_reg as usize] = TypeTag::Row;
             }
             OpCode::IncLocalLoopNext { inc_reg, reg, .. } => {
                 out_types[*inc_reg as usize] = TypeTag::Int;
@@ -258,10 +302,7 @@ pub fn analyze_chunk_types(
                     } else if t1 == TypeTag::Int && t2 == TypeTag::Date {
                         TypeTag::Date
                     } else if t1 == TypeTag::String || t2 == TypeTag::String {
-                        // Must take precedence over Float: Value::add concatenates
-                        // whenever either operand is a string. Marking this Float
-                        // lets codegen pick the unchecked fadd path, which bitcasts
-                        // string payload bits as f64 (silent corruption).
+
                         TypeTag::String
                     } else if t1 == TypeTag::Int && t2 == TypeTag::Int {
                         TypeTag::Int
@@ -312,7 +353,7 @@ pub fn analyze_chunk_types(
             OpCode::Not { dst, src: _ } => {
                 out_types[*dst as usize] = TypeTag::Bool;
             }
-            OpCode::DateNow { dst } => {
+            OpCode::DateNow { dst } | OpCode::DateFromString { dst, .. } => {
                 out_types[*dst as usize] = TypeTag::Date;
             }
             OpCode::PerfMs { dst } | OpCode::PerfUs { dst } | OpCode::PerfNs { dst } => {
@@ -336,16 +377,28 @@ pub fn analyze_chunk_types(
             OpCode::SetSymDifference { dst, .. } => {
                 out_types[*dst as usize] = TypeTag::Set;
             }
-            OpCode::TableInit { dst, .. } | OpCode::TableCloneSkeleton { dst, .. } => {
+            OpCode::TableInit { dst, .. } => {
                 out_types[*dst as usize] = TypeTag::Table;
+            }
+            OpCode::DatabaseInit { dst, .. } => {
+                out_types[*dst as usize] = TypeTag::Database;
             }
             OpCode::MapInit { dst, .. } => { out_types[*dst as usize] = TypeTag::Map; }
             OpCode::JsonParse { dst, .. } => { out_types[*dst as usize] = TypeTag::Json; }
+            OpCode::MailTemplate { dst, .. } => { out_types[*dst as usize] = TypeTag::String; }
+            OpCode::MailInit { dst, .. } => { out_types[*dst as usize] = TypeTag::Mail; }
+            OpCode::MailSend { dst, .. } => { out_types[*dst as usize] = TypeTag::Json; }
             OpCode::MethodCall { dst, kind, base, .. } |
             OpCode::MethodCallNamed { dst, kind, base, .. } => {
                match kind {
                     crate::vm::opcode::MethodKind::Len | crate::vm::opcode::MethodKind::Size | crate::vm::opcode::MethodKind::Count | crate::vm::opcode::MethodKind::Find => {
                         out_types[*dst as usize] = TypeTag::Int;
+                    }
+                    crate::vm::opcode::MethodKind::Set if out_types[*base as usize] == TypeTag::Json => {
+                        out_types[*dst as usize] = TypeTag::Json;
+                    }
+                    crate::vm::opcode::MethodKind::Set if out_types[*base as usize] == TypeTag::Unknown => {
+                        out_types[*dst as usize] = TypeTag::Unknown;
                     }
                     crate::vm::opcode::MethodKind::Push | crate::vm::opcode::MethodKind::Set | crate::vm::opcode::MethodKind::Update => {
                         out_types[*dst as usize] = TypeTag::Bool;
@@ -362,12 +415,16 @@ pub fn analyze_chunk_types(
                     crate::vm::opcode::MethodKind::Where | crate::vm::opcode::MethodKind::Join => {
                         out_types[*dst as usize] = TypeTag::Table;
                     }
+                    crate::vm::opcode::MethodKind::Type => {
+                        out_types[*dst as usize] = TypeTag::String;
+                    }
                     _ => { out_types[*dst as usize] = TypeTag::Unknown; }
                }
             }
             OpCode::Call { dst, func_idx, .. } => {
-                if *func_idx == self_func_idx && out_types[0] == TypeTag::Int {
-                    out_types[*dst as usize] = TypeTag::Int;
+
+                if *func_idx == self_func_idx {
+                    out_types[*dst as usize] = self_ret_type;
                 } else {
                     out_types[*dst as usize] = TypeTag::Unknown;
                 }
@@ -408,6 +465,31 @@ pub fn analyze_chunk_types(
             OpCode::StoreSize { dst, .. } => {
                 out_types[*dst as usize] = TypeTag::Int;
             }
+
+            OpCode::Input { dst, .. } | OpCode::InputKey { dst } | OpCode::InputKeyWait { dst } => {
+                out_types[*dst as usize] = TypeTag::String;
+            }
+            OpCode::InputReady { dst } => {
+                out_types[*dst as usize] = TypeTag::Bool;
+            }
+            OpCode::TerminalExit { dst } | OpCode::TerminalClear { dst } | OpCode::TerminalRaw { dst }
+            | OpCode::TerminalNormal { dst } | OpCode::TerminalCursor { dst, .. }
+            | OpCode::TerminalMove { dst, .. } | OpCode::TerminalWrite { dst, .. } => {
+                out_types[*dst as usize] = TypeTag::Bool;
+            }
+
+            OpCode::TerminalRun { dst, .. } => {
+                out_types[*dst as usize] = TypeTag::Unknown;
+            }
+            OpCode::StoreWrite { dst, .. } | OpCode::StoreAppend { dst, .. } | OpCode::StoreDelete { dst, .. } => {
+                out_types[*dst as usize] = TypeTag::Bool;
+            }
+            OpCode::RandomChoice { dst, .. } => {
+                out_types[*dst as usize] = TypeTag::Unknown;
+            }
+            OpCode::StrAppendLocal { local_idx, .. } => {
+                out_types[*local_idx as usize] = TypeTag::String;
+            }
             OpCode::GetVar { dst, idx } => {
                 let ty = *global_types.get(idx).unwrap_or(&TypeTag::Unknown);
                 out_types[*dst as usize] = ty;
@@ -422,7 +504,10 @@ pub fn analyze_chunk_types(
             _ => {}
         }
         
-        // Track heap usage
+
+        uses_heap |= op.dst_reg().is_some_and(|dst| {
+            matches!(out_types[dst as usize], TypeTag::Unknown | TypeTag::BoolArray)
+        });
         for t in out_types.iter() {
             match t {
                 TypeTag::Int | TypeTag::Float | TypeTag::Bool | TypeTag::Unknown | TypeTag::BoolArray => {},
@@ -430,7 +515,6 @@ pub fn analyze_chunk_types(
             }
         }
 
-        // Propagate to successors
         let mut successors = Vec::new();
         if let Some(target) = op.jump_target() {
             successors.push(target as usize);
@@ -442,7 +526,7 @@ pub fn analyze_chunk_types(
         }
 
         for succ in successors {
-            if succ >= bytecode.len() { continue; }
+            if succ > end_ip { continue; }
             let mut changed = false;
             if !visited[succ] {
                 visited[succ] = true;
@@ -460,13 +544,16 @@ pub fn analyze_chunk_types(
                     }
                 }
             }
-            if changed && !in_worklist[succ] {
+            if changed && succ < end_ip && !in_worklist[succ] {
                 worklist.push_back(succ);
                 in_worklist[succ] = true;
             }
         }
     }
 
+    if !visited[end_ip] {
+        types_at_ip.pop();
+    }
     (types_at_ip, uses_heap)
 }
 
