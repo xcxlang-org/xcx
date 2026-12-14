@@ -1,11 +1,9 @@
 use crate::sema::types::Type;
 use super::symbol::{Symbol, SymbolKind};
 use super::scope::Scope;
+use std::sync::Arc;
 
 #[derive(Clone)]
-/// Hierarchical symbol table for tracking variable types and constant status.
-/// Supports nested scopes and parent-linkage for cross-context resolution
-/// during semantic analysis and code generation.
 pub struct SymbolTable<'a> {
     parent: Option<&'a SymbolTable<'a>>,
     scopes: Vec<Scope>,
@@ -73,6 +71,24 @@ impl<'a> SymbolTable<'a> {
                 }
             }
             curr = st.parent;
+        }
+        None
+    }
+
+    pub(crate) fn set_mail_domains(&mut self, name: String, domains: Arc<[String]>) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.mail_domains.get_or_insert_with(Default::default).insert(name, domains);
+        }
+    }
+
+    pub(crate) fn mail_domains(&self, name: &str) -> Option<Arc<[String]>> {
+        let name = name.trim();
+        let mut current = Some(self);
+        while let Some(table) = current {
+            for scope in table.scopes.iter().rev() {
+                if scope.contains(name) { return scope.mail_domains.as_ref()?.get(name).cloned(); }
+            }
+            current = table.parent;
         }
         None
     }
