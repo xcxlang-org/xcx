@@ -5,14 +5,13 @@ use crate::vm::core::vm::OpResult;
 use crate::vm::object::ArrayObj;
 use crate::vm::utils::archive::{zip_folder, unzip_archive};
 
-/// Validates that a path is safe for filesystem operations (no escapes, no absolute paths, unless within install dir).
-pub fn validate_path_safety(path: &str) {
+pub fn validate_path_safety(path: &str, ip: usize) -> bool {
     if let Ok(exe_path) = std::env::current_exe() {
         if let Some(bin_dir) = exe_path.parent() {
             if let Some(install_dir) = bin_dir.parent() {
                 let install_dir_str = install_dir.to_string_lossy().replace("\\", "/");
                 let normalized_path = path.replace("\\", "/");
-                
+
                 #[cfg(windows)]
                 let is_match = normalized_path.to_lowercase().starts_with(&install_dir_str.to_lowercase());
                 #[cfg(not(windows))]
@@ -20,25 +19,25 @@ pub fn validate_path_safety(path: &str) {
 
                 if is_match {
                     if path.contains("..") {
-                        eprintln!("XCX Fatal: Security violation - path traversal in: {}", path);
-                        std::process::exit(1);
+                        crate::vm::core::executor::Executor::raise_runtime_fatal_active(format!("Security violation - path traversal in: {}", path), ip);
+                        return false;
                     }
-                    return;
+                    return true;
                 }
             }
         }
     }
 
     if path.contains("..") || path.starts_with('/') || (path.len() > 1 && path.as_bytes()[1] == b':') {
-        eprintln!("XCX Fatal: Security violation - illegal path access: {}", path);
-        std::process::exit(1);
+        crate::vm::core::executor::Executor::raise_runtime_fatal_active(format!("Security violation - illegal path access: {}", path), ip);
+        return false;
     }
+    true
 }
 
-/// Checks if a file or directory exists and is not empty.
-pub fn exists(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
+pub fn exists(dst: u8, base: u8, locals: &mut [Value], ip: usize) -> OpResult {
     let path_str = locals[base as usize].to_string();
-    validate_path_safety(&path_str);
+    if !validate_path_safety(&path_str, ip) { return OpResult::Halt; }
     let path = std::path::Path::new(&path_str);
     let exists = path.exists();
     
@@ -47,10 +46,9 @@ pub fn exists(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
     OpResult::Continue
 }
 
-/// Lists the contents of a directory.
-pub fn list(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
+pub fn list(dst: u8, base: u8, locals: &mut [Value], ip: usize) -> OpResult {
     let path_str = locals[base as usize].to_string();
-    validate_path_safety(&path_str);
+    if !validate_path_safety(&path_str, ip) { return OpResult::Halt; }
     
     let mut files = Vec::new();
     if let Ok(entries) = std::fs::read_dir(&path_str) {
@@ -67,10 +65,9 @@ pub fn list(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
     OpResult::Continue
 }
 
-/// Checks if a path is a directory.
-pub fn is_dir(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
+pub fn is_dir(dst: u8, base: u8, locals: &mut [Value], ip: usize) -> OpResult {
     let path_str = locals[base as usize].to_string();
-    validate_path_safety(&path_str);
+    if !validate_path_safety(&path_str, ip) { return OpResult::Halt; }
     
     let res = Value::from_bool(std::path::Path::new(&path_str).is_dir());
     unsafe { locals[dst as usize].dec_ref(); }
@@ -78,10 +75,9 @@ pub fn is_dir(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
     OpResult::Continue
 }
 
-/// Returns the size of a file in bytes.
-pub fn size(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
+pub fn size(dst: u8, base: u8, locals: &mut [Value], ip: usize) -> OpResult {
     let path_str = locals[base as usize].to_string();
-    validate_path_safety(&path_str);
+    if !validate_path_safety(&path_str, ip) { return OpResult::Halt; }
     
     let size = std::fs::metadata(&path_str).map(|m| m.len()).unwrap_or(0);
     let res = Value::from_i64(size as i64);
@@ -90,10 +86,9 @@ pub fn size(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
     OpResult::Continue
 }
 
-/// Creates a directory and any missing parent directories.
-pub fn mkdir(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
+pub fn mkdir(dst: u8, base: u8, locals: &mut [Value], ip: usize) -> OpResult {
     let path_str = locals[base as usize].to_string();
-    validate_path_safety(&path_str);
+    if !validate_path_safety(&path_str, ip) { return OpResult::Halt; }
     let ok = std::fs::create_dir_all(path_str).is_ok();
     
     unsafe { locals[dst as usize].dec_ref(); }
@@ -101,10 +96,9 @@ pub fn mkdir(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
     OpResult::Continue
 }
 
-/// Searches for files matching a glob pattern.
-pub fn glob(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
+pub fn glob(dst: u8, base: u8, locals: &mut [Value], ip: usize) -> OpResult {
     let pattern = locals[base as usize].to_string();
-    validate_path_safety(&pattern);
+    if !validate_path_safety(&pattern, ip) { return OpResult::Halt; }
     
     let mut results = Vec::new();
     if let Ok(paths) = glob::glob(&pattern) {
@@ -121,12 +115,11 @@ pub fn glob(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
     OpResult::Continue
 }
 
-/// Zips a folder or file.
-pub fn zip(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
+pub fn zip(dst: u8, base: u8, locals: &mut [Value], ip: usize) -> OpResult {
     let source = locals[base as usize].to_string();
     let target = locals[(base + 1) as usize].to_string();
-    validate_path_safety(&source);
-    validate_path_safety(&target);
+    if !validate_path_safety(&source, ip) { return OpResult::Halt; }
+    if !validate_path_safety(&target, ip) { return OpResult::Halt; }
     
     let ok = zip_folder(&source, &target).is_ok();
     let res = Value::from_bool(ok);
@@ -135,12 +128,11 @@ pub fn zip(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
     OpResult::Continue
 }
 
-/// Unzips an archive.
-pub fn unzip(dst: u8, base: u8, locals: &mut [Value]) -> OpResult {
+pub fn unzip(dst: u8, base: u8, locals: &mut [Value], ip: usize) -> OpResult {
     let zip_file = locals[base as usize].to_string();
     let dest_dir = locals[(base + 1) as usize].to_string();
-    validate_path_safety(&zip_file);
-    validate_path_safety(&dest_dir);
+    if !validate_path_safety(&zip_file, ip) { return OpResult::Halt; }
+    if !validate_path_safety(&dest_dir, ip) { return OpResult::Halt; }
     
     let ok = unzip_archive(&zip_file, &dest_dir).is_ok();
     let res = Value::from_bool(ok);
