@@ -1,73 +1,68 @@
+use std::path::{Component, Path};
 use std::sync::Arc;
-use crate::vm::value::Value;
+use std::time::Duration;
+
+use parking_lot::RwLock;
 use crate::vm::core::vm::OpResult;
-use parking_lot::{RwLock, Mutex};
 use crate::vm::object::DatabaseObj;
+use crate::vm::object::database_obj::{DatabaseConnection, DatabaseOptions};
 use crate::vm::opcode::MethodKind;
+use crate::vm::value::Value;
 use crate::vm::Executor;
 
 impl Executor {
-    pub fn handle_database_init(&mut self, dst: u8, engine: String, path: String, tables: &[String], ip: usize, locals: &mut [Value]) -> OpResult {
-        if path.contains("..") || path.starts_with('/') || (path.len() > 1 && path.as_bytes()[1] == b':') {
-            eprintln!("XCX Fatal: Security violation - illegal DB path access: {}", path);
-            std::process::exit(1);
+    pub(crate) fn database_value(&mut self, engine: Value, path: Value, options: &[Value], ip: usize) -> Result<Value, OpResult> {
+        if !engine.is_string() || engine.to_string() != "sqlite" || !path.is_string() {
+            return Err(self.raise_runtime_error("R401: database requires SQLite engine and a string path".into(), ip));
         }
-        match rusqlite::Connection::open(&path) {
-            Ok(conn) => {
-                let db_data = Arc::new(DatabaseObj {
-                    conn: Arc::new(Mutex::new(Some(conn))),
-                    engine: engine,
-                    path: path.clone(),
-                    tables: Arc::new(RwLock::new(std::collections::HashMap::new())),
-                });
-                
-                // Pre-initialize tables
-                for tname in tables {
-                    let _ = self.handle_database_ddl(dst, db_data.clone(), tname.clone(), ip, locals);
-                }
-
-                let res = Value::from_database(db_data);
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = res;
-                OpResult::Continue
-            }
-            Err(e) => {
-                eprintln!("R401: Failed to open database {}: {}{}", path, e, self.current_span_info(ip));
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = Value::from_bool(false);
-                OpResult::Continue
-            }
+        let path = path.to_string();
+        if path.contains("..") || Path::new(&path).components().any(|part|
+            matches!(part, Component::Prefix(_) | Component::RootDir | Component::ParentDir))
+        {
+            return Err(self.raise_runtime_fatal(format!("Security violation - illegal DB path access: {path}"), ip));
         }
+        let [readonly, timeout, preload @ ..] = options else {
+            return Err(self.raise_runtime_error("R401: missing database options".into(), ip));
+        };
+        if !readonly.is_bool() || !timeout.is_int() || !(0..=i64::from(i32::MAX)).contains(&timeout.as_i64())
+            || preload.iter().any(|value| !value.is_string())
+        {
+            return Err(self.raise_runtime_error("R401: invalid database options".into(), ip));
+        }
+        let configuration = DatabaseOptions {
+            path: path.clone(),
+            readonly: readonly.as_bool(),
+            timeout: Duration::from_millis(timeout.as_i64() as u64),
+            preload: preload.iter().map(Value::to_string).collect(),
+        };
+        Ok(Value::from_database(Arc::new(DatabaseObj {
+            conn: Arc::new(DatabaseConnection::new(configuration)),
+            engine: "sqlite".to_owned(),
+            path,
+            tables: Arc::new(RwLock::new(std::collections::HashMap::new())),
+        })))
     }
 
-    pub fn handle_database_maintenance(&mut self, dst: u8, db_rc: Arc<DatabaseObj>, kind: MethodKind, _ip: usize, locals: &mut [Value]) -> OpResult {
-        let mut conn_guard = db_rc.conn.lock();
-        match kind {
-            MethodKind::IsOpen => {
-                let open = conn_guard.is_some();
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = Value::from_bool(open);
-            }
+    pub fn handle_database_maintenance(&mut self, dst: u8, db: Arc<DatabaseObj>, kind: MethodKind, ip: usize, locals: &mut [Value]) -> OpResult {
+        let result = match kind {
+            MethodKind::IsOpen => db.conn.is_open(),
             MethodKind::Sync => {
-                // Bare sync with no table: checkpoint only, connection stays open.
-                if let Some(conn) = conn_guard.as_ref() {
-                    let _ = conn.execute("PRAGMA wal_checkpoint(PASSIVE);", []);
+                let connection = match db.conn.open() {
+                    Ok(connection) => connection,
+                    Err(error) => return self.raise_runtime_error(error, ip),
+                };
+                if let Err(error) = connection.execute_batch("PRAGMA wal_checkpoint(PASSIVE)") {
+                    return self.raise_runtime_error(format!("R406: database sync failed: {error}"), ip);
                 }
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = Value::from_bool(true);
+                true
             }
             _ => {
-                // Close: checkpoint, then drop the connection so the database
-                // file is released (store.delete can remove it afterwards).
-                // Idempotent — closing a closed database stays true.
-                if let Some(conn) = conn_guard.as_ref() {
-                    let _ = conn.execute("PRAGMA wal_checkpoint(TRUNCATE);", []);
-                }
-                *conn_guard = None;
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = Value::from_bool(true);
+                db.conn.close();
+                true
             }
-        }
+        };
+        unsafe { locals[dst as usize].dec_ref(); }
+        locals[dst as usize] = Value::from_bool(result);
         OpResult::Continue
     }
 }
