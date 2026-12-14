@@ -1,7 +1,6 @@
 use crate::intern::StringId;
 use super::expr::Expr;
 
-// Represents a positional or named argument in a function or method call.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Argument {
     Positional(Expr),
@@ -9,7 +8,6 @@ pub enum Argument {
 }
 
 impl Argument {
-    // Returns a reference to the expression associated with the argument.
     pub fn expr(&self) -> &Expr {
         match self {
             Argument::Positional(e) => e,
@@ -17,7 +15,6 @@ impl Argument {
         }
     }
 
-    // Returns a mutable reference to the expression associated with the argument.
     pub fn expr_mut(&mut self) -> &mut Expr {
         match self {
             Argument::Positional(e) => e,
