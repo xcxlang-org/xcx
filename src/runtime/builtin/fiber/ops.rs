@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use crate::vm::object::StringObj;
 use parking_lot::RwLock;
 use crate::vm::core::vm::{VM, OpResult};
@@ -37,37 +38,36 @@ impl Executor {
                 locals[dst as usize] = Value::from_bool(done);
             }
             MethodKind::Next | MethodKind::Run => {
-                let (func_id, mut fib_ip, mut fib_locals) = {
+                let (func_id, mut fib_ip, mut fib_locals, saved_halt) = {
                     let mut f = fib_rc.write();
                     if f.is_done {
-                        eprintln!("R306: Calling .next()/.run() on finished fiber{}", self.current_span_info(ip));
-                        self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        return OpResult::Halt;
+                        return self.raise_runtime_error("R306: Calling .next()/.run() on finished fiber".to_string(), ip);
                     }
                     f.status = FiberStatus::Running;
-                    (f.func_id, f.ip, std::mem::take(&mut f.locals))
+                    (f.func_id, f.ip, std::mem::take(&mut f.locals), f.saved_halt.take())
                 };
+
+                if let Some((lvl, msg, tallied)) = saved_halt {
+                    self.halt_state = Some((lvl, msg));
+                    self.halt_pending = -1;
+                    self.halt_tallied = tallied;
+                }
 
                 let was_in_fiber = self.in_fiber;
                 self.in_fiber = true;
 
                 let chunk = self.ctx.functions[func_id].clone();
 
-                // Fibers execute through the interpreter; the fiber-segment JIT was
-                // removed as unreachable (its hotspot counter was never populated,
-                // so no segment could ever be compiled or cached).
-                let mut ores = None;
+                let fiber_bptr = chunk.bytecode.as_ptr() as usize;
+                let old_bptr   = std::mem::replace(&mut self.current_bytecode_ptr, fiber_bptr);
+                let old_spans  = self.current_spans.replace(chunk.spans.clone());
 
-                if ores.is_none() {
-                    let fiber_bptr = chunk.bytecode.as_ptr() as usize;
-                    let old_bptr   = std::mem::replace(&mut self.current_bytecode_ptr, fiber_bptr);
+        self.jit_span_info = 0;
 
-                    ores = Some(self.execute_bytecode_inner(&chunk.bytecode, &mut fib_ip, &mut fib_locals, _vm_arc));
+                let ores = self.execute_bytecode_inner(&chunk.bytecode, &mut fib_ip, &mut fib_locals, _vm_arc, chunk.halt_pads.clone());
 
-                    self.current_bytecode_ptr = old_bptr;
-                }
-
-                let ores = ores.unwrap();
+                self.current_spans = old_spans;
+                self.current_bytecode_ptr = old_bptr;
 
                 let mut f = fib_rc.write();
                 f.ip = fib_ip;
@@ -75,14 +75,18 @@ impl Executor {
 
                 match ores {
                     OpResult::Yield(val) | OpResult::YieldWithTarget(_, val) => {
+
+                        if let Some((lvl, msg)) = self.halt_state.take() {
+                            f.saved_halt = Some((lvl, msg, self.halt_tallied));
+                            self.halt_pending = -1;
+                            self.halt_tallied = false;
+                        }
                         f.status = FiberStatus::Suspended;
                         let res = val.unwrap_or(Value::from_bool(false));
                         if kind == MethodKind::Run {
-                            // .run() returns true if suspended
                             unsafe { locals[dst as usize].dec_ref(); }
                             locals[dst as usize] = Value::from_bool(true);
                         } else {
-                            // .next() returns the yielded value
                             unsafe { locals[dst as usize].dec_ref(); }
                             locals[dst as usize] = res;
                         }
@@ -91,17 +95,22 @@ impl Executor {
                         f.status = FiberStatus::Done;
                         f.is_done = true;
                         if kind == MethodKind::Run {
-                            // .run() returns false if done
                             unsafe { locals[dst as usize].dec_ref(); }
                             locals[dst as usize] = Value::from_bool(false);
                         } else {
-                            // .next() returns the final return value or false
                             let res = if let OpResult::Return(v) = ores { v.unwrap_or(Value::from_bool(false)) } else { Value::from_bool(false) };
                             unsafe { locals[dst as usize].dec_ref(); }
                             locals[dst as usize] = res;
                         }
                     }
                     OpResult::Halt => {
+                        if self.halt_pending == crate::vm::opcode::chunk::HALT_LEVEL_ERROR as i64
+                            && !self.halt_tallied
+                            && !chunk.halt_pads.iter().any(|(level, _)| *level == crate::vm::opcode::chunk::HALT_LEVEL_ERROR)
+                        {
+                            self.vm.error_count.fetch_add(1, Ordering::SeqCst);
+                            self.halt_tallied = true;
+                        }
                         self.in_fiber = was_in_fiber;
                         f.status = FiberStatus::Error;
                         return OpResult::Halt;
@@ -119,10 +128,8 @@ impl Executor {
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = Value::from_bool(true);
             }
-            _ => { 
-                eprintln!("Method {:?} not supported for Fiber{}", kind, self.current_span_info(ip)); 
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                return OpResult::Halt; 
+            _ => {
+                return self.raise_runtime_error(format!("Method {:?} not supported for Fiber", kind), ip);
             }
         }
         OpResult::Continue
