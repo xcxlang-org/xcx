@@ -6,19 +6,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub static OS_RAW_ACTIVE: AtomicBool = AtomicBool::new(false);
 
-/// Clears the terminal screen (.terminal !clear).
 pub fn clear() -> OpResult {
-    super::write_buffered("\x1b[?25l\x1b[H");
+    super::write_buffered("\x1b[2J\x1b[H");
+    super::flush_buffered();
     OpResult::Continue
 }
 
-/// Enables terminal raw mode (.terminal !raw).
-pub fn raw_mode(executor: &mut Executor) -> OpResult {
+pub fn raw_mode(executor: &mut Executor, ip: usize) -> OpResult {
     super::flush_buffered();
     if !OS_RAW_ACTIVE.load(Ordering::Acquire) {
         if let Err(_) = enable_raw_mode() {
-            eprintln!("R440: Error: Failed to set terminal mode");
-            crate::vm::core::vm::increment_error_count();
+            executor.raise_runtime_error("R440: Error: Failed to set terminal mode".to_string(), ip);
             return OpResult::Halt;
         }
         OS_RAW_ACTIVE.store(true, Ordering::Release);
@@ -31,14 +29,19 @@ pub fn raw_mode(executor: &mut Executor) -> OpResult {
     OpResult::Continue
 }
 
-/// Disables terminal raw mode (.terminal !normal).
-pub fn normal_mode(executor: &mut Executor) -> OpResult {
-    super::flush_buffered();
+pub fn normal_mode(executor: &mut Executor, ip: usize) -> OpResult {
+    if OS_RAW_ACTIVE.load(Ordering::Acquire) {
+        if disable_raw_mode().is_err() {
+            return executor.raise_runtime_error("R440: Error: Failed to restore normal terminal mode".to_owned(), ip);
+        }
+        OS_RAW_ACTIVE.store(false, Ordering::Release);
+    }
     executor.terminal_raw_enabled = false;
+    super::write_buffered("\x1b[?25h");
+    super::flush_buffered();
     OpResult::Continue
 }
 
-/// Toggles terminal cursor visibility (.terminal !cursor on/off).
 pub fn cursor(on: bool) -> OpResult {
     let res = super::COMPILER_STDOUT.with(|buffered| {
         let mut buf = buffered.borrow_mut();
@@ -54,15 +57,13 @@ pub fn cursor(on: bool) -> OpResult {
     OpResult::Continue
 }
 
-/// Moves the terminal cursor (.terminal !move x y).
-pub fn move_cursor(x_src: u8, y_src: u8, locals: &[Value]) -> OpResult {
+pub fn move_cursor(executor: &mut Executor, x_src: u8, y_src: u8, locals: &[Value], ip: usize) -> OpResult {
     let x = locals[x_src as usize].as_i64();
     let y = locals[y_src as usize].as_i64();
-    
+
     if x < 0 || y < 0 || x > 32767 || y > 32767 {
-         eprintln!("R441: Error: Cursor position out of bounds (x:{}, y:{})", x, y);
-         crate::vm::core::vm::increment_error_count();
-         return OpResult::Halt;
+        executor.raise_runtime_error(format!("R441: Error: Cursor position out of bounds (x:{}, y:{})", x, y), ip);
+        return OpResult::Halt;
     }
 
     let res = super::COMPILER_STDOUT.with(|buffered| {
@@ -70,14 +71,12 @@ pub fn move_cursor(x_src: u8, y_src: u8, locals: &[Value]) -> OpResult {
         execute!(buf, MoveTo(x as u16, y as u16))
     });
     if res.is_err() {
-         eprintln!("R441: Error: Cursor position out of bounds");
-         crate::vm::core::vm::increment_error_count();
-         return OpResult::Halt;
+        executor.raise_runtime_error("R441: Error: Cursor position out of bounds".to_string(), ip);
+        return OpResult::Halt;
     }
     OpResult::Continue
 }
 
-/// Exits the terminal and the process (.terminal !exit).
 pub fn exit() -> OpResult {
     if OS_RAW_ACTIVE.load(Ordering::Acquire) {
         let _ = disable_raw_mode();
@@ -86,8 +85,8 @@ pub fn exit() -> OpResult {
     std::process::exit(0);
 }
 
-/// Helper function to execute a terminal command or run another XCX file in a new process.
 pub fn execute_run(cmd: &str) -> std::io::Result<std::process::Output> {
+    super::flush_buffered();
     let trimmed = cmd.trim();
     let tokens: Vec<&str> = trimmed.split_whitespace().collect();
 
@@ -100,14 +99,18 @@ pub fn execute_run(cmd: &str) -> std::io::Result<std::process::Output> {
             let current_exe = std::env::current_exe().unwrap_or_else(|_| std::path::PathBuf::from("xcx"));
             let mut command = std::process::Command::new(current_exe);
             command.args(&tokens);
-            return command.output();
+            return crate::runtime::child_process::execute_terminal(&mut command);
         }
     }
 
     if cfg!(windows) {
-        std::process::Command::new("cmd").arg("/C").arg(trimmed).output()
+        crate::runtime::child_process::execute_terminal(
+            std::process::Command::new("cmd").arg("/C").arg(trimmed),
+        )
     } else {
-        std::process::Command::new("sh").arg("-c").arg(trimmed).output()
+        crate::runtime::child_process::execute_terminal(
+            std::process::Command::new("sh").arg("-c").arg(trimmed),
+        )
     }
 }
 
