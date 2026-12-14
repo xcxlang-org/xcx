@@ -1,5 +1,5 @@
 use crate::frontend::ast::Expr;
-use crate::compiler::compiler::{FunctionCompiler, CompileContext};
+use crate::compiler::{FunctionCompiler, CompileContext, CompileResult};
 
 pub mod leaf;
 pub mod binary;
@@ -8,12 +8,14 @@ pub mod collection;
 pub mod call;
 pub mod control;
 pub mod access;
+mod mail;
 
 impl FunctionCompiler {
-    pub fn compile_expr(&mut self, expr: &Expr, ctx: &mut CompileContext) -> u8 {
-        match &expr.kind {
-            // Leaf / Literal expressions
-            crate::frontend::ast::ExprKind::Tag(_) | 
+    pub fn compile_expr(&mut self, expr: &Expr, ctx: &mut CompileContext) -> CompileResult<u8> {
+        (match &expr.kind {
+            crate::frontend::ast::ExprKind::MailLiteral(declaration) => mail::compile(self, declaration, &expr.span, ctx),
+            crate::frontend::ast::ExprKind::MailSend { receiver, fields } => mail::compile_send(self, receiver, fields, &expr.span, ctx),
+            crate::frontend::ast::ExprKind::Tag(_) |
             crate::frontend::ast::ExprKind::IntLiteral(_) | 
             crate::frontend::ast::ExprKind::FloatLiteral(_) | 
             crate::frontend::ast::ExprKind::StringLiteral(_) | 
@@ -23,11 +25,9 @@ impl FunctionCompiler {
                 leaf::compile(self, expr, ctx)
             }
 
-            // Binary & Unary
             crate::frontend::ast::ExprKind::Binary { .. } => binary::compile(self, expr, ctx),
             crate::frontend::ast::ExprKind::Unary { .. } => unary::compile(self, expr, ctx),
 
-            // Collections & Generators
             crate::frontend::ast::ExprKind::ArrayLiteral { .. } |
             crate::frontend::ast::ExprKind::SetLiteral { .. } |
             crate::frontend::ast::ExprKind::MapLiteral { .. } |
@@ -37,11 +37,11 @@ impl FunctionCompiler {
             crate::frontend::ast::ExprKind::RandomChoice { .. } |
             crate::frontend::ast::ExprKind::RandomInt { .. } |
             crate::frontend::ast::ExprKind::RandomFloat { .. } |
-            crate::frontend::ast::ExprKind::DateLiteral { .. } => {
+            crate::frontend::ast::ExprKind::DateLiteral { .. } |
+            crate::frontend::ast::ExprKind::DateFrom { .. } => {
                 collection::compile(self, expr, ctx)
             }
 
-            // Calls
             crate::frontend::ast::ExprKind::FunctionCall { .. } |
             crate::frontend::ast::ExprKind::MethodCall { .. } |
             crate::frontend::ast::ExprKind::ModuleCall { .. } |
@@ -49,19 +49,17 @@ impl FunctionCompiler {
                 call::compile(self, expr, ctx)
             }
 
-            // Control & Scope
             crate::frontend::ast::ExprKind::Lambda { .. } |
             crate::frontend::ast::ExprKind::Yield(_) => {
                 control::compile(self, expr, ctx)
             }
 
-            // Access & Transform
             crate::frontend::ast::ExprKind::MemberAccess { .. } |
             crate::frontend::ast::ExprKind::Index { .. } |
             crate::frontend::ast::ExprKind::As { .. } |
             crate::frontend::ast::ExprKind::Tuple(_) => {
                 access::compile(self, expr, ctx)
             }
-        }
+        }).map_err(|error| error.at(expr.span))
     }
 }
