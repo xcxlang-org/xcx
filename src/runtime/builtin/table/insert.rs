@@ -1,14 +1,15 @@
 use std::sync::Arc;
-use parking_lot::RwLock;
-use crate::vm::value::Value;
-use crate::vm::core::vm::OpResult;
-use crate::vm::opcode::MethodKind;
-use crate::vm::core::executor::Executor;
-use crate::vm::object::StringObj;
 
-/// Value for a cell the caller omitted. The declared `@default(v)` wins;
-/// otherwise the column type's zero default — a bare `false` for an int or
-/// string column made later reads and `where` filters lie.
+use parking_lot::RwLock;
+use rusqlite::types::Value as SqlValue;
+
+use crate::vm::core::executor::Executor;
+use crate::vm::core::vm::OpResult;
+use crate::vm::object::{JsonObj, JsonVal, StringObj, TableObj, VMColumn};
+use crate::vm::object::sql_filter::quote_identifier;
+use crate::vm::opcode::MethodKind;
+use crate::vm::value::Value;
+
 fn omitted_cell_value(col: &crate::vm::object::VMColumn) -> Value {
     if let Some(s) = &col.default_str {
         return Value::from_string(Arc::new(StringObj::new(s.clone().into_bytes())));
@@ -32,163 +33,152 @@ fn omitted_cell_value(col: &crate::vm::object::VMColumn) -> Value {
     }
 }
 
-impl Executor {
-    pub fn handle_table_insert<'a>(&mut self, dst: u8, t_rc: Arc<RwLock<crate::vm::object::TableObj>>, kind: MethodKind, args: &[Value], names: Option<&[String]>, locals: &mut [Value]) -> OpResult {
-        let mut t_mut = t_rc.write();
-        let key = Arc::as_ptr(&t_rc) as usize;
-        if let Some(cache_vec) = self.row_cache.remove(&key) {
-            for v in cache_vec {
-                if v.is_row() {
-                    unsafe { v.dec_ref(); }
-                }
+
+struct PendingRow(Vec<Value>);
+
+impl Drop for PendingRow {
+    fn drop(&mut self) {
+        for value in &self.0 {
+            unsafe { value.dec_ref(); }
+        }
+    }
+}
+
+fn staged_row(table: &TableObj, args: &[Value], names: Option<&[String]>) -> PendingRow {
+    let mut mapped = vec![None; table.columns.len()];
+    let mut positional = Vec::new();
+    if let Some(names) = names {
+        for (name, value) in names.iter().zip(args) {
+            if name.is_empty() {
+                positional.push(*value);
+            } else if let Some(index) = table.columns.iter().position(|column| column.name == *name) {
+                mapped[index] = Some(*value);
             }
         }
-        let cols = t_mut.columns.clone();
-        let mut row = Vec::with_capacity(cols.len());
-        
-        let mut pk_val = None;
-        let mut pk_idx = None;
-        let mut mapped_row = vec![None; cols.len()];
-        let mut pos_vals = Vec::new();
-
-        if let Some(ns) = names {
-            for (i, n) in ns.iter().enumerate() {
-                if n.is_empty() { pos_vals.push(args[i]); }
-                else if let Some(ci) = cols.iter().position(|c| &c.name == n) {
-                    mapped_row[ci] = Some(args[i]);
-                }
+    } else {
+        positional.extend_from_slice(args);
+    }
+    let mut positional = positional.into_iter();
+    PendingRow(table.columns.iter().enumerate().map(|(index, column)| {
+        if column.is_auto {
+            return Value::from_i64(0);
+        }
+        match mapped[index].or_else(|| positional.next()) {
+            Some(value) => {
+                unsafe { value.inc_ref(); }
+                value
             }
-        } else { pos_vals.extend_from_slice(args); }
+            None => omitted_cell_value(column),
+        }
+    }).collect())
+}
 
-        let mut pos_idx = 0;
-        for (ci, col) in cols.iter().enumerate() {
-            if col.is_auto {
-                let num_cols = cols.len();
-                let num_rows = t_mut.len();
-                let mut max = 0;
-                for r_idx in 0..num_rows {
-                    let cell = t_mut.rows[r_idx * num_cols + ci];
-                    if cell.is_int() {
-                        max = max.max(cell.as_i64());
-                    }
-                }
-                row.push(Value::from_i64(max + 1));
+fn persist(
+    connection: &rusqlite::Connection,
+    name: &str,
+    columns: &[VMColumn],
+    row: &[Value],
+    save_key: Option<usize>,
+) -> rusqlite::Result<(usize, i64)> {
+    let mut sql = format!("INSERT INTO {}", quote_identifier(name));
+    let written_columns: Vec<_> = columns.iter().enumerate().filter(|(_, column)| !column.is_auto).collect();
+    let parameters: Vec<SqlValue> = written_columns.iter().map(|(index, _)| row[*index].to_sql_value()).collect();
+    if written_columns.is_empty() {
+        sql.push_str(" DEFAULT VALUES");
+    } else {
+        let names: Vec<_> = written_columns.iter().map(|(_, column)| quote_identifier(&column.name)).collect();
+        let placeholders = vec!["?"; names.len()].join(", ");
+        sql.push_str(&format!(" ({}) VALUES ({placeholders})", names.join(", ")));
+        if let Some(key) = save_key {
+            let key_name = quote_identifier(&columns[key].name);
+            let assignments: Vec<_> = written_columns.iter().filter(|(index, _)| *index != key)
+                .map(|(_, column)| {
+                    let name = quote_identifier(&column.name);
+                    format!("{name} = excluded.{name}")
+                })
+                .collect();
+            if assignments.is_empty() {
+                sql.push_str(&format!(" ON CONFLICT ({key_name}) DO NOTHING"));
             } else {
-                let val = if let Some(v) = mapped_row[ci] { v }
-                          else if pos_idx < pos_vals.len() { let v = pos_vals[pos_idx]; pos_idx += 1; v }
-                          else { omitted_cell_value(col) };
-                unsafe { val.inc_ref(); }
-                row.push(val);
-                if col.is_pk { pk_val = Some(val); pk_idx = Some(ci); }
+                sql.push_str(&format!(" ON CONFLICT ({key_name}) DO UPDATE SET {}", assignments.join(", ")));
             }
         }
+    }
+    let affected = connection.execute(&sql, rusqlite::params_from_iter(&parameters))?;
+    Ok((affected, if affected == 0 { 0 } else { connection.last_insert_rowid() }))
+}
 
-        let mut replaced = false;
-        if kind == MethodKind::Save && pk_idx.is_some() {
-            let pki = pk_idx.unwrap();
-            let pkv = pk_val.unwrap();
-            let num_cols = cols.len();
-            let num_rows = t_mut.len();
-            let mut existing_idx = None;
-            for r_idx in 0..num_rows {
-                if t_mut.rows[r_idx * num_cols + pki] == pkv {
-                    existing_idx = Some(r_idx);
-                    break;
-                }
+fn replacement_index(table: &TableObj, key: usize, value: Value) -> Option<usize> {
+    table.rows.chunks_exact(table.columns.len()).position(|row| row[key] == value)
+}
+
+impl Executor {
+    pub fn handle_table_insert(
+        &mut self,
+        dst: u8,
+        table_ref: Arc<RwLock<TableObj>>,
+        kind: MethodKind,
+        args: &[Value],
+        names: Option<&[String]>,
+        ip: usize,
+        locals: &mut [Value],
+    ) -> OpResult {
+        let mut table = table_ref.write();
+        let mut row = staged_row(&table, args, names);
+        let save_key = if kind == MethodKind::Save {
+            table.columns.iter().position(|column| column.is_pk && !column.is_auto)
+        } else {
+            None
+        };
+        let existing = save_key.and_then(|key| replacement_index(&table, key, row.0[key]));
+        let (affected, insert_id) = if let Some(binding) = &table.sql_binding {
+            let connection = match binding.db_conn.open() {
+                Ok(connection) => connection,
+                Err(error) => return self.raise_runtime_error(error, ip),
+            };
+            match persist(&connection, &binding.table_name, &table.columns, &row.0, save_key) {
+                Ok(receipt) => receipt,
+                Err(error) => return self.raise_runtime_error(format!("R403: DB write error: {error}"), ip),
             }
-            if let Some(row_idx) = existing_idx {
-                let start_idx = row_idx * num_cols;
-                let mut old_row = Vec::with_capacity(num_cols);
-                for c_idx in 0..num_cols {
-                    let cell_idx = start_idx + c_idx;
-                    let old_val = t_mut.rows[cell_idx];
-                    old_row.push(old_val);
-                    t_mut.rows[cell_idx] = row[c_idx];
-                }
-                for v in old_row { unsafe { v.dec_ref(); } }
-                replaced = true;
-                
-                if let Some(binding) = &t_mut.sql_binding {
-                    let mut sql = format!("UPDATE [{}] SET ", binding.table_name);
-                    let mut first = true;
-                    let mut pieces: Vec<Value> = Vec::new();
-                    for (ci, col) in cols.iter().enumerate() {
-                        if ci == pki { continue; }
-                        if !first { sql.push_str(", "); }
-                        first = false;
-                        sql.push_str(&format!("[{}] = ?", col.name));
-                        pieces.push(row[ci]);
-                    }
-                    sql.push_str(&format!(" WHERE [{}] = ?", cols[pki].name));
-                    pieces.push(row[pki]);
-                    
-                    let conn_guard = binding.db_conn.lock();
-                    if let Some(conn) = conn_guard.as_ref() {
-                        if let Ok(mut stmt) = conn.prepare(&sql) {
-                            for (i, v) in pieces.iter().enumerate() {
-                                match () {
-                                    _ if v.is_int() => { let _ = stmt.raw_bind_parameter(i + 1, v.as_i64() as i64); }
-                                    _ if v.is_float() => { let _ = stmt.raw_bind_parameter(i + 1, v.as_f64() as f64); }
-                                    _ if v.is_bool() => { let _ = stmt.raw_bind_parameter(i + 1, if v.as_bool() { 1i64 } else { 0i64 }); }
-                                    _ => { let _ = stmt.raw_bind_parameter(i + 1, v.to_string()); }
-                                }
-                            }
-                            let _ = stmt.raw_execute();
-                        }
-                    }
-                }
+        } else {
+            (1, 0)
+        };
+
+        if affected != 0 {
+            for (index, column) in table.columns.iter().enumerate().filter(|(_, column)| column.is_auto) {
+                let generated = if table.sql_binding.is_some() {
+                    insert_id
+                } else {
+                    let maximum = table.rows.chunks_exact(table.columns.len()).map(|row| row[index])
+                        .filter(Value::is_int).map(|value| value.as_i64()).max().unwrap_or(0).max(0);
+                    let Some(generated) = maximum.checked_add(1) else {
+                        return self.raise_runtime_error(format!("R403: automatic column '{}' is exhausted", column.name), ip);
+                    };
+                    generated
+                };
+                row.0[index] = Value::from_i64(generated);
             }
-        }
-
-        if !replaced {
-            t_mut.rows.extend(row.clone());
-            if let Some(binding) = &t_mut.sql_binding {
-                let mut sql = format!("INSERT INTO [{}] (", binding.table_name);
-                let mut vals_sql = String::from("VALUES (");
-                let mut pieces: Vec<Value> = Vec::new();
-                let mut first = true;
-                for (ci, col) in cols.iter().enumerate() {
-                    if !first { sql.push_str(", "); vals_sql.push_str(", "); }
-                    first = false;
-                    sql.push_str(&format!("[{}]", col.name));
-                    vals_sql.push('?');
-                    pieces.push(row[ci]);
+            if let Some(index) = existing {
+                let width = table.columns.len();
+                for (target, value) in table.rows[index * width..(index + 1) * width].iter_mut().zip(row.0.drain(..)) {
+                    unsafe { target.dec_ref(); }
+                    *target = value;
                 }
-                sql.push_str(") "); sql.push_str(&vals_sql); sql.push(')');
-
-                let conn_guard = binding.db_conn.lock();
-                if let Some(conn) = conn_guard.as_ref() {
-                    if let Ok(mut stmt) = conn.prepare(&sql) {
-                        for (i, v) in pieces.iter().enumerate() {
-                            match () {
-                                _ if v.is_int() => { let _ = stmt.raw_bind_parameter(i + 1, v.as_i64()); }
-                                _ if v.is_float() => { let _ = stmt.raw_bind_parameter(i + 1, v.as_f64()); }
-                                _ if v.is_bool() => { let _ = stmt.raw_bind_parameter(i + 1, if v.as_bool() { 1 } else { 0 }); }
-                                _ => { let _ = stmt.raw_bind_parameter(i + 1, v.to_string()); }
-                            }
-                        }
-                        let _ = stmt.raw_execute();
-                    }
+            } else {
+                table.rows.append(&mut row.0);
+            }
+            if let Some(cache) = self.row_cache.remove(&(Arc::as_ptr(&table_ref) as usize)) {
+                for value in cache {
+                    unsafe { value.dec_ref(); }
                 }
             }
         }
-
-        let mut insert_id = 0;
-        if let Some(binding) = &t_mut.sql_binding {
-            insert_id = binding.db_conn.lock().as_ref().map(|c| c.last_insert_rowid()).unwrap_or(0);
-        }
-
-        fn make_insert_result(affected: i64, insert_id: i64) -> Value {
-            let mut obj = Vec::new();
-            obj.push((std::sync::Arc::new("affected".to_string()), crate::vm::object::JsonVal::Int(affected)));
-            obj.push((std::sync::Arc::new("insertId".to_string()), crate::vm::object::JsonVal::Int(insert_id)));
-            let jv = crate::vm::object::JsonVal::Object(Arc::new(RwLock::new(obj)));
-            Value::from_json(Arc::new(crate::vm::object::JsonObj::new(jv)))
-        }
-        let res = make_insert_result(1, insert_id);
+        let fields = vec![
+            (Arc::new("affected".to_owned()), JsonVal::Int(affected as i64)),
+            (Arc::new("insertId".to_owned()), JsonVal::Int(insert_id)),
+        ];
         unsafe { locals[dst as usize].dec_ref(); }
-        locals[dst as usize] = res;
-        
+        locals[dst as usize] = Value::from_json(Arc::new(JsonObj::new(JsonVal::Object(Arc::new(RwLock::new(fields))))));
         OpResult::Continue
     }
 }
