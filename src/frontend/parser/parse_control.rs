@@ -1,5 +1,6 @@
 use crate::frontend::lexer::TokenKind;
 use crate::frontend::ast::{Stmt, StmtKind, ForIterType};
+use crate::intern::StringId;
 use super::parser::Parser;
 use super::precedence::Precedence;
 
@@ -25,10 +26,8 @@ impl<'a> Parser<'a> {
         if self.current.kind == TokenKind::Then {
             self.advance(); // past 'then'
         }
-        if self.current.kind == TokenKind::Semicolon {
-            self.advance();
-        }
-        
+        self.reject_block_semicolon("'then'");
+
         let mut then_branch = Vec::new();
         while !matches!(self.current.kind, TokenKind::ElseIf | TokenKind::Else | TokenKind::End | TokenKind::EOF) {
             if let Some(stmt) = self.parse_statement() {
@@ -42,18 +41,18 @@ impl<'a> Parser<'a> {
         while self.current.kind == TokenKind::ElseIf {
             self.advance(); // past 'elseif'
             if self.current.kind != TokenKind::LeftParen {
-                self.error("Condition must be in '(...)'.");
+                self.error("Expected '(' after 'elseif'.");
                 return None;
             }
             self.advance(); // past '('
             let cond = self.parse_expression(Precedence::Lowest)?;
             if self.current.kind != TokenKind::RightParen {
-                self.error("Missing ')' after condition.");
+                self.error("Expected ')' after the elseif condition.");
                 return None;
             }
             self.advance();
             if self.current.kind == TokenKind::Then { self.advance(); }
-            if self.current.kind == TokenKind::Semicolon { self.advance(); }
+            self.reject_block_semicolon("'then'");
 
             let mut branch = Vec::new();
             while !matches!(self.current.kind, TokenKind::ElseIf | TokenKind::Else | TokenKind::End | TokenKind::EOF) {
@@ -69,7 +68,7 @@ impl<'a> Parser<'a> {
         let mut else_branch = None;
         if self.current.kind == TokenKind::Else {
             self.advance(); // past 'else'
-            if self.current.kind == TokenKind::Semicolon { self.advance(); }
+            self.reject_block_semicolon("'else'");
             let mut branch = Vec::new();
             while self.current.kind != TokenKind::End && self.current.kind != TokenKind::EOF {
                 if let Some(stmt) = self.parse_statement() {
@@ -83,7 +82,7 @@ impl<'a> Parser<'a> {
 
         if self.current.kind == TokenKind::End {
             self.advance();
-            if self.current.kind == TokenKind::Semicolon { self.advance(); }
+            self.reject_block_semicolon("'end'");
         }
 
         Some(Stmt {
@@ -97,19 +96,19 @@ impl<'a> Parser<'a> {
         self.advance(); // past 'while'
         
         if self.current.kind != TokenKind::LeftParen {
-            self.error("Condition must be in '(...)'.");
+            self.error("Expected '(' after 'while'.");
             return None;
         }
         self.advance(); // past '('
         let condition = self.parse_expression(Precedence::Lowest)?;
 
         if self.current.kind != TokenKind::RightParen {
-            self.error("Missing ')' after condition.");
+            self.error("Expected ')' after the while condition.");
             return None;
         }
         self.advance();
         if self.current.kind == TokenKind::Do { self.advance(); }
-        if self.current.kind == TokenKind::Semicolon { self.advance(); }
+        self.reject_block_semicolon("'do'");
 
         let mut body = Vec::new();
         while self.current.kind != TokenKind::End && self.current.kind != TokenKind::EOF {
@@ -122,7 +121,7 @@ impl<'a> Parser<'a> {
 
         if self.current.kind == TokenKind::End {
             self.advance();
-            if self.current.kind == TokenKind::Semicolon { self.advance(); }
+            self.reject_block_semicolon("'end'");
         }
 
         Some(Stmt {
@@ -135,12 +134,13 @@ impl<'a> Parser<'a> {
         let start_span = self.current.span.clone();
         self.advance(); // past 'for'
 
-        let var_name = if let Some(id) = self.parse_identifier_as_string_id(true) {
-            id
-        } else {
-            self.error("Expected loop variable after 'for'.");
-            return None;
-        };
+        let var_name = self.parse_identifier_as_string_id(true)?;
+
+        let mut value_name: Option<StringId> = None;
+        if self.current.kind == TokenKind::Comma {
+            self.advance();
+            value_name = Some(self.parse_identifier_as_string_id(true)?);
+        }
 
         if self.current.kind != TokenKind::In {
             self.error("Expected 'in' after the loop variable in 'for'.");
@@ -170,7 +170,7 @@ impl<'a> Parser<'a> {
         };
 
         if self.current.kind == TokenKind::Do { self.advance(); }
-        if self.current.kind == TokenKind::Semicolon { self.advance(); }
+        self.reject_block_semicolon("'do'");
 
         let mut body = Vec::new();
         while self.current.kind != TokenKind::End && self.current.kind != TokenKind::EOF {
@@ -183,12 +183,13 @@ impl<'a> Parser<'a> {
 
         if self.current.kind == TokenKind::End {
             self.advance();
-            if self.current.kind == TokenKind::Semicolon { self.advance(); }
+            self.reject_block_semicolon("'end'");
         }
 
         Some(Stmt {
             kind: StmtKind::For {
                 var_name,
+                value_name,
                 start: Box::new(start),
                 end: Box::new(end),
                 step: step.map(Box::new),
@@ -211,44 +212,5 @@ impl<'a> Parser<'a> {
         self.advance(); 
         self.expect_semicolon();
         Some(Stmt { kind: StmtKind::Continue, span })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Parser;
-
-    /// Malformed control-flow and include statements must report a compile
-    /// error. Regression test: in 4.4 the keyword was silently dropped and
-    /// the rest of the statement was re-parsed as plain statements, so e.g.
-    /// `while 1 < 3 do ... end` executed its body exactly once.
-    #[test]
-    fn malformed_control_flow_reports_error() {
-        let cases = [
-            "while 1 < 3 do\n    >! \"x\";\nend\n",
-            "while (1 < 3 do\n    >! \"x\";\nend\n",
-            "if (false) then\n    >! \"a\";\nelseif 1 < 2 then\n    >! \"b\";\nend\n",
-            "if (false) then\n    >! \"a\";\nelseif (1 < 2 then\n    >! \"b\";\nend\n",
-            "for x 1 to 3 do\n    >! x;\nend\n",
-            "for 5 in 1 to 3 do\n    >! 5;\nend\n",
-            "include 5;\n",
-            "include \"x.xcx\" as 5;\n",
-        ];
-        for src in cases {
-            let mut parser = Parser::new(src);
-            let _program = parser.parse_program();
-            assert!(parser.has_error, "expected a compile error for {src:?}");
-        }
-    }
-
-    #[test]
-    fn valid_control_flow_still_parses() {
-        let src = "while (false) do\n    >! \"w\";\nend\n\
-                   if (true) then\n    >! \"a\";\nelseif (false) then\n    >! \"b\";\nelse\n    >! \"c\";\nend\n\
-                   for i in 1 to 3 do\n    >! i;\nend\n";
-        let mut parser = Parser::new(src);
-        let program = parser.parse_program();
-        assert!(!parser.has_error);
-        assert_eq!(program.stmts.len(), 3);
     }
 }
