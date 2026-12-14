@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use crate::vm::value::Value;
 
-/// Generates a random hexadecimal token of the specified length.
 pub fn token_impl(len: usize) -> Value {
     let mut rng = rand::rng();
     let token: String = (0..len * 2).map(|_| {
