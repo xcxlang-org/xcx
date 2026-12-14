@@ -3,15 +3,19 @@ use parking_lot::RwLock;
 use crate::vm::value::Value;
 use crate::vm::core::vm::{VM, OpResult};
 use crate::vm::object::{TableObj, RowObj, JoinPred};
+use crate::vm::object::sql_filter::quote_identifier;
 use crate::vm::opcode::MethodKind;
 use crate::vm::core::executor::Executor;
 use crate::vm::utils;
 
 impl Executor {
-    pub fn handle_table_select(&mut self, dst: u8, t_rc: Arc<RwLock<TableObj>>, kind: MethodKind, args: &[Value], _ip: usize, locals: &mut [Value], vm_arc: &Arc<VM>) -> OpResult {
+    pub fn handle_table_select(&mut self, dst: u8, t_rc: Arc<RwLock<TableObj>>, kind: MethodKind, args: &[Value], ip: usize, locals: &mut [Value], vm_arc: &Arc<VM>) -> OpResult {
         let t = t_rc.read();
         match kind {
             MethodKind::Where => {
+                if args.is_empty() {
+                    return self.raise_runtime_error("R414: SQL filter requires a predicate".into(), ip);
+                }
                 let (filter_func, captures) = if args[0].is_func() { (args[0].as_function_idx(), args[1..].to_vec()) }
                 else if args[0].is_fiber() {
                     let f_arc = args[0].as_fiber();
@@ -20,14 +24,32 @@ impl Executor {
                 }
                 else { return OpResult::Halt; };
 
-                let sql_where = if t.sql_binding.is_some() { utils::table::translate_filter_to_sql(self, filter_func as usize, &t.columns, &captures) } else { None };
+                let sql_where = if let Some(binding) = &t.sql_binding {
+                    let predicate = self.ctx.functions.get(filter_func as usize)
+                        .and_then(|chunk| chunk.sql_predicate.as_deref())
+                        .and_then(|predicate| predicate.bind(&binding.table_name, &t.columns, &captures));
+                    let Some(predicate) = predicate else {
+                        return self.raise_runtime_error("R414: unsupported SQLite filter predicate".into(), ip);
+                    };
+                    Some(match t.sql_where.clone() {
+                        Some(previous) => previous.and(predicate),
+                        None => predicate,
+                    })
+                } else {
+                    None
+                };
 
                 if let Some(MethodKind::Remove) = t.pending_op {
-                    if let Some(binding) = &t.sql_binding {
-                        let conn_guard = binding.db_conn.lock();
-                        let mut sql = format!("DELETE FROM [{}]", binding.table_name);
-                        if let Some(w) = &sql_where { sql.push_str(" WHERE "); sql.push_str(w); }
-                        let affected = conn_guard.as_ref().and_then(|c| c.execute(&sql, []).ok()).unwrap_or(0);
+                    if let (Some(binding), Some(filter)) = (&t.sql_binding, &sql_where) {
+                        let sql = format!("DELETE FROM {} WHERE {}", quote_identifier(&binding.table_name), filter.expression);
+                        let connection = match binding.db_conn.open() {
+                            Ok(connection) => connection,
+                            Err(error) => return self.raise_runtime_error(error, ip),
+                        };
+                        let affected = match connection.execute(&sql, rusqlite::params_from_iter(&filter.parameters)) {
+                            Ok(n) => n,
+                            Err(e) => return self.raise_runtime_error(format!("R414: table remove failed: {}", e), ip),
+                        };
                         let mut obj = Vec::new();
                         obj.push((std::sync::Arc::new("affected".to_string()), crate::vm::object::JsonVal::Int(affected as i64)));
                         obj.push((std::sync::Arc::new("insertId".to_string()), crate::vm::object::JsonVal::Int(0)));
@@ -36,6 +58,7 @@ impl Executor {
                         locals[dst as usize] = res;
                         return OpResult::Continue;
                     }
+                    return self.raise_runtime_error("R414: table removal requires a SQLite filter".into(), ip);
                 }
 
                 let row_count = t.len();
@@ -43,12 +66,12 @@ impl Executor {
                 let mut filtered = Vec::new();
 
                 let key = Arc::as_ptr(&t_rc) as usize;
-                if !self.row_cache.contains_key(&key) {
-                    self.row_cache.insert(key, vec![Value::from_bool(false); row_count]);
-                }
 
                 for i in 0..row_count {
-                    let cache_vec = self.row_cache.get_mut(&key).unwrap();
+                    let cache_vec = self.row_cache.entry(key).or_insert_with(|| vec![Value::from_bool(false); row_count]);
+                    if cache_vec.len() <= i {
+                        *cache_vec = vec![Value::from_bool(false); row_count];
+                    }
                     let row_val = if cache_vec[i].is_row() {
                         let v = cache_vec[i];
                         unsafe { v.inc_ref(); }
@@ -117,9 +140,15 @@ impl Executor {
             }
             MethodKind::Count | MethodKind::Len | MethodKind::Size => {
                 let res = if let (Some(binding), Some(where_clause)) = (&t.sql_binding, &t.sql_where) {
-                    let sql = format!("SELECT COUNT(*) FROM [{}] WHERE {}", binding.table_name, where_clause);
-                    let conn_guard = binding.db_conn.lock();
-                    let count: i64 = conn_guard.as_ref().and_then(|c| c.query_row(&sql, [], |row| row.get(0)).ok()).unwrap_or(0);
+                    let sql = format!("SELECT COUNT(*) FROM {} WHERE {}", quote_identifier(&binding.table_name), where_clause.expression);
+                    let conn = match binding.db_conn.open() {
+                        Ok(connection) => connection,
+                        Err(error) => return self.raise_runtime_error(error, ip),
+                    };
+                    let count = match conn.query_row(&sql, rusqlite::params_from_iter(&where_clause.parameters), |row| row.get(0)) {
+                        Ok(count) => count,
+                        Err(error) => return self.raise_runtime_error(format!("R403: DB query error: {error}"), ip),
+                    };
                     Value::from_i64(count)
                 } else {
                     Value::from_i64(t.len() as i64)
@@ -173,79 +202,37 @@ impl Executor {
         t_rc: Arc<RwLock<TableObj>>,
         kind: MethodKind,
         args: &[Value],
-        _ip: usize,
+        ip: usize,
         locals: &mut [Value],
     ) -> OpResult {
         let t = t_rc.read();
-        let sql = if kind == MethodKind::Query && !args.is_empty() {
-            args[0].to_string()
-        } else {
-            let table_name = if let Some(binding) = &t.sql_binding {
-                binding.table_name.clone()
-            } else { "unknown".to_string() };
-            let mut s = format!("SELECT * FROM [{}]", table_name);
-            if let Some(w) = &t.sql_where {
-                s.push_str(" WHERE ");
-                s.push_str(w);
-            }
-            s
-        };
-        
-        let binding_opt = t.sql_binding.clone();
-        let cols = t.columns.clone();
-
-        if let Some(binding) = binding_opt {
-            let mut new_rows = Vec::new();
-            let mut ok = false;
-            {
-                let conn_guard = binding.db_conn.lock();
-                let mut prepared = conn_guard.as_ref().and_then(|c| c.prepare(&sql).ok());
-                if let (_conn, Some(stmt)) = (conn_guard.as_ref(), prepared.as_mut()) {
-                    if let Ok(rows_iter) = stmt.query_map(rusqlite::params![], |row: &rusqlite::Row<'_>| -> rusqlite::Result<Vec<Value>> {
-                        let mut row_vals = Vec::with_capacity(cols.len());
-                        for (i, col) in cols.iter().enumerate() {
-                            let v = crate::vm::utils::table::sqlite_row_to_value(row, &col.ty, i);
-                            row_vals.push(v);
-                        }
-                        Ok(row_vals)
-                    }) {
-                        for r in rows_iter { if let Ok(row) = r { new_rows.extend(row); } }
-                        ok = true;
-                    }
-                }
-            }
-
-            if ok {
-                drop(t);
-                let res = Value::from_table(Arc::new(RwLock::new(TableObj {
-                    table_name: String::new(),
-                    columns: cols,
-                    rows: new_rows,
-                    sql_binding: Some(binding),
-                    sql_where: None,
-                    pending_op: None,
-                })));
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = res;
+        let value = if let Some(binding) = &t.sql_binding {
+            let (sql, parameters) = if kind == MethodKind::Query && !args.is_empty() {
+                (args[0].to_string(), &[][..])
             } else {
-                drop(t);
-                unsafe { locals[dst as usize].dec_ref(); }
-                locals[dst as usize] = Value::from_bool(false);
+                let mut sql = format!("SELECT * FROM {}", quote_identifier(&binding.table_name));
+                let parameters = if let Some(filter) = &t.sql_where {
+                    sql.push_str(" WHERE ");
+                    sql.push_str(&filter.expression);
+                    filter.parameters.as_slice()
+                } else {
+                    &[]
+                };
+                (sql, parameters)
+            };
+            let connection = match binding.db_conn.open() {
+                Ok(connection) => connection,
+                Err(error) => return self.raise_runtime_error(error, ip),
+            };
+            match crate::runtime::builtin::db::read::select(&connection, &sql, parameters, Some(&t)) {
+                Ok(value) => value,
+                Err(error) => return self.raise_runtime_error(format!("R403: {error}"), ip),
             }
         } else {
-            let rows_copy = t.rows.iter().map(|v: &Value| { unsafe { (v as &Value).inc_ref(); } *v }).collect::<Vec<Value>>();
-            drop(t);
-            let res = Value::from_table(Arc::new(RwLock::new(TableObj {
-                table_name: String::new(),
-                columns: cols,
-                rows: rows_copy,
-                sql_binding: None,
-                sql_where: None,
-                pending_op: None,
-            })));
-            unsafe { locals[dst as usize].dec_ref(); }
-            locals[dst as usize] = res;
-        }
+            Value::from_table(Arc::new(RwLock::new(t.clone())))
+        };
+        unsafe { locals[dst as usize].dec_ref(); }
+        locals[dst as usize] = value;
         OpResult::Continue
     }
 
