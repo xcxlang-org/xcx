@@ -45,7 +45,6 @@ pub unsafe extern "C" fn xcx_jit_json_get(out: *mut Value, json_bits: u64, json_
     
     if let Some(v) = v_opt {
         let res = crate::vm::utils::json::json_val_to_value(&v);
-        if res.is_ptr() { unsafe { res.inc_ref(); } }
         unsafe { *out = res; }
     } else {
         unsafe { *out = Value::from_bool(false); }
@@ -108,7 +107,7 @@ pub unsafe extern "C" fn xcx_jit_json_push(json_bits: u64, json_tag: u64, val_bi
             arr.push(value_to_json(&val));
             1
         } else {
-            crate::vm::core::vm::increment_error_count();
+            crate::vm::core::executor::Executor::raise_runtime_error_active("R306: Invalid root object for push".to_string());
             0
         }
     }
@@ -135,14 +134,11 @@ pub unsafe extern "C" fn xcx_jit_json_get_push(json_bits: u64, json_tag: u64, pa
     let val = Value { bits: val_bits, tag: val_tag };
     let is_simple = path_str.bytes().all(|b| b != b'/' && b != b'.' && b != b'[' && b != b']');
 
-    // Mirrors the interpreter's JsonFastGetPush: any path that does not
-    // resolve to an array is a halt.error (R306), never a panic.
     macro_rules! halt_r306 {
         () => {
             if !exec_ptr.is_null() {
                 let exec = &mut *exec_ptr;
-                eprintln!("halt.error: push target is not an array");
-                exec.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                exec.raise_runtime_error("R306: push target is not an array".to_string(), 0);
             }
             return;
         };
@@ -184,8 +180,6 @@ pub unsafe extern "C" fn xcx_jit_json_to_str(out: *mut Value, json_bits: u64, js
     let json_ptr = json_val.unpack_ptr::<crate::vm::object::JsonObj>();
 
     unsafe {
-        // Always serialize fresh — the tree mutates in place through shared
-        // storage, so no wrapper-level cache can know when it changed.
         let capacity = match &(*json_ptr).root {
             crate::vm::object::JsonVal::Array(a) => a.read().len() * 64,
             crate::vm::object::JsonVal::Object(o) => o.read().len() * 64,
