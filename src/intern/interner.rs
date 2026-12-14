@@ -29,4 +29,8 @@ impl Interner {
     pub fn lookup(&self, id: StringId) -> &str {
         &self.strings[id.0 as usize]
     }
+
+    pub fn get_id(&self, value: &str) -> Option<StringId> {
+        self.map.get(value).copied()
+    }
 }
