@@ -1,22 +1,28 @@
 use crate::frontend::ast::{Program, Type};
 use crate::sema::symbol::symbol_table::SymbolTable;
-use crate::intern::Interner;
+use crate::intern::{Interner, StringId};
 use crate::sema::error::type_error::TypeError;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-/// Core semantic analyzer and type checker for the XCX language.
-/// Maintains state about current fiber context, loop depth, and interner
-/// to perform thorough validation of the AST before compilation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TablePredicate {
+    Table,
+    Sqlite,
+}
+
 pub struct Checker<'a> {
     pub(crate) interner: &'a Interner,
     pub(crate) loop_depth: usize,
     pub(crate) functions: HashMap<String, FunctionSignature>,
     pub(crate) fiber_context: Option<Option<Type>>,
     pub(crate) is_fiber_context: bool,
-    pub(crate) is_table_lambda: bool,
+    pub(crate) fiber_has_halt_arms: bool,
+    pub(crate) table_predicate: Option<TablePredicate>,
     pub(crate) fiber_has_yield: bool,
     pub(crate) in_yield_expr: bool,
     pub(crate) last_expr_was_db_io: bool,
+    pub(crate) def_depth: usize,
+    pub(super) assignments: HashSet<StringId>,
 }
 
 #[derive(Debug, Clone)]
@@ -34,10 +40,13 @@ impl<'a> Checker<'a> {
             functions: HashMap::new(),
             fiber_context: None,
             is_fiber_context: false,
-            is_table_lambda: false,
+            fiber_has_halt_arms: false,
+            table_predicate: None,
             fiber_has_yield: false,
             in_yield_expr: false,
             last_expr_was_db_io: false,
+            def_depth: 0,
+            assignments: HashSet::new(),
         }
     }
 
@@ -52,6 +61,13 @@ impl<'a> Checker<'a> {
         self.functions.insert("b".to_string(), FunctionSignature { params: vec![Type::Unknown], return_type: Some(Type::Bool), is_fiber: false });
 
         self.pre_scan_stmts(&program.stmts, symbols);
+        self.assignments.clear();
+        let resolution_errors = crate::sema::resolve_modules::resolve(
+            program, self.interner, symbols.has("mail") || self.functions.contains_key("mail"), &mut self.assignments,
+        );
+        if !resolution_errors.is_empty() {
+            return resolution_errors;
+        }
 
         let mut serve_found = false;
 
