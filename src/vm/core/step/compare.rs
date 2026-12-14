@@ -1,4 +1,5 @@
-use crate::vm::value::{Value, tag::TAG_INT};
+use std::cmp::Ordering;
+use crate::vm::value::{Value, comparison, tag::TAG_INT};
 use crate::vm::opcode::OpCode;
 use crate::vm::core::vm::OpResult;
 
@@ -10,7 +11,7 @@ pub fn handle(op: OpCode, locals: &mut [Value]) -> Option<OpResult> {
             let res = Value::from_bool(if v1.tag == TAG_INT && v2.tag == TAG_INT {
                 v1.bits == v2.bits
             } else {
-                v1 == v2
+                comparison::equal(v1, v2)
             });
             unsafe { locals[dst as usize].dec_ref(); }
             locals[dst as usize] = res;
@@ -21,7 +22,7 @@ pub fn handle(op: OpCode, locals: &mut [Value]) -> Option<OpResult> {
             let res = Value::from_bool(if v1.tag == TAG_INT && v2.tag == TAG_INT {
                 v1.bits != v2.bits
             } else {
-                v1 != v2
+                !comparison::equal(v1, v2)
             });
             unsafe { locals[dst as usize].dec_ref(); }
             locals[dst as usize] = res;
@@ -31,7 +32,7 @@ pub fn handle(op: OpCode, locals: &mut [Value]) -> Option<OpResult> {
             let b = locals[src2 as usize];
             let res = Value::from_bool(match int_pair(a, b) {
                 Some((x, y)) => x > y,
-                None => a > b,
+                None => comparison::partial_cmp(a, b) == Some(Ordering::Greater),
             });
             unsafe { locals[dst as usize].dec_ref(); }
             locals[dst as usize] = res;
@@ -41,7 +42,7 @@ pub fn handle(op: OpCode, locals: &mut [Value]) -> Option<OpResult> {
             let b = locals[src2 as usize];
             let res = Value::from_bool(match int_pair(a, b) {
                 Some((x, y)) => x < y,
-                None => a < b,
+                None => comparison::partial_cmp(a, b) == Some(Ordering::Less),
             });
             unsafe { locals[dst as usize].dec_ref(); }
             locals[dst as usize] = res;
@@ -51,7 +52,7 @@ pub fn handle(op: OpCode, locals: &mut [Value]) -> Option<OpResult> {
             let b = locals[src2 as usize];
             let res = Value::from_bool(match int_pair(a, b) {
                 Some((x, y)) => x >= y,
-                None => a >= b,
+                None => matches!(comparison::partial_cmp(a, b), Some(Ordering::Greater | Ordering::Equal)),
             });
             unsafe { locals[dst as usize].dec_ref(); }
             locals[dst as usize] = res;
@@ -61,7 +62,7 @@ pub fn handle(op: OpCode, locals: &mut [Value]) -> Option<OpResult> {
             let b = locals[src2 as usize];
             let res = Value::from_bool(match int_pair(a, b) {
                 Some((x, y)) => x <= y,
-                None => a <= b,
+                None => matches!(comparison::partial_cmp(a, b), Some(Ordering::Less | Ordering::Equal)),
             });
             unsafe { locals[dst as usize].dec_ref(); }
             locals[dst as usize] = res;
@@ -71,10 +72,6 @@ pub fn handle(op: OpCode, locals: &mut [Value]) -> Option<OpResult> {
     Some(OpResult::Continue)
 }
 
-/// Ordered/quality comparisons on two ints need no type ranking. The generic
-/// `Value` route goes through `Ord::cmp`, which executes `variant_rank()` for
-/// both operands before reaching the i64 compare — measurable in loop
-/// conditions that run billions of times.
 #[inline(always)]
 fn int_pair(a: Value, b: Value) -> Option<(i64, i64)> {
     if a.tag == TAG_INT && b.tag == TAG_INT {
