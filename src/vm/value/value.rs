@@ -6,19 +6,12 @@ use crate::vm::object::{TableObj, SetObj, FiberObj, RowObj, DatabaseObj, StringO
 use super::tag::{
     Tag, TAG_FLOAT, TAG_INT, TAG_BOOL, TAG_DATE, TAG_STR, TAG_ARR, TAG_SET,
     TAG_MAP, TAG_TBL, TAG_FUNC, TAG_ROW, TAG_JSON, TAG_FIB, TAG_DB,
-    TAG_FIRST_PTR, TAG_FUNC_PTR, TAG_BOOL_ARR,
+    TAG_FIRST_PTR, TAG_BOOL_ARR, TAG_MAIL,
 };
 use super::nan_boxing::{pack_float_bits, unpack_float_bits};
 use super::ref_count;
 use super::heap_object;
 
-/// A tagged runtime value.
-///
-/// Layout: 16 bytes, repr(C), align(8).
-/// `bits` holds the raw payload: i64 bits for integers, f64 bits for floats,
-/// or the full 64-bit pointer for heap types.
-/// `tag`  is one of the TAG_* constants defined in nan_boxing.
-/// `_pad` is zero-fill to preserve alignment and allow stack slot loads of full 16 bytes.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 pub struct Value {
@@ -54,6 +47,7 @@ impl PartialEq for Value {
                 let m2 = heap_object::as_map(other);
                 m1.read().elements == m2.read().elements
             }
+            TAG_JSON   => self.bits == other.bits || (self.is_null() && other.is_null()),
             _ => self.bits == other.bits,
         }
     }
@@ -79,6 +73,12 @@ impl Ord for Value {
             TAG_BOOL  => self.as_bool().cmp(&other.as_bool()),
             TAG_STR   => self.as_string().cmp(&other.as_string()),
             TAG_DATE  => self.as_date().cmp(&other.as_date()),
+            TAG_JSON  => match (self.is_null(), other.is_null()) {
+                (true, true) => std::cmp::Ordering::Equal,
+                (true, false) => std::cmp::Ordering::Less,
+                (false, true) => std::cmp::Ordering::Greater,
+                (false, false) => self.bits.cmp(&other.bits),
+            },
             _         => self.bits.cmp(&other.bits),
         }
     }
@@ -86,7 +86,6 @@ impl Ord for Value {
 
 
 impl Value {
-    // --- Arithmetic ---
 
     #[inline(always)]
     pub fn add(self, rhs: Self) -> Self {
@@ -144,10 +143,16 @@ impl Value {
             return Self::from_f64(self.cast_float() + rhs.cast_float());
         }
         if self.is_date() && rhs.is_int() {
-            return Self::from_date(self.as_date() + rhs.as_i64() * 86_400_000);
+            return Self::from_date(crate::runtime::builtin::date::ops::date_add_days(
+                self.as_date(),
+                rhs.as_i64(),
+            ));
         }
         if self.is_int() && rhs.is_date() {
-            return Self::from_date(rhs.as_date() + self.as_i64() * 86_400_000);
+            return Self::from_date(crate::runtime::builtin::date::ops::date_add_days(
+                rhs.as_date(),
+                self.as_i64(),
+            ));
         }
         Self::from_i64((self.bits as i64).wrapping_add(rhs.bits as i64))
     }
@@ -161,11 +166,16 @@ impl Value {
             return Self::from_f64(self.cast_float() - rhs.cast_float());
         }
         if self.is_date() && rhs.is_int() {
-            return Self::from_date(self.as_date() - rhs.as_i64() * 86_400_000);
+            return Self::from_date(crate::runtime::builtin::date::ops::date_add_days(
+                self.as_date(),
+                -rhs.as_i64(),
+            ));
         }
         if self.is_date() && rhs.is_date() {
-            let diff_ms = self.as_date() - rhs.as_date();
-            return Self::from_i64(diff_ms / 86_400_000);
+            return Self::from_i64(crate::runtime::builtin::date::ops::date_diff_days(
+                self.as_date(),
+                rhs.as_date(),
+            ));
         }
         Self::from_i64((self.bits as i64).wrapping_sub(rhs.bits as i64))
     }
@@ -207,7 +217,7 @@ impl Value {
         if r == 0 {
             return Err(());
         }
-        // Truncating remainder — consistent with `div` (truncating toward zero).
+
         Ok(Self::from_i64(self.as_i64() % r))
     }
 
@@ -229,8 +239,6 @@ impl Value {
         if self.is_float() { Self::from_f64(-self.as_f64()) }
         else { Self::from_i64(-(self.as_i64())) }
     }
-
-    // --- Constructors ---
 
     #[inline]
     pub fn from_f64(f: f64) -> Self {
@@ -257,8 +265,6 @@ impl Value {
         self.bits as *const T
     }
 
-    // --- Type queries ---
-
     #[inline] pub fn is_float(&self)   -> bool { self.tag == TAG_FLOAT }
     #[inline] pub fn is_int(&self)     -> bool { self.tag == TAG_INT }
     #[inline] pub fn is_bool(&self)    -> bool { self.tag == TAG_BOOL }
@@ -270,11 +276,12 @@ impl Value {
     #[inline] pub fn is_set(&self)     -> bool { self.tag == TAG_SET }
     #[inline] pub fn is_map(&self)     -> bool { self.tag == TAG_MAP }
     #[inline] pub fn is_table(&self)   -> bool { self.tag == TAG_TBL }
-    #[inline] pub fn is_func(&self)    -> bool { self.tag == TAG_FUNC || self.tag == TAG_FUNC_PTR }
+    #[inline] pub fn is_func(&self)    -> bool { self.tag == TAG_FUNC }
     #[inline] pub fn is_json(&self)    -> bool { self.tag == TAG_JSON }
     #[inline] pub fn is_fiber(&self)   -> bool { self.tag == TAG_FIB }
     #[inline] pub fn is_row(&self)     -> bool { self.tag == TAG_ROW }
     #[inline] pub fn is_db(&self)      -> bool { self.tag == TAG_DB }
+    #[inline] pub fn is_mail(&self)    -> bool { self.tag == TAG_MAIL }
     #[inline] pub fn is_numeric(&self) -> bool { self.tag == TAG_INT || self.tag == TAG_FLOAT }
     #[inline] pub fn is_bool_false(&self) -> bool { self.tag == TAG_BOOL && self.bits == 0 }
 
@@ -291,29 +298,31 @@ impl Value {
             TAG_MAP     => Tag::Map,
             TAG_TBL     => Tag::Table,
             TAG_FUNC    => Tag::Function,
-            TAG_FUNC_PTR => Tag::Function,
             TAG_ROW     => Tag::Row,
             TAG_JSON    => Tag::Json,
             TAG_FIB     => Tag::Fiber,
             TAG_DB      => Tag::Database,
+            TAG_MAIL    => Tag::Mail,
             _ => Tag::Unknown,
         }
     }
 
     pub fn type_name(&self) -> &'static str {
-        self.tag().name()
+        if self.is_null() { "null" } else { self.tag().name() }
     }
 
-    // --- Accessors ---
+    pub fn is_null(&self) -> bool {
+        if !self.is_json() { return false; }
+        let json = unsafe { &*self.unpack_ptr::<JsonObj>() };
+        matches!(json.root, crate::vm::object::JsonVal::Null)
+    }
 
     #[inline] pub fn as_f64(&self)  -> f64  { unpack_float_bits(self.bits) }
     #[inline] pub fn as_i64(&self)  -> i64  { self.bits as i64 }
     #[inline] pub fn as_bool(&self) -> bool { self.bits != 0 }
 
-    /// Returns the raw bits of this value. Used by the JIT FFI layer.
-    #[inline] pub fn as_bits(&self) -> u64 { self.bits }
 
-    // --- Ref counting ---
+    #[inline] pub fn as_bits(&self) -> u64 { self.bits }
 
     #[inline]
     pub unsafe fn inc_ref(&self) {
@@ -325,7 +334,7 @@ impl Value {
         unsafe { ref_count::dec_ref(self) }
     }
 
-    /// Assigns this value to a destination, handling refcounts.
+
     #[inline]
     pub unsafe fn assign_to(&self, dest: &mut Value) {
         if self.is_ptr() { unsafe { self.inc_ref(); } }
@@ -333,7 +342,7 @@ impl Value {
         *dest = *self;
     }
 
-    /// Replaces the destination assuming this value already has its refcount incremented.
+
     #[inline]
     pub unsafe fn replace_at(&self, dest: &mut Value) {
         if dest.is_ptr() { unsafe { dest.dec_ref(); } }
@@ -353,16 +362,14 @@ impl Value {
             TAG_DATE    => 7,
             TAG_TBL     => 8,
             TAG_FUNC    => 9,
-            TAG_FUNC_PTR => 9,
             TAG_ROW     => 10,
             TAG_JSON    => 11,
             TAG_FIB     => 12,
             TAG_DB      => 13,
+            TAG_MAIL    => 14,
             _           => 255,
         }
     }
-
-    // --- Heap type constructors (forwarded to heap_object) ---
 
     #[inline] pub fn from_string(s: Arc<StringObj>)               -> Self { heap_object::from_string(s) }
     #[inline] pub fn from_array(a: Arc<RwLock<ArrayObj>>)         -> Self { heap_object::from_array(a) }
@@ -373,8 +380,8 @@ impl Value {
     #[inline] pub fn from_json(j: Arc<JsonObj>)                   -> Self { heap_object::from_json(j) }
     #[inline] pub fn from_fiber(f: Arc<RwLock<FiberObj>>)         -> Self { heap_object::from_fiber(f) }
     #[inline] pub fn from_database(d: Arc<DatabaseObj>)           -> Self { heap_object::from_db(d) }
+    #[inline] pub fn from_mail(mail: Arc<crate::vm::object::MailObj>) -> Self { heap_object::from_mail(mail) }
     #[inline] pub fn from_function(id: u32)                       -> Self { Self { bits: id as u64, tag: TAG_FUNC } }
-    #[inline] pub fn from_function_ptr(f: Arc<crate::vm::object::FunctionObj>) -> Self { heap_object::from_function_ptr(f) }
     #[inline] pub fn from_row(r: Arc<RowObj>)                     -> Self { heap_object::from_row(r) }
     #[inline] pub fn from_date(ts: i64)                           -> Self { heap_object::from_date(ts) }
 
@@ -386,8 +393,6 @@ impl Value {
         Self::from_array(Arc::new(RwLock::new(ArrayObj::new(vals))))
     }
 
-    // --- Heap type accessors (forwarded to heap_object) ---
-
     pub fn as_string(&self) -> Arc<StringObj>               { heap_object::as_string(self) }
     pub fn as_array(&self)  -> Arc<RwLock<ArrayObj>>        { heap_object::as_array(self) }
     pub fn as_bool_array(&self) -> Arc<RwLock<BoolArrayObj>> { heap_object::as_bool_array(self) }
@@ -398,9 +403,9 @@ impl Value {
     pub fn as_fiber(&self)  -> Arc<RwLock<FiberObj>>        { heap_object::as_fiber(self) }
     pub fn as_row(&self)    -> Arc<RowObj>                  { heap_object::as_row(self) }
     #[inline] pub fn as_database(&self) -> Arc<DatabaseObj> { heap_object::as_db(self) }
+    #[inline] pub fn as_mail(&self) -> Arc<crate::vm::object::MailObj> { heap_object::as_mail(self) }
     #[inline] pub fn as_date(&self)     -> i64              { heap_object::as_date(self) }
     #[inline] pub fn as_function_idx(&self) -> u32          { heap_object::as_function_idx(self) }
-    pub fn as_function(&self) -> Arc<crate::vm::object::FunctionObj> { heap_object::as_function(self) }
 
     pub fn to_sql_value(&self) -> rusqlite::types::Value { heap_object::to_sql_value(self) }
 
@@ -411,9 +416,7 @@ impl Value {
         s.data.as_slice() == other.as_bytes()
     }
 
-    /// Safely borrows the underlying string slice if this is a String.
-    /// Returns None for other types. In order to avoid allocating new String objects, this
-    /// method returns a direct, zero-copy borrowed string reference.
+
     pub unsafe fn as_str_borrow<'a>(&'a self) -> Option<&'a str> {
         if self.tag == TAG_STR {
             unsafe {
