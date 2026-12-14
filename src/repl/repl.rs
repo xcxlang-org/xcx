@@ -1,15 +1,25 @@
+use crossterm::{
+    cursor::MoveTo,
+    execute,
+    style::Stylize,
+    terminal::{Clear, ClearType},
+};
 use std::io::{self, Write};
+use crate::error::{Diagnostic, Reporter, Severity};
 use crate::frontend::lexer::Lexer;
 use crate::frontend::parser::Parser;
-use crate::sema::{Checker, SymbolTable};
-use crate::compiler::Compiler;
+use crate::sema::{Checker, SymbolTable, check::checker::FunctionSignature};
+use crate::compiler::compiler::SubmissionCompiler;
 use crate::vm::VM;
+use std::collections::HashMap;
 use std::sync::Arc;
+use super::{highlighter::Highlighter, input::InputReader, presentation::TerminalView};
 
 pub struct Repl {
     vm: Arc<VM>,
     symbols: SymbolTable<'static>,
-    compiler: Compiler,
+    compiler: SubmissionCompiler,
+    functions: HashMap<String, FunctionSignature>,
     interner: crate::intern::Interner,
 }
 
@@ -18,22 +28,28 @@ impl Repl {
         let mut vm = VM::new();
         vm.disable_jit.store(disable_jit, std::sync::atomic::Ordering::Release);
         vm.jit_threshold = jit_threshold;
+        Self::with_vm(vm)
+    }
+
+    pub fn with_vm(vm: VM) -> Self {
         Self {
             vm: Arc::new(vm),
             symbols: SymbolTable::new(),
-            compiler: Compiler::new(),
+            compiler: SubmissionCompiler::default(),
+            functions: HashMap::new(),
             interner: crate::intern::Interner::new(),
         }
     }
 
     pub fn run(&mut self) {
-        println!("XCX Interactive Mode (REPL)");
-        println!("Type code directly (use arrows to navigate). Type '!exec' on a new line to execute.");
-        println!("Type '!help' for assistance or '!exit' to quit.");
+        let view = TerminalView::detect();
+        if self.print_welcome(view).is_err() {
+            return;
+        }
 
-        let reader = crate::repl::input::InputReader::new();
+        let reader = InputReader::new();
         loop {
-            let input_str = match reader.read_input() {
+            let input_str = match reader.read_with_view(view) {
                 Some(s) => s,
                 None => break,
             };
@@ -44,7 +60,7 @@ impl Repl {
             }
 
             if trimmed.starts_with('!') {
-                if self.handle_command(trimmed) {
+                if !matches!(self.handle_command(trimmed, view), Ok(false)) {
                     break;
                 }
                 continue;
@@ -54,185 +70,162 @@ impl Repl {
         }
     }
 
-    fn handle_command(&mut self, command: &str) -> bool {
+    fn print_welcome(&self, view: TerminalView) -> io::Result<()> {
+        let mut out = io::stdout().lock();
+        if !view.interactive {
+            writeln!(out, "XCX Interactive Mode (REPL)")?;
+            writeln!(out, "Type code directly (use arrows to navigate). Type '!exec' on a new line to execute.")?;
+            return writeln!(out, "Type '!help' for assistance or '!exit' to quit.");
+        }
+
+        writeln!(out)?;
+        view.write(&mut out, " XCX ".black().on_cyan().bold())?;
+        writeln!(out, "  Interactive REPL")?;
+        write!(out, "  ")?;
+        self.write_jit_status(&mut out, view)?;
+        write!(out, "  ")?;
+        view.write(&mut out, "!exec".magenta().bold())?;
+        write!(out, "  Run buffer     ")?;
+        view.write(&mut out, "!help".magenta().bold())?;
+        writeln!(out, "  Commands")?;
+        writeln!(out)
+    }
+
+    fn handle_command(&mut self, command: &str, view: TerminalView) -> io::Result<bool> {
+        let mut out = io::stdout().lock();
         match command {
-            "!help" => {
-                self.print_help();
-                false
-            }
+            "!help" => Self::print_help(&mut out, view)?,
             "!exit" => {
-                println!("Goodbye!");
-                true
+                view.write(&mut out, "Goodbye!".cyan())?;
+                writeln!(out)?;
+                return Ok(true);
             }
             "!clear" => {
-                print!("\x1B[2J\x1B[1;1H");
-                io::stdout().flush().unwrap();
-                false
+                if view.interactive {
+                    execute!(out, Clear(ClearType::All), MoveTo(0, 0))?;
+                }
             }
-            "!globals" => {
-                self.show_globals();
-                false
-            }
-            "!jit" => {
-                self.show_jit_stats();
-                false
-            }
+            "!jit" => self.write_jit_status(&mut out, view)?,
             "!reset" => {
                 self.reset_state();
-                false
+                view.write(&mut out, "Session reset.".green().bold())?;
+                writeln!(out)?;
             }
             _ => {
-                println!("Unknown REPL command: {}. Type '!help' for available commands.", command);
-                false
+                view.write(&mut out, "Unknown REPL command".yellow().bold())?;
+                writeln!(out, ": {command}. Type '!help' for available commands.")?;
             }
         }
+        Ok(false)
     }
 
-    fn show_globals(&self) {
-        let names = self.vm.global_names.read();
-        if names.is_empty() {
-            println!("No global variables defined in current session.");
-            return;
-        }
-        let globals = self.vm.globals.read();
-        
-        let mut sorted_vars: Vec<(&String, &usize)> = names.iter().collect();
-        sorted_vars.sort_by(|a, b| a.0.cmp(b.0));
-        
-        println!("+----------------------+----------+----------------------------------------+");
-        println!("| {:<20} | {:<8} | {:<38} |", "Variable Name", "Type", "Value");
-        println!("+----------------------+----------+----------------------------------------+");
-        for (name, &idx) in sorted_vars {
-            if idx < globals.len() {
-                let val = globals[idx];
-                let type_str = val.type_name();
-                let val_str = val.to_string();
-                let limit = 38;
-                let val_truncated = if val_str.len() > limit {
-                    format!("{}...", &val_str[..limit - 3])
-                } else {
-                    val_str
-                };
-                println!("| {:<20} | {:<8} | {:<38} |", name, type_str, val_truncated);
-            }
-        }
-        println!("+----------------------+----------+----------------------------------------+");
-    }
-
-    fn show_jit_stats(&self) {
+    fn write_jit_status(&self, out: &mut impl Write, view: TerminalView) -> io::Result<()> {
         let disabled = self.vm.disable_jit.load(std::sync::atomic::Ordering::Acquire);
-        let threshold = self.vm.jit_threshold;
-
-        println!("+---------------------------------------+");
-        println!("| XCX JIT Compiler Diagnostics          |");
-        println!("+---------------------------------------+");
-        println!("| JIT Enabled:    {:<21} |", if disabled { "No" } else { "Yes" });
-        println!("| Warmup Limit:   {:<21} |", threshold);
-        println!("+---------------------------------------+");
+        let status = if disabled { "disabled".yellow() } else { "enabled".green() };
+        write!(out, "JIT ")?;
+        view.write(out, status.bold())?;
+        writeln!(out, "  ·  Warmup threshold {}", self.vm.jit_threshold)
     }
 
     fn reset_state(&mut self) {
         let disable_jit = self.vm.disable_jit.load(std::sync::atomic::Ordering::Acquire);
         let jit_threshold = self.vm.jit_threshold;
         
-        let mut new_vm = VM::new();
+        let mut new_vm = VM::with_arguments(self.vm.arguments().to_vec());
         new_vm.disable_jit.store(disable_jit, std::sync::atomic::Ordering::Release);
         new_vm.jit_threshold = jit_threshold;
         
         self.vm = Arc::new(new_vm);
         self.symbols = SymbolTable::new();
-        self.compiler = Compiler::new();
+        self.compiler = SubmissionCompiler::default();
+        self.functions.clear();
         self.interner = crate::intern::Interner::new();
-        
-        println!("REPL session and VM state reset successfully.");
     }
 
     fn execute(&mut self, input: &str) {
         let scanner = Lexer::new(input);
         let mut parser = Parser::new_with_interner(input, scanner, self.interner.clone());
         let mut program = parser.parse_program();
-        self.interner = parser.into_interner();
+        if parser.has_error {
+            return;
+        }
+        let mut interner = parser.into_interner();
+        let mut symbols = self.symbols.clone();
 
-        let mut checker = Checker::new(&self.interner);
-        let errors = checker.check(&mut program, &mut self.symbols);
+        let mut checker = Checker::new(&interner);
+        checker.functions.clone_from(&self.functions);
+        let errors = checker.check(&mut program, &mut symbols);
+        let mut reporter = Reporter::new(input);
 
         if !errors.is_empty() {
             for err in errors {
-                println!("Error: {}", err.kind.to_diagnostic_message());
+                reporter.emit(Diagnostic {
+                    message: err.kind.to_diagnostic_message(),
+                    span: err.span,
+                    severity: Severity::Error,
+                    hint: None,
+                });
             }
             return;
         }
 
-        let (main_chunk, constants, functions) = self.compiler.compile(&program, &mut self.interner);
-        
-        let ctx = crate::vm::core::vm::SharedContext {
-            constants,
-            functions,
-            http_req: None,
+        let functions = checker.functions;
+        let compiled = match self.compiler.try_compile(&program, &mut interner) {
+            Ok(compiled) => compiled,
+            Err(error) => {
+                reporter.emit(Diagnostic {
+                    message: error.to_string(),
+                    span: error.span.unwrap_or_default(),
+                    severity: Severity::Error,
+                    hint: None,
+                });
+                return;
+            }
         };
-        self.vm.clone().run(Arc::new(main_chunk), ctx, &[]);
+        self.interner = interner;
+        self.symbols = symbols;
+        self.functions = functions;
+        
+        self.vm.run_compiled(compiled);
+        crate::runtime::builtin::io::flush_buffered();
     }
 
-    fn print_help(&self) {
-        print!("{}", r#"
-================================================================================
-                                XCX HELP SYSTEM
-================================================================================
- 
-REPL COMMANDS:
-  !exec          Execute the current multi-line buffer
-  !help          Show this help message
-  !clear         Clear the terminal screen
-  !globals       Show defined global variables and their types/values
-  !jit           Show JIT compiler statistics
-  !reset         Reset REPL session and VM state
-  !exit          Exit the interactive mode
+    fn print_help(out: &mut impl Write, view: TerminalView) -> io::Result<()> {
+        writeln!(out)?;
+        view.write(out, "REPL commands".cyan().bold())?;
+        writeln!(out)?;
+        for (command, description) in [
+            ("!exec", "Run the current block"),
+            ("!help", "Show this reference"),
+            ("!clear", "Clear the screen"),
+            ("!jit", "Show JIT status and warmup threshold"),
+            ("!reset", "Reset definitions and values"),
+            ("!exit", "Exit the REPL"),
+        ] {
+            write!(out, "  ")?;
+            view.write(out, format!("{command:<8}").magenta().bold())?;
+            writeln!(out, "  {description}")?;
+        }
 
-BASIC SYNTAX:
-  type: name = value;       Declare a variable (e.g., i: age = 25;)
-  const type: NAME = value; Declare a constant
-  >! expression;            Print result to terminal (e.g., >! 2 + 2;)
-  >? variable;              Wait for user input
+        writeln!(out)?;
+        view.write(out, "Editing".cyan().bold())?;
+        writeln!(out)?;
+        writeln!(out, "  Enter adds a line. On a command line, Enter submits the command.")?;
+        writeln!(out, "  Arrow keys move through the buffer. Tab inserts four spaces.")?;
+        writeln!(out, "  Ctrl+D exits when the buffer is empty.")?;
 
-DATA TYPES:
-  i: Integer (64-bit)       f: Float (64-bit)
-  s: String (UTF-8)         b: Boolean (true/false)
-  date: Date (YYYY-MM-DD)   json: JSON Object
-  array:T { ... }           set:D  { ... }
-  map:K<->V { ... }         table: { columns=[...] rows=[...] }
-
-STARTUP FLAGS:
-  xcx --no-jit              Disable the JIT compiler for debugging
-
-BUILT-IN SERVICES:
-  json.parse(s)             Parse string to JSON
-  date.now()                Get current date
-  date("2024-01-01")        Create date literal
-  store.read(path)          Read file content
-  net.get(url)              Perform HTTP GET request
-
-ARITHMETIC & LOGIC:
-  +, -, *, /, %, ^, ++      Operators
-  ==, !=, >, <, >=, <=      Comparisons
-  AND, OR, NOT, HAS         Logical operators
-
-CONTROL FLOW:
-  if (cond) then; ... end;
-  while (cond) do; ... end;
-  for i in start to end do; ... end;
-
-HALT SYSTEM:
-  halt.alert >! msg;        Warning (non-fatal)
-  halt.error >! msg;        Logic error (stops frame)
-  halt.fatal >! msg;        Critical error (terminates process)
-
-CONTACT & SUPPORT:
-  Email:    contact@xcxlang.com
-  GitHub:   https://github.com/xcxlang-org/xcx
-  Website:  https://xcxlang.com
-
-Type any valid XCX statement followed by a semicolon to execute it.
-================================================================================
-"#);
+        writeln!(out)?;
+        view.write(out, "Try it".cyan().bold())?;
+        writeln!(out)?;
+        for line in ["i: count = 2;", ">! count + 3;", "!exec"] {
+            write!(out, "  ")?;
+            if view.color {
+                Highlighter::highlight(out, line)?;
+                writeln!(out)?;
+            } else {
+                writeln!(out, "{line}")?;
+            }
+        }
+        writeln!(out)
     }
 }
