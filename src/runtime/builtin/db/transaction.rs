@@ -12,18 +12,12 @@ impl Executor {
             MethodKind::Commit => "COMMIT",
             MethodKind::Rollback => "ROLLBACK",
             _ => {
-                eprintln!("Method {:?} not supported for Database transaction{}", kind, self.current_span_info(ip));
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                return OpResult::Halt;
+                return self.raise_runtime_error(format!("Method {:?} not supported for Database transaction", kind), ip);
             }
         };
-        let ok = match db_rc.conn.lock().as_ref() {
-            Some(conn) => conn.execute(sql, []).is_ok(),
-            None => {
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                eprintln!("R401: database connection is closed{}", self.current_span_info(ip));
-                false
-            }
+        let ok = match db_rc.conn.open() {
+            Ok(connection) => connection.execute(sql, []).is_ok(),
+            Err(error) => return self.raise_runtime_error(error, ip),
         };
         let res = Value::from_bool(ok);
         unsafe { locals[dst as usize].dec_ref(); }
