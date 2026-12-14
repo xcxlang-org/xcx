@@ -1,0 +1,37 @@
+include "src/errors.xcx";
+include "src/lookup.xcx";
+include "src/format.xcx";
+
+func main() {
+    array:s: args = env.args();
+
+    if (args.size() < 3) then
+        >! "doc — XCX Error Code Reference";
+        >! "Usage:  xcx doc <CODE>";
+        >! "        xcx doc list";
+        >! "";
+        >! "Examples:";
+        >! "  xcx doc S103";
+        >! "  xcx doc R305";
+        >! "  xcx doc list";
+        halt.fatal @code 2;
+    end
+
+    s: cmd = args.get(2).upper().trim();
+    map:s<->s: reg = buildRegistry();
+
+    if (cmd == "LIST") then
+        printList(reg);
+        return;
+    end
+
+    if (reg.contains(cmd)) then
+        printEntry(parseEntry(reg.get(cmd)));
+    else
+        >! "doc: unknown error code '" + cmd + "'";
+        >! "Run 'xcx doc list' to see all available codes.";
+        halt.fatal @code 6;
+    end
+}
+
+main();

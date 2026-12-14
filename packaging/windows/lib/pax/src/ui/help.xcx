@@ -1,0 +1,36 @@
+include "../config/config.xcx";
+
+func paxHelpRows(-> array:s) {
+    array:s: rows;
+    rows.push("PAX Package Manager v" + getLocalXcxVersion());
+    rows.push("Usage: xcx pax <command> [args]");
+    rows.push("");
+    rows.push(uiHead("Core Commands:"));
+    rows.push("  new <name>            Create a project with project.toml");
+    rows.push("  pack                  Build a release ZIP from project.toml");
+    rows.push("  install               Install the project's dependencies");
+    rows.push("  install --global <n>  Install into the XCX installation");
+    rows.push("  update [name]         Refresh dependencies and the lockfile");
+    rows.push("  clone <name>          Copy a package as a standalone project");
+    rows.push("  add <name>            Install and declare a dependency");
+    rows.push("  remove <name>         Remove a dependency and its installation");
+    rows.push("  outdated              Compare versions with the registry");
+    rows.push("  test [file]           Run project tests or a test file");
+    rows.push("  run [path]            Run the project or a specified script");
+    rows.push("");
+    rows.push(uiHead("Registry Commands:"));
+    rows.push("  search <query>        Search the registry");
+    rows.push("  info <name>           Show package metadata");
+    rows.push("  login <token>         Save a registry token");
+    rows.push("  logout                Remove the stored token");
+    rows.push("  whoami                Verify your registry account");
+    rows.push("  publish               Register a GitHub release ZIP");
+    rows.push("  upgrade <target>      Upgrade xcx, tools or all [--check]");
+    return rows;
+}
+
+func paxPrintHelp() {
+    for row in paxHelpRows() do
+        >! row;
+    end
+}

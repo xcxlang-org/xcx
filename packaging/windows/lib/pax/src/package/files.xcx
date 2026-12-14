@@ -1,0 +1,43 @@
+include "../manifest/manifest.xcx";
+
+const s: PAX_INSTALLED = ".pax-installed";
+
+func paxPackagePath(s: path -> bool) {
+    if (NOT paxSafeProjectPath(path) OR path HAS "..") then return false; end
+    array:s: components = path.split("/");
+    for component in components do
+        if (component == PAX_INSTALLED OR component == ".pax_token" OR component == ".pax_config" OR component.lower() == ".git") then return false; end
+    end
+    return true;
+}
+
+func paxPackagePaths(s: root, s: prefix, array:s: paths) {
+    array:s: entries = store.list(root + prefix);
+    i: index = 0;
+    while (index < entries.size()) do
+        s: relative = prefix + entries.get(index);
+        index = index + 1;
+        if (NOT paxPackagePath(relative)) then paxFail(4, "Unsafe package path: " + relative); end
+        if (store.isDir(root + relative)) then
+            paxPackagePaths(root, relative + "/", paths);
+        else
+            paths.push(relative);
+        end
+    end
+}
+
+func paxKeepFile(s: path, json: selected -> bool) {
+    if (path == PAX_MANIFEST OR path == PAX_LEGACY_MANIFEST) then return true; end
+    if (selected.size() > 0) then
+        i: index = 0;
+        while (index < selected.size()) do
+            s: allowed;
+            selected.bind(s(index), allowed);
+            if (path == allowed.replace("\\", "/")) then return true; end
+            index = index + 1;
+        end
+        return false;
+    end
+    s: lower = path.lower();
+    return NOT (lower == "readme.md" OR lower == "license" OR lower == "license.txt" OR lower.startsWith("tests/") OR lower.startsWith("docs/") OR lower.startsWith(".git"));
+}

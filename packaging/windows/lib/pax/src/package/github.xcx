@@ -1,0 +1,54 @@
+include "../registry/client.xcx";
+include "resolved.xcx";
+
+func paxTagVersion(s: tag -> s) {
+    if (tag.startsWith("v") OR tag.startsWith("V")) then return tag.slice(1, tag.length); end
+    return tag;
+}
+
+func paxGitHubRelease(s: repository, s: version -> json) {
+    s: url = "https://api.github.com/repos/" + repository + "/releases/";
+    if (version == "") then
+        url = url + "latest";
+    else
+        url = url + "tags/v" + version;
+    end
+    net.request { url = url, timeout = 15000 } as response;
+    if (response.status == 404 AND version != "") then
+        net.request { url = "https://api.github.com/repos/" + repository + "/releases/tags/" + version, timeout = 15000 } as unprefixed;
+        return unprefixed;
+    end
+    return response;
+}
+
+func paxResolveGitHub(json: dependency, s: wanted -> json) {
+    s: repository = paxManifestField(dependency, "repository");
+    json: reply = paxGitHubRelease(repository, wanted);
+    if (NOT reply.ok) then paxHttpError(reply, "GitHub release lookup failed for " + repository, 3); end
+    json: release = reply.get("body");
+    s: tag = paxManifestField(release, "tag_name");
+    s: version = paxTagVersion(tag);
+    if (NOT paxVersion(version) OR (wanted != "" AND version != wanted)) then
+        paxFail(4, "Unexpected release version for " + repository + ": " + tag);
+    end
+    json: assets = release.get("assets");
+    i: index = 0;
+    while (index < assets.size()) do
+        json: asset = assets.get(index);
+        index = index + 1;
+        s: name = paxManifestField(asset, "name");
+        if (NOT name.lower().endsWith(".zip")) then continue; end
+        s: url = paxManifestField(asset, "browser_download_url");
+        if (NOT url.lower().startsWith("https://github.com/" + repository.lower() + "/releases/download/")) then
+            paxFail(4, "Invalid ZIP asset URL for " + repository);
+        end
+        s: digest = paxManifestField(asset, "digest");
+        s: hash = "";
+        if (digest.startsWith("sha256:")) then hash = digest.slice(7, digest.length); end
+        i: size;
+        asset.bind("size", size);
+        return paxResolvedPackage(dependency, version, url, hash, size, "zip");
+    end
+    paxFail(6, "Release " + repository + "@" + tag + " contains no ZIP asset.");
+    return release;
+}

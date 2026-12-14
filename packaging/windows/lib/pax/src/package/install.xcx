@@ -1,0 +1,135 @@
+include "resolve.xcx";
+include "legacy.xcx";
+
+func paxDownloadPackage(json: package -> s) {
+    s: name = paxManifestField(package, "name");
+    s: url = paxManifestField(package, "url");
+    s: format = paxManifestField(package, "format");
+    s: registry = getRegistryUrl();
+    if (NOT url.startsWith("https://") AND NOT url.startsWith(registry)) then
+        paxFail(4, "Untrusted download URL for " + name);
+    end
+    map: headers {
+        schema = [s <-> s]
+        data = [EMPTY]
+    }
+    if (format == "manifest" OR format == "hosted") then
+        s: token = getToken();
+        if (NOT url.startsWith(registry + "api/packages/")) then paxFail(4, "Invalid legacy registry URL for " + name); end
+        if (token != "") then headers.insert("X-PAX-TOKEN", token); end
+    end
+    if (uiAnim) then >! uiDim("Downloading " + name + "..."); end
+    net.request { url = url, headers = headers, timeout = 60000, binary = true } as reply;
+    if (NOT reply.ok) then paxHttpError(reply, "Download failed for " + name, 3); end
+    s: bytes;
+    reply.bind("body", bytes);
+    return bytes;
+}
+
+func paxVerifyPackage(json: package, s: bytes, s: stage, i: size) {
+    s: name = paxManifestField(package, "name");
+    i: expectedSize;
+    package.bind("size_bytes", expectedSize);
+    if (size == 0 OR (expectedSize > 0 AND size != expectedSize)) then
+        store.delete(stage);
+        paxFail(4, "Unexpected download size for " + name + " (" + s(size) + " bytes).");
+    end
+    s: digest = crypto.hash(bytes, "sha256");
+    s: expected = paxManifestField(package, "sha256");
+    if (expected != "" AND digest != expected) then
+        store.delete(stage);
+        paxFail(4, "SHA-256 mismatch for " + name + ": expected " + expected + ", got " + digest);
+    end
+    package.set("sha256", digest);
+    package.set("size_bytes", size);
+}
+
+func paxExtractPackage(s: bytes, s: format, s: name, s: staging, s: download -> bool) {
+    s: root = staging + "/files/";
+    if (format == "manifest") then return paxLegacyFiles(bytes, root); end
+    if (format == "file") then return store.write(root + name + ".xcx", bytes); end
+    return store.unzip(download, root);
+}
+
+func paxPackageRoot(s: root -> s) {
+    if (store.exists(root + PAX_MANIFEST) OR store.exists(root + PAX_LEGACY_MANIFEST)) then return root; end
+    array:s: entries = store.list(root);
+    if (entries.size() == 1 AND paxPackagePath(entries.get(0))) then
+        s: nested = root + entries.get(0) + "/";
+        if (store.exists(nested + PAX_MANIFEST) OR store.exists(nested + PAX_LEGACY_MANIFEST)) then return nested; end
+    end
+    return root;
+}
+
+func paxInstallPackage(json: package, s: destination, bool: full, bool: replace) {
+    s: bytes = paxDownloadPackage(package);
+    paxInstallDownloadedPackage(package, bytes, destination, full, replace);
+}
+
+func paxInstallDownloadedPackage(json: package, s: bytes, s: destination, bool: full, bool: replace) {
+    s: name = paxManifestField(package, "name");
+    if (store.exists(destination) AND NOT replace) then
+        paxFail(2, "Destination already exists: " + destination);
+    end
+    s: stage = ".pax-stage-" + crypto.token(12);
+    s: download = stage + "/download";
+    if (NOT store.write(download, bytes)) then
+        if (store.exists(stage)) then store.delete(stage); end
+        paxFail(1, "Could not stage the download for " + name);
+    end
+    paxVerifyPackage(package, bytes, stage, store.size(download));
+    if (NOT paxExtractPackage(bytes, paxManifestField(package, "format"), name, stage, download)) then
+        if (store.exists(stage)) then store.delete(stage); end
+        paxFail(4, "Could not extract package " + name);
+    end
+    s: root = paxPackageRoot(stage + "/files/");
+    json: selection = paxPackageFileSelection(root, paxManifestField(package, "version"));
+    array:s: paths;
+    paxPackagePaths(root, "", paths);
+    if (paths.size() == 0) then
+        store.delete(stage);
+        paxFail(4, "Package " + name + " contains no files.");
+    end
+    if (NOT full) then
+        array:s: selected;
+        for candidate in paths do
+            if (paxKeepFile(candidate, selection)) then selected.push(candidate); end
+        end
+        paths = selected;
+    end
+    if (store.exists(destination) AND NOT store.delete(destination)) then
+        store.delete(stage);
+        paxFail(1, "Could not replace " + destination);
+    end
+    if (NOT full AND NOT store.write(destination + "/" + PAX_INSTALLED, "")) then
+        store.delete(stage);
+        paxFail(1, "Could not mark the installation at " + destination);
+    end
+    i: written = 0;
+    i: total = paths.size();
+    for path in paths do
+        if (NOT store.write(destination + "/" + path, store.read(root + path))) then
+            if (uiAnim) then .terminal !write "\r\x1b[K"; end
+            store.delete(stage);
+            paxFail(1, "Could not write " + destination + "/" + path);
+        end
+        if (uiAnim) then
+            written = written + 1;
+            .terminal !write "\r" + uiBar(written, total, 24) + " files\x1b[K";
+        end
+    end
+    if (uiAnim AND written > 0) then .terminal !write "\r\x1b[K"; end
+    if (NOT full AND NOT store.write(destination + "/" + PAX_INSTALLED, paxManifestField(package, "sha256"))) then
+        store.delete(stage);
+        paxFail(1, "Could not record the package installation at " + destination);
+    end
+    if (NOT store.delete(stage)) then paxFail(1, "Could not remove " + stage); end
+    >! uiOk("Installed " + name + " in " + destination);
+}
+
+func fetchPackageInto(s: input, bool: full, s: base -> json) {
+    json: package = paxResolvePackage(paxParseReference(input, false));
+    s: destination = base + paxManifestField(package, "name");
+    paxInstallPackage(package, destination, full, NOT full);
+    return package;
+}

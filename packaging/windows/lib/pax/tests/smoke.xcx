@@ -1,0 +1,23 @@
+--- PAX self-test: core runtime sanity for the modules PAX relies on.
+--- Run from the lib/pax directory with: xcx pax test
+
+i: a = 40 + 2;
+if (a != 42) then
+    halt.fatal @code 7 >! "arithmetic sanity failed";
+end
+
+json: cfg <<< {"pax": true, "code": 5} >>>;
+if (NOT cfg.exists("pax")) then
+    halt.fatal @code 7 >! "json sanity failed";
+end
+i: code; cfg.bind("code", code);
+if (code != 5) then
+    halt.fatal @code 7 >! "json bind sanity failed";
+end
+
+array:s: parts = "pax,smoke,test".split(",");
+if (parts.size() != 3) then
+    halt.fatal @code 7 >! "string split sanity failed";
+end
+
+>! "pax smoke ok";

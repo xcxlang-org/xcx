@@ -1,0 +1,419 @@
+--- TOML (subset) parser and serializer for `project.toml`.
+--- Supported subset (everything the manifest needs, idiomatic TOML):
+---     file      := (comment | table | array-table | entry)*
+---     table     := '[' ident ']'
+---     array-tbl := '[[' ident ']]'        (only `deps` is recognized)
+---     entry     := key '=' (string | inline-list | multiline-list)
+---     string    := '"' text '"'           (no escapes, same limit as before)
+---     comment   := '#' ... (full-line, or trailing outside quotes)
+--- Rules kept from the .pax era: line-oriented, errors carry their
+--- 1-based line number and parsing aborts with `halt.error` after the
+--- whole file is scanned; duplicate keys keep the LAST value (warning);
+--- unknown keys print a warning and are ignored (forward compat).
+--- `[[deps]]` tables accumulate into res.deps as objects {name, version}.
+
+func stripTomlComment(str: raw -> str) {
+    --- Quote-aware '#'-comment strip: a '#' inside "..." survives.
+    str: trimmed = raw.trim();
+    if (trimmed.startsWith("#")) then
+        return "";
+    end
+    array:str: parts = raw.split("\"");
+    int: size = parts.size();
+    str: code = "";
+    bool: inStr = false;
+    int: idx = 0;
+    while (idx < size) do
+        str: part = parts.get(idx);
+        if (inStr) then
+            code = code + "\"" + part + "\"";
+        else
+            int: p = part.indexOf("#");
+            if (p >= 0) then
+                code = code + part.slice(0, p);
+                idx = size;
+            else
+                code = code + part;
+            end
+        end
+        if (inStr) then
+            inStr = false;
+        else
+            inStr = true;
+        end
+        idx = idx + 1;
+    end
+    return code.trim();
+}
+
+func parseTomlQuoted(str: v, int: lineNo, array:str: errors -> str) {
+    if (v.length < 2 OR NOT v.startsWith("\"") OR NOT v.endsWith("\"")) then
+        errors.push("line " + str(lineNo) + ": expected a quoted value, got: " + v);
+        return "";
+    end
+    return v.slice(1, v.length - 1);
+}
+
+func parseToml(str: content -> json) {
+    json: res <<< {"name": "unnamed", "version": "0.1.0", "author": "", "description": "", "license": "", "main": "", "xcx": "", "tags": [], "deps": []} >>>;
+    array:str: errors;
+    bool: inDep = false;
+    str: depBuf = "";
+    bool: inList = false;
+    str: listKey = "";
+    int: lineNo = 0;
+
+    for raw in content.split("\n") do
+        lineNo = lineNo + 1;
+        str: line = stripTomlComment(raw);
+        if (line == "") then continue; end
+        str: t = line.trim();
+
+        --- Array of tables: [[deps]] opens a fresh dep record.
+        if (t.startsWith("[[")) then
+            if (inDep) then
+                str: body = depBuf;
+                if (body.endsWith(",")) then
+                    body = body.slice(0, body.length - 1);
+                end
+                json: flushed = json.parse("{" + body + "}");
+                res.get("deps").push(flushed);
+                inDep = false;
+                depBuf = "";
+            end
+            if (NOT t.endsWith("]]")) then
+                errors.push("line " + str(lineNo) + ": malformed table header: " + t);
+                continue;
+            end
+            str: tname = t.slice(2, t.length - 2).trim().lower();
+            if (tname == "deps") then
+                inDep = true;
+                depBuf = "";
+            else
+                halt.alert >! "pax: warning: line " + str(lineNo) + ": unknown table '[[" + tname + "]]' ignored";
+            end
+            continue;
+        end
+
+        --- Plain table header: closes any open dep record.
+        if (t.startsWith("[")) then
+            if (inDep) then
+                str: body = depBuf;
+                if (body.endsWith(",")) then
+                    body = body.slice(0, body.length - 1);
+                end
+                json: flushed = json.parse("{" + body + "}");
+                res.get("deps").push(flushed);
+                inDep = false;
+                depBuf = "";
+            end
+            continue;
+        end
+
+        --- Inside a multiline list (only known array keys open one):
+        --- one quoted item per line, "]" closes.
+        if (inList) then
+            if (t == "]") then
+                inList = false;
+                continue;
+            end
+            if (t.endsWith(",")) then
+                t = t.slice(0, t.length - 1).trim();
+            end
+            str: li = parseTomlQuoted(t, lineNo, errors);
+            if (li != "" OR t == "\"\"") then
+                res.get(listKey).push(li);
+            end
+            continue;
+        end
+
+        if (NOT (t HAS "=")) then
+            errors.push("line " + str(lineNo) + ": expected 'key = value', got: \"" + t + "\"");
+            continue;
+        end
+        int: sep = t.indexOf("=");
+        str: key = t.slice(0, sep).trim().lower();
+        str: value = t.slice(sep + 1, t.length).trim();
+        if (key == "") then
+            errors.push("line " + str(lineNo) + ": missing key before '='");
+            continue;
+        end
+
+        --- Inside [[deps]]: accumulate JSON fields into the buffer.
+        if (inDep) then
+            str: parsedVal = parseTomlQuoted(value, lineNo, errors);
+            depBuf = depBuf + "\"" + key + "\": \"" + parsedVal + "\",";
+            continue;
+        end
+
+        match key
+            when "name" | "version" | "author" | "description" | "license" | "main" | "xcx"
+                if (res.exists(key)) then
+                    halt.alert >! "pax: warning: line " + str(lineNo) + ": duplicate key '" + key + "' - keeping the last value";
+                end
+                str: parsed = parseTomlQuoted(value, lineNo, errors);
+                res.set(key, parsed);
+            when "tags"
+                if (value == "[") then
+                    inList = true;
+                    listKey = key;
+                elif (value.startsWith("[") AND value.endsWith("]")) then
+                    str: inner = value.slice(1, value.length - 1).trim();
+                    if (inner != "") then
+                        array:str: items = inner.split(",");
+                        for item in items do
+                            str: parsedItem = parseTomlQuoted(item.trim(), lineNo, errors);
+                            res.get(key).push(parsedItem);
+                        end
+                    end
+                else
+                    errors.push("line " + str(lineNo) + ": 'tags' expects a list, got: " + value);
+                end
+            else
+                halt.alert >! "pax: warning: line " + str(lineNo) + ": unknown field '" + key + "' ignored";
+        end
+    end
+
+    --- Flush a trailing dep record.
+    if (inDep) then
+        str: body = depBuf;
+        if (body.endsWith(",")) then
+            body = body.slice(0, body.length - 1);
+        end
+        json: flushed = json.parse("{" + body + "}");
+        res.get("deps").push(flushed);
+        inDep = false;
+    end
+
+    --- Close an unterminated multiline list.
+    if (inList) then
+        errors.push("unterminated list started for '" + listKey + "'");
+    end
+
+    if (errors.size() > 0) then
+        int: ei = 0;
+        while (ei < errors.size()) do
+            >! "pax: error: " + errors.get(ei);
+            ei = ei + 1;
+        end
+        halt.error >! "project.toml: " + str(errors.size()) + " parse error(s)";
+    end
+    return res;
+}
+
+func toToml(json: cfg -> str) {
+    str: name; cfg.bind("name", name);
+    str: ver;  cfg.bind("version", ver);
+    str: auth; cfg.bind("author", auth);
+    str: desc; cfg.bind("description", desc);
+    str: lic;  cfg.bind("license", lic);
+    str: tgt;  cfg.bind("xcx", tgt);
+    array:str: tags = cfg.get("tags");
+    array:json: deps = cfg.get("deps");
+
+    str: res = "[package]\n";
+    res = res + "name        = \"" + name + "\"\n";
+    res = res + "version     = \"" + ver + "\"\n";
+    res = res + "author      = \"" + auth + "\"\n";
+    res = res + "description = \"" + desc + "\"\n";
+
+    if (cfg.exists("license")) then
+        if (lic != "") then
+            res = res + "license     = \"" + lic + "\"\n";
+        end
+    end
+    if (cfg.exists("main")) then
+        str: mainEntry; cfg.bind("main", mainEntry);
+        if (mainEntry != "") then
+            res = res + "main        = \"" + mainEntry + "\"\n";
+        end
+    end
+    if (cfg.exists("xcx")) then
+        if (tgt != "") then
+            res = res + "xcx         = \"" + tgt + "\"\n";
+        end
+    end
+    res = res + "tags        = " + tags.toStr() + "\n";
+
+    for i in 0 to (deps.size() - 1) do
+        json: item = deps.get(i);
+        str: dn; item.bind("name", dn);
+        str: dv; item.bind("version", dv);
+        res = res + "\n[[deps]]\nname = \"" + dn + "\"\nversion = \"" + dv + "\"\n";
+    end
+    return res;
+}
+
+--- ============================================================
+--- LEGACY .pax parser kept ONLY until every caller is switched
+--- to parseToml/toToml. Delete this half after the migration.
+--- ============================================================
+
+func stripLineComment(str: raw -> str) {
+    str: trimmed = raw.trim();
+    if (trimmed.startsWith("*---")) then
+        return "*---";
+    end
+    array:str: parts = raw.split("\"");
+    int: size = parts.size();
+    str: code = parts.get(0);
+    int: cut = code.indexOf("---");
+    if (cut >= 0) then
+        return code.slice(0, cut).trim();
+    end
+    int: idx = 1;
+    while (idx < size) do
+        if (idx + 1 >= size) then
+            code = code + "\"" + parts.get(idx) + "\"";
+            idx = size;
+        else
+            code = code + "\"" + parts.get(idx) + "\"";
+            str: tail = parts.get(idx + 1);
+            int: p = tail.indexOf("---");
+            if (p >= 0) then
+                code = code + tail.slice(0, p);
+                idx = size;
+            else
+                code = code + tail;
+                idx = idx + 2;
+            end
+        end
+    end
+    return code.trim();
+}
+
+func parseQuoted(str: v, int: lineNo, array:str: errors -> str) {
+    if (v.length < 2 OR NOT v.startsWith("\"") OR NOT v.endsWith("\"")) then
+        errors.push("line " + str(lineNo) + ": expected a quoted value, got: " + v);
+        return "";
+    end
+    return v.slice(1, v.length - 1);
+}
+
+func parsePax(str: content -> json) {
+    json: res <<< {"name": "unnamed", "version": "0.1.0", "author": "", "description": "", "main": "", "deps": [], "tags": [], "files": []} >>>;
+    array:str: errors;
+    bool: inList = false;
+    bool: inBlockComment = false;
+    str: listKey = "";
+    int: lineNo = 0;
+
+    for raw in content.split("\n") do
+        lineNo = lineNo + 1;
+        str: line = stripLineComment(raw);
+
+        if (inBlockComment) then
+            if (line HAS "*---") then
+                inBlockComment = false;
+            end
+            continue;
+        end
+        if (raw.trim() == "---") then
+            inBlockComment = true;
+            continue;
+        end
+
+        if (line == "" OR line == "/" OR line == "*---") then continue; end
+
+        if (inList) then
+            if (line.endsWith(",")) then
+                line = line.slice(0, line.length - 1).trim();
+            end
+            if (line == "]") then
+                inList = false;
+                continue;
+            end
+            str: item = parseQuoted(line, lineNo, errors);
+            if (item != "" OR line == "\"\"") then
+                res.get(listKey).push(item);
+            end
+            continue;
+        end
+
+        if (NOT (line HAS "::")) then
+            errors.push("line " + str(lineNo) + ": expected 'key :: value', got: \"" + line + "\"");
+            continue;
+        end
+        int: sep = line.indexOf("::");
+        str: key = line.slice(0, sep).trim().lower();
+        str: value = line.slice(sep + 2, line.length).trim();
+        if (value.endsWith(",")) then
+            value = value.slice(0, value.length - 1).trim();
+        end
+        if (key == "") then
+            errors.push("line " + str(lineNo) + ": missing key before '::'");
+            continue;
+        end
+
+        if (res.exists(key)) then
+            halt.alert >! "pax: warning: line " + str(lineNo) + ": duplicate key '" + key + "' - keeping the last value";
+        end
+
+        match key
+            when "name" | "version" | "author" | "description" | "main"
+                str: parsed = parseQuoted(value, lineNo, errors);
+                res.set(key, parsed);
+            when "deps" | "tags" | "files"
+                if (value == "[") then
+                    inList = true;
+                    listKey = key;
+                elif (value.startsWith("[") AND value.endsWith("]")) then
+                    str: inner = value.slice(1, value.length - 1).trim();
+                    if (inner != "") then
+                        array:str: items = inner.split(",");
+                        for item in items do
+                            str: parsedItem = parseQuoted(item.trim(), lineNo, errors);
+                            res.get(key).push(parsedItem);
+                        end
+                    end
+                else
+                    errors.push("line " + str(lineNo) + ": '" + key + "' expects a list, got: " + value);
+                end
+            else
+                halt.alert >! "pax: warning: line " + str(lineNo) + ": unknown field '" + key + "' ignored";
+        end
+    end
+
+    if (errors.size() > 0) then
+        int: ei = 0;
+        while (ei < errors.size()) do
+            >! "pax: error: " + errors.get(ei);
+            ei = ei + 1;
+        end
+        halt.error >! "project.pax: " + str(errors.size()) + " parse error(s)";
+    end
+    return res;
+}
+
+func toPax(json: cfg -> str) {
+    str: name; cfg.bind("name", name);
+    str: ver;  cfg.bind("version", ver);
+    str: auth; cfg.bind("author", auth);
+    str: desc; cfg.bind("description", desc);
+    array:str: deps = cfg.get("deps");
+    array:str: tags = cfg.get("tags");
+    array:str: filesX = cfg.get("files");
+
+    str: res = "---\nPAX Project Configuration\n*---\n/\n";
+    res = res + "    name        :: \"" + name + "\",\n";
+    res = res + "    version     :: \"" + ver + "\",\n";
+    res = res + "    author      :: \"" + auth + "\",\n";
+    res = res + "    description :: \"" + desc + "\",\n";
+
+    if (cfg.exists("main")) then
+        str: main_entry; cfg.bind("main", main_entry);
+        if (main_entry != "") then
+            res = res + "    main        :: \"" + main_entry + "\",\n";
+        end
+    end
+
+    res = res + "    tags  :: " + tags.toStr() + ",\n";
+    res = res + "    files :: " + filesX.toStr() + ",\n";
+    res = res + "    deps  :: [\n";
+    for i in 0 to (deps.size() - 1) do
+        res = res + "        \"" + deps.get(i) + "\"";
+        if (i < (deps.size() - 1)) then res = res + ",\n"; end
+    end
+    res = res + "\n    ]\n/\n";
+    return res;
+}

@@ -1,0 +1,13 @@
+**
+!Cargo.toml
+!Cargo.lock
+!.cargo/config.toml
+!src/**
+!lib/VERSION
+!lib/mathlib/**
+!lib/pax/src/**
+lib/pax/src/demo
+lib/pax/src/demo/**
+!lib/doc/doc.xcx
+!lib/doc/src/**
+!packaging/windows/resources/LICENSE.txt

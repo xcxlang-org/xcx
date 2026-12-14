@@ -1,0 +1,99 @@
+--- Terminal presentation helpers. Pure presentation: no config or
+--- registry access. Color defaults ON and is toggled through
+--- `uiSetColor` (the caller resolves the project's `.pax_config`).
+
+b: uiColor = true;
+--- True while the caller owns raw mode and every terminal write
+--- flushes immediately (TUI, developer demo). In-place progress bars
+--- are drawn only in this mode; plain CLI runs keep line output.
+b: uiAnim = false;
+
+func uiSetColor(b: on) {
+    uiColor = on;
+}
+
+func uiAnimSet(b: on) {
+    uiAnim = on;
+}
+
+func uiOk(str: msg -> str) {
+    if (uiColor) then return "\x1b[32m\x1b[1m✓\x1b[0m " + msg; end
+    return "✓ " + msg;
+}
+
+func uiFail(str: msg -> str) {
+    if (uiColor) then return "\x1b[31m\x1b[1m✗\x1b[0m " + msg; end
+    return "✗ " + msg;
+}
+
+--- Terminates PAX with the failure-class exit code (see pax_manual.md):
+--- 1 unclassified, 2 usage, 3 registry/network, 4 integrity,
+--- 5 project failure, 6 not found.
+func paxFail(i: code, str: msg) {
+    >! uiFail(msg);
+    halt.fatal @code code;
+}
+
+func uiHead(str: msg -> str) {
+    if (uiColor) then return "\x1b[1m" + msg + "\x1b[0m"; end
+    return msg;
+}
+
+func uiDim(str: msg -> str) {
+    if (uiColor) then return "\x1b[2m" + msg + "\x1b[0m"; end
+    return msg;
+}
+
+func uiCyan(str: msg -> str) {
+    if (uiColor) then return "\x1b[36m" + msg + "\x1b[0m"; end
+    return msg;
+}
+
+func uiWarn(str: msg -> str) {
+    if (uiColor) then return "\x1b[33m\x1b[1m•\x1b[0m " + msg; end
+    return "• " + msg;
+}
+
+--- Section header: cyan rule + bold title, one line, no blank lines
+--- around (the caller controls spacing).
+func uiSection(str: title -> str) {
+    return uiCyan("── ") + uiHead(title) + " " + uiDim("────────────────────────────────────────");
+}
+
+--- Human byte count, integer math only: B below 1 KiB, otherwise KB
+--- with one decimal (rounded half-up).
+func uiBytes(i: n -> str) {
+    if (n < 1024) then return str(n) + " B"; end
+    i: t = (n * 10 + 512) / 1024;
+    return str(t / 10) + "." + str(t % 10) + " KB";
+}
+
+--- Real progress bar: `done` of `total` completed units over `width`
+--- columns. Both numbers come from the caller's actual counters — the
+--- bar never advances on its own.
+func uiBar(i: done, i: total, i: width -> str) {
+    i: filled = 0;
+    i: pct = 0;
+    if (total > 0) then
+        filled = (done * width) / total;
+        pct = (done * 100) / total;
+    end
+    if (filled > width) then filled = width; end
+    str: bar = "";
+    i: k = 0;
+    while (k < width) do
+        if (k < filled) then bar = bar + "█"; else bar = bar + "░"; end
+        k = k + 1;
+    end
+    return uiCyan("[" + bar + "] " + str(pct) + "%  " + str(done) + "/" + str(total));
+}
+
+--- Rotation character for step `n` — the caller supplies the real step
+--- it is on; nothing here ticks by itself.
+func uiSpin(i: n -> str) {
+    i: f = n % 4;
+    if (f == 0) then return "|"; end
+    if (f == 1) then return "/"; end
+    if (f == 2) then return "-"; end
+    return "\\";
+}

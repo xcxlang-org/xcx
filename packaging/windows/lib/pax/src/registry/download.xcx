@@ -1,0 +1,51 @@
+include "client.xcx";
+include "../package/resolved.xcx";
+
+func paxRegistryVersion(json: object, s: name, s: wanted -> s) {
+    s: version = paxManifestField(object, "version");
+    if (NOT paxVersion(version) OR (wanted != "" AND version != wanted)) then
+        paxFail(4, "Registry returned an unexpected version for " + name + ": " + version);
+    end
+    return version;
+}
+
+func paxResolveRegistry(json: dependency, s: wanted -> json) {
+    s: name = paxManifestField(dependency, "name");
+    s: route = paxRegistryPackageRoute(name);
+    s: query = paxVersionQuery(wanted);
+    json: reply = paxRegistryGet(route + "/download?" + query + "&format=json");
+    if (reply.ok) then
+        json: metadata = reply.get("body");
+        if (metadata.exists("source_url")) then
+            s: version = paxRegistryVersion(metadata, name, wanted);
+            if (paxManifestField(metadata, "name") != name) then paxFail(4, "Registry returned the wrong package name for " + name); end
+            s: url = paxManifestField(metadata, "source_url");
+            s: hash = paxManifestField(metadata, "sha256");
+            i: size;
+            metadata.bind("size_bytes", size);
+            if (NOT paxSha256(hash) OR size <= 0 OR url == "") then
+                paxFail(4, "Registry returned incomplete ZIP metadata for " + name);
+            end
+            return paxResolvedPackage(dependency, version, url, hash, size, "zip");
+        end
+    elif (reply.status != 404) then
+        paxHttpError(reply, "Registry download lookup failed for " + name, 3);
+    end
+
+    json: detail = paxRegistryGet(route + "?" + query);
+    if (NOT detail.ok) then
+        i: code = 3;
+        if (detail.status == 404) then code = 6; end
+        paxHttpError(detail, "Registry lookup failed for " + name, code);
+    end
+    json: info = detail.get("body");
+    s: version = paxRegistryVersion(info, name, wanted);
+    s: pinned = route + "/download?" + paxVersionQuery(version);
+    if (reply.ok) then
+        return paxResolvedPackage(dependency, version, getRegistryUrl() + pinned + "&format=json", "", 0, "manifest");
+    end
+    if (paxManifestField(info, "tarball_filename") == "") then
+        paxHttpError(reply, "Registry download unavailable for " + name, 6);
+    end
+    return paxResolvedPackage(dependency, version, getRegistryUrl() + pinned, "", 0, "hosted");
+}

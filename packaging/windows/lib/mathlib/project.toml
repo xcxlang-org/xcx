@@ -1,0 +1,10 @@
+[package]
+name = "mathlib"
+version = "4.4.1"
+author = "xcx-official"
+description = "Standard math library for XCX - constants, arithmetic, trigonometry, combinatorics, unit conversion, and bit operations"
+main = "src/math.xcx"
+tags = ["math", "stdlib", "mathematics", "geometry", "trigonometry", "xcx"]
+files = ["src/math.xcx"]
+
+[dependencies]

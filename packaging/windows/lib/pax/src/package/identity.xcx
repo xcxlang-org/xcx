@@ -1,0 +1,81 @@
+func paxPackageName(s: name -> bool) {
+    if (name.length == 0 OR name.length > 64) then return false; end
+    s: letters = "abcdefghijklmnopqrstuvwxyz";
+    s: digits = "0123456789";
+    if (NOT (letters HAS name.slice(0, 1))) then return false; end
+    i: offset = 1;
+    while (offset < name.length) do
+        s: ch = name.slice(offset, offset + 1);
+        if (NOT (letters HAS ch) AND NOT (digits HAS ch) AND ch != "-" AND ch != "_") then return false; end
+        offset = offset + 1;
+    end
+    s: stem = name.lower();
+    if (stem == "con" OR stem == "prn" OR stem == "aux" OR stem == "nul") then return false; end
+    if (stem.length == 4 AND (stem.startsWith("com") OR stem.startsWith("lpt"))) then
+        if (digits HAS stem.slice(3, 4)) then return false; end
+    end
+    return true;
+}
+
+func paxIdentifierChars(s: value, s: alphabet -> bool) {
+    if (value == "") then return false; end
+    i: offset = 0;
+    while (offset < value.length) do
+        if (NOT (alphabet HAS value.slice(offset, offset + 1))) then return false; end
+        offset = offset + 1;
+    end
+    return true;
+}
+
+func paxVersion(s: version -> bool) {
+    if (version.length > 80) then return false; end
+    s: digits = "0123456789";
+    s: identifiers = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-";
+    array:s: build = version.split("+");
+    if (build.size() > 2) then return false; end
+    if (build.size() == 2) then
+        array:s: entries = build.get(1).split(".");
+        for entry in entries do
+            if (NOT paxIdentifierChars(entry, identifiers)) then return false; end
+        end
+    end
+    s: core = build.get(0);
+    i: separator = core.indexOf("-");
+    if (separator >= 0) then
+        s: prerelease = core.slice(separator + 1, core.length);
+        array:s: entries = prerelease.split(".");
+        for entry in entries do
+            if (NOT paxIdentifierChars(entry, identifiers)) then return false; end
+            if (paxIdentifierChars(entry, digits) AND entry.length > 1 AND entry.startsWith("0")) then return false; end
+        end
+        core = core.slice(0, separator);
+    end
+    array:s: components = core.split(".");
+    if (components.size() != 3) then return false; end
+    for component in components do
+        if (NOT paxIdentifierChars(component, digits)) then return false; end
+        if (component.length > 1 AND component.startsWith("0")) then return false; end
+    end
+    return true;
+}
+
+func paxRequirement(s: value -> bool) {
+    if (value == "*") then return true; end
+    if (value.startsWith("=")) then return paxVersion(value.slice(1, value.length)); end
+    return paxVersion(value);
+}
+
+func paxPinnedVersion(s: requirement -> s) {
+    if (requirement == "*") then return ""; end
+    if (requirement.startsWith("=")) then return requirement.slice(1, requirement.length); end
+    return requirement;
+}
+
+func paxSafeProjectPath(s: path -> bool) {
+    if (path == "" OR path.startsWith("/") OR path HAS "\\" OR path HAS ":") then return false; end
+    array:s: parts = path.split("/");
+    for part in parts do
+        if (part == "" OR part == "." OR part == ".." OR part.endsWith(".") OR part.endsWith(" ")) then return false; end
+    end
+    return true;
+}

@@ -1,0 +1,52 @@
+include "../src/package/install.xcx";
+include "../src/manifest/write.xcx";
+
+func paxTestRequire(b: condition, s: message) {
+    if (NOT condition) then halt.fatal @code 7 >! message; end
+}
+
+func paxTestManifest() {
+    s: text = "[package]\nname = \"fixture\"\nversion = \"1.2.3\"\nfiles = [\"src/data.bin\", \"src/other.bin\"]\n\n[dependencies]\nalpha = \"1.0.0\"\nbeta = \"github:owner/repo@*\"\n";
+    json: manifest = paxReadManifest(text, "fixture.toml", 7);
+    json: metadata = manifest.get("package");
+    json: dependencies = manifest.get("dependencies");
+    paxTestRequire(paxManifestField(metadata, "name") == "fixture", "Package name lost");
+    paxTestRequire(dependencies.size() == 2, "Dependencies lost");
+    json: rendered = paxReadManifest(paxRenderManifest(manifest), "rendered.toml", 7);
+    paxTestRequire(rendered.toStr() == manifest.toStr(), "Manifest round trip changed values");
+    s: edited = paxEditDependency(text, "alpha", "2.0.0");
+    json: changed = paxReadManifest(edited, "edited.toml", 7).get("dependencies");
+    paxTestRequire(paxManifestField(changed, "alpha") == "2.0.0", "Dependency edit failed");
+    paxTestRequire(paxManifestField(changed, "beta") == "github:owner/repo@*", "Dependency edit changed another entry");
+}
+
+func paxTestPackage() {
+    s: root = ".pax-test-" + crypto.token(12);
+    s: source = root + "/source/";
+    s: archive = root + "/fixture.zip";
+    s: manifest = "[package]\nname = \"fixture\"\nversion = \"1.2.3\"\nfiles = [\"src/data.bin\", \"src/other.bin\"]\n";
+    s: bytes = crypto.hash("AP+Af4k=", "base64_decode");
+    paxTestRequire(store.write(source + "project.toml", manifest), "Could not write fixture manifest");
+    paxTestRequire(store.write(source + "src/data.bin", bytes), "Could not write fixture data");
+    paxTestRequire(store.write(source + "src/other.bin", bytes), "Could not write second fixture file");
+    paxTestRequire(store.write(source + "README.md", "Fixture"), "Could not write fixture README");
+    paxTestRequire(store.zip(source, archive), "Could not create fixture ZIP");
+    s: payload = store.read(archive);
+    s: digest = crypto.hash(payload, "sha256");
+    json: spec = paxDependency("fixture", "1.2.3");
+    json: package = paxResolvedPackage(spec, "1.2.3", "https://example.com/fixture.zip", digest, store.size(archive), "zip");
+    s: installed = root + "/installed";
+    paxInstallDownloadedPackage(package, payload, installed, false, false);
+    paxTestRequire(store.read(installed + "/src/data.bin") == bytes, "Binary package bytes changed");
+    paxTestRequire(store.read(installed + "/src/other.bin") == bytes, "Second package file missing");
+    paxTestRequire(store.read(installed + "/" + PAX_INSTALLED) == digest, "Installation digest lost");
+    paxTestRequire(NOT store.exists(installed + "/README.md"), "Installation ignored files selection");
+    s: cloned = root + "/cloned";
+    paxInstallDownloadedPackage(package, payload, cloned, true, false);
+    paxTestRequire(store.read(cloned + "/README.md") == "Fixture", "Clone dropped a package file");
+    paxTestRequire(store.delete(root), "Could not clean fixture files");
+}
+
+paxTestManifest();
+paxTestPackage();
+>! "PAX manifest and ZIP checks passed";

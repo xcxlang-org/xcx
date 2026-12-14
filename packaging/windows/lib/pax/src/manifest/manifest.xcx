@@ -1,0 +1,85 @@
+include "../ui/ui.xcx";
+include "../package/reference.xcx";
+include "toml.xcx";
+
+const s: PAX_MANIFEST = "project.toml";
+const s: PAX_LEGACY_MANIFEST = "project.pax";
+
+func paxTomlSection(s: line -> s) {
+    if (line.startsWith("[") AND line.endsWith("]")) then return line.slice(1, line.length - 1).trim(); end
+    return "";
+}
+
+func paxReadManifest(s: text, s: file, i: code -> json) {
+    json: manifest <<< {"package": {}, "dependencies": {}} >>>;
+    json: package = manifest.get("package");
+    json: deps = manifest.get("dependencies");
+    s: section = "";
+    array:s: sections;
+    array:s: lines = text.split("\n");
+    i: index = 0;
+    while (index < lines.size()) do
+        s: line = paxTomlCode(lines.get(index));
+        index = index + 1;
+        if (line == "") then continue; end
+        s: location = file + ":" + s(index);
+        if (line.startsWith("[")) then
+            section = paxTomlSection(line);
+            if (section != "package" AND section != "dependencies") then paxFail(code, location + ": unsupported TOML table"); end
+            if (sections.contains(section)) then paxFail(code, location + ": duplicate table [" + section + "]"); end
+            sections.push(section);
+            continue;
+        end
+
+        i: equals = line.indexOf("=");
+        if (equals < 1 OR section == "") then paxFail(code, location + ": expected a key inside a TOML table"); end
+        s: key = line.slice(0, equals).trim();
+        s: value = line.slice(equals + 1, line.length).trim();
+        if (section == "dependencies") then
+            if (NOT paxPackageName(key)) then paxFail(code, location + ": invalid dependency name " + key); end
+            if (deps.exists(key)) then paxFail(code, location + ": duplicate dependency " + key); end
+            s: requirement = paxTomlString(value, location, code);
+            if (NOT paxDependencyRequirement(requirement)) then paxFail(code, location + ": invalid dependency requirement for " + key); end
+            deps.set(key, requirement);
+            continue;
+        end
+
+        if (package.exists(key)) then paxFail(code, location + ": duplicate key " + key); end
+        match key
+            when "name" | "version" | "description" | "author" | "license" | "main" | "xcx" | "repository"
+                package.set(key, paxTomlString(value, location, code));
+            when "tags" | "files"
+                while (value.startsWith("[") AND NOT value.endsWith("]") AND index < lines.size()) do
+                    value = value + " " + paxTomlCode(lines.get(index));
+                    index = index + 1;
+                end
+                package.set(key, paxTomlStrings(value, location, code));
+            else
+                paxFail(code, location + ": unsupported package key " + key);
+        end
+    end
+
+    s: name = paxManifestField(package, "name");
+    s: version = paxManifestField(package, "version");
+    s: mainPath = paxManifestField(package, "main");
+    if (NOT paxPackageName(name)) then paxFail(code, file + ": [package].name must be a valid package name"); end
+    if (NOT paxVersion(version)) then paxFail(code, file + ": [package].version must be a semantic version"); end
+    if (mainPath != "" AND NOT paxSafeProjectPath(mainPath)) then paxFail(code, file + ": [package].main must be a relative project path"); end
+    if (deps.exists(name)) then paxFail(code, file + ": a package cannot depend on itself"); end
+    manifest.set("package", package);
+    manifest.set("dependencies", deps);
+    return manifest;
+}
+
+func paxManifestField(json: object, s: key -> s) {
+    s: value = "";
+    if (object.exists(key)) then object.bind(key, value); end
+    return value;
+}
+
+func paxOpenProject(-> json) {
+    if (NOT store.exists(PAX_MANIFEST)) then
+        paxFail(6, "project.toml not found.");
+    end
+    return paxReadManifest(store.read(PAX_MANIFEST), PAX_MANIFEST, 2);
+}

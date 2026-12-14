@@ -1,0 +1,70 @@
+include "config/config.xcx";
+include "ui/help.xcx";
+include "parser/parser.xcx";
+include "registry/registry.xcx";
+include "project/project.xcx";
+include "package/pack.xcx";
+include "test/test.xcx";
+include "upgrade/upgrade.xcx";
+include "tui/tui.xcx";
+
+func paxProjectCommand(s: command, array:s: args -> bool) {
+    match command
+        when "new"      paxNew(args);
+        when "pack"     paxPack(args);
+        when "install"  paxInstall(args);
+        when "clone"    paxClone(args);
+        when "add"      paxAdd(args);
+        when "remove"   paxRemove(args);
+        when "outdated" paxOutdated(args);
+        when "run"      paxRun(args);
+        when "test"     paxTest(args);
+        when "update"   paxUpdate(args);
+        else            return false;
+    end
+    return true;
+}
+
+func paxRegistryCommand(s: command, array:s: args -> bool) {
+    match command
+        when "search"   paxSearch(args);
+        when "info"     paxInfo(args);
+        when "login"    paxLogin(args);
+        when "logout"   paxLogout();
+        when "whoami"   paxWhoAmI();
+        when "publish"  paxPublish(args);
+        when "upgrade"  paxUpgrade(args);
+        else            return false;
+    end
+    return true;
+}
+
+func main() {
+    uiSetColor(uiColorEnabled());
+    array:s: args = env.args();
+
+    if (args.size() < 3) then
+        if (tuiAvailable()) then tuiRun();
+        else paxPrintHelp();
+        end
+        return;
+    end
+
+    s: command = args.get(2);
+    if (command == "-h" OR command == "--help") then
+        paxPrintHelp();
+        return;
+    end
+
+    uiAnimSet(tuiAvailable() AND uiAnimationEnabled());
+    if (command == "--tui-selftest") then
+        tuiSelfTest();
+        return;
+    end
+
+    if (paxProjectCommand(command, args)) then return; end
+    if (paxRegistryCommand(command, args)) then return; end
+    paxFail(2, "Unknown command '" + command + "'");
+}
+
+main();
