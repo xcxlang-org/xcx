@@ -1,19 +1,14 @@
 use super::hir::{HirFunc, HirStmt, HirStmtKind, HirExpr, HirExprKind};
 use crate::intern::StringId;
 
-pub fn should_inline(callee: &HirFunc, caller: &HirFunc, depth: usize, in_loop: bool) -> bool {
+pub(super) fn should_inline(callee: &HirFunc, caller: &HirFunc, depth: usize, in_loop: bool, cost: usize) -> bool {
     if callee.is_fiber || caller.is_fiber {
         return false;
     }
     if depth >= 3 {
         return false;
     }
-    // A call site inside a loop is never inlined: the inlined body's locals
-    // are remapped into the caller's register space, where they would overlap
-    // the synthetic loop registers (receiver/arg/size/index) that the
-    // enclosing for..in keeps live across the body — the same collision class
-    // as the fiber-loop register bug. Real calls remain correct at such sites
-    // (verified: 24_ledger, json walkers).
+
     if in_loop {
         return false;
     }
@@ -21,14 +16,9 @@ pub fn should_inline(callee: &HirFunc, caller: &HirFunc, depth: usize, in_loop: 
     let mut has_recursion = false;
     check_ref_recursion(callee, callee.name, &mut has_recursion);
     let self_recursive = callee.name == caller.name;
-    let cost = calculate_func_cost(callee);
 
     if has_recursion || self_recursive {
-        // Shallow self-recursion expansion — the win for call-overhead-bound
-        // leaf recursion such as fib, where a large share of total runtime is
-        // the physical call itself. The gates keep it bounded: only the first
-        // two pass rounds, only small bodies, and never a return inside a
-        // loop (an inlined return would escape the caller's control flow).
+
         if depth >= 2 || cost >= 12 {
             return false;
         }
@@ -53,7 +43,7 @@ pub fn should_inline(callee: &HirFunc, caller: &HirFunc, depth: usize, in_loop: 
     true
 }
 
-fn calculate_func_cost(func: &HirFunc) -> usize {
+pub(super) fn calculate_func_cost(func: &HirFunc) -> usize {
     let mut cost = 0;
     for stmt in &func.body {
         cost += calculate_stmt_cost(stmt);
@@ -109,7 +99,7 @@ fn check_stmt_recursion(stmt: &HirStmt, target: StringId, has_recursion: &mut bo
         HirStmtKind::AssignGlobal { value, .. } => check_expr_recursion(value, target, has_recursion),
         HirStmtKind::Print(expr) => check_expr_recursion(expr, target, has_recursion),
         HirStmtKind::TerminalWrite(expr) => check_expr_recursion(expr, target, has_recursion),
-        HirStmtKind::If { condition, then_branch, else_ifs, else_branch } => {
+        HirStmtKind::If { condition, then_branch, else_ifs, else_branch, .. } => {
             check_expr_recursion(condition, target, has_recursion);
             for s in then_branch {
                 check_stmt_recursion(s, target, has_recursion);
@@ -178,7 +168,8 @@ fn check_stmt_recursion(stmt: &HirStmt, target: StringId, has_recursion: &mut bo
         HirStmtKind::YieldFrom(expr) => {
             check_expr_recursion(expr, target, has_recursion);
         }
-        HirStmtKind::NetRequestStmt { method, url, headers, body: req_body, timeout, .. } => {
+        HirStmtKind::NetRequestStmt { method, url, headers, body: req_body, timeout, binary, .. }
+        | HirStmtKind::NetRequestStmtGlobal { method, url, headers, body: req_body, timeout, binary, .. } => {
             check_expr_recursion(method, target, has_recursion);
             check_expr_recursion(url, target, has_recursion);
             if let Some(h) = headers {
@@ -190,27 +181,20 @@ fn check_stmt_recursion(stmt: &HirStmt, target: StringId, has_recursion: &mut bo
             if let Some(t) = timeout {
                 check_expr_recursion(t, target, has_recursion);
             }
-        }
-        HirStmtKind::NetRequestStmtGlobal { method, url, headers, body: req_body, timeout, .. } => {
-            check_expr_recursion(method, target, has_recursion);
-            check_expr_recursion(url, target, has_recursion);
-            if let Some(h) = headers {
-                check_expr_recursion(h, target, has_recursion);
-            }
-            if let Some(b) = req_body {
+            if let Some(b) = binary {
                 check_expr_recursion(b, target, has_recursion);
             }
-            if let Some(t) = timeout {
-                check_expr_recursion(t, target, has_recursion);
-            }
         }
-        HirStmtKind::Serve { port, host, workers, routes, .. } => {
+        HirStmtKind::Serve { port, host, workers, max_body, routes, .. } => {
             check_expr_recursion(port, target, has_recursion);
             if let Some(h) = host {
                 check_expr_recursion(h, target, has_recursion);
             }
             if let Some(w) = workers {
                 check_expr_recursion(w, target, has_recursion);
+            }
+            if let Some(m) = max_body {
+                check_expr_recursion(m, target, has_recursion);
             }
             check_expr_recursion(routes, target, has_recursion);
         }
@@ -220,8 +204,6 @@ fn check_stmt_recursion(stmt: &HirStmt, target: StringId, has_recursion: &mut bo
                 check_stmt_recursion(s, target, has_recursion);
             }
         }
-        // Bypasses statement kinds enclosing no expression or statement recursion:
-        // Break, Continue, YieldVoid, Input, Halt, Include, FiberDecl, DatabaseDecl
         _ => {}
     }
 }
@@ -238,6 +220,11 @@ fn check_expr_recursion(expr: &HirExpr, target: StringId, has_recursion: &mut bo
             }
             for arg in args {
                 check_expr_recursion(arg.expr(), target, has_recursion);
+            }
+        }
+        HirExprKind::InlineBlock { stmts, .. } => {
+            for stmt in stmts {
+                check_stmt_recursion(stmt, target, has_recursion);
             }
         }
         HirExprKind::MethodCall { receiver, args, .. } => {
@@ -308,6 +295,13 @@ fn check_expr_recursion(expr: &HirExpr, target: StringId, has_recursion: &mut bo
                 check_expr_recursion(e, target, has_recursion);
             }
         }
+        HirExprKind::MailLiteral { fields, .. } => {
+            for (_, value) in fields { check_expr_recursion(value, target, has_recursion); }
+        }
+        HirExprKind::MailSend { receiver, fields } => {
+            check_expr_recursion(receiver, target, has_recursion);
+            for (_, value) in fields { check_expr_recursion(value, target, has_recursion); }
+        }
         HirExprKind::Index { receiver, index } => {
             check_expr_recursion(receiver, target, has_recursion);
             check_expr_recursion(index, target, has_recursion);
@@ -335,8 +329,12 @@ fn check_expr_recursion(expr: &HirExpr, target: StringId, has_recursion: &mut bo
         }
         HirExprKind::As { expr, .. } => check_expr_recursion(expr, target, has_recursion),
         HirExprKind::Yield(expr) => check_expr_recursion(expr, target, has_recursion),
-        // Bypasses leaf node expressions that cannot contain nested expressions:
-        // IntLiteral, FloatLiteral, StringLiteral, BoolLiteral, Local, Global, RawBlock, DateLiteral, Tag
+        HirExprKind::DateFrom { value, format } => {
+            check_expr_recursion(value, target, has_recursion);
+            if let Some(f) = format {
+                check_expr_recursion(f, target, has_recursion);
+            }
+        }
         _ => {}
     }
 }
