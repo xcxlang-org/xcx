@@ -1,0 +1,128 @@
+array:i: internal_two_over_pi {
+    10680707, 7228996, 1387004, 2578385, 16069853, 12639074,
+    9804092, 4427841, 16666979, 11263675, 12935607, 2387514,
+    4345298, 14681673, 3074569, 13734428, 16653803, 1880361,
+    10960616, 8533493, 3062596, 8710556, 7349940, 6258241,
+    3772886, 3769171, 3798172, 8675211, 12450088, 3874808,
+    9961438, 366607, 15675153, 9132554, 7151469, 3571407,
+    2607881, 12013382, 4155038, 6285869, 7677882, 13102053,
+    15825725, 473591, 9065106, 15363067, 6271263, 9264392,
+    5636912, 4652155, 7056368, 13614112, 10155062, 1944035,
+    9527646, 15080200, 6658437, 6231200, 6832269, 16767104,
+    5075751, 3212806, 1398474, 7579849, 6349435, 12618859
+}
+
+func internal_sine_kernel(f: argument -> f) {
+    f: term = argument;
+    f: result = argument;
+    i: index = 1;
+    while (index < 14) do
+        term = -term * argument * argument / f(2 * index) / f(2 * index + 1);
+        f: next = result + term;
+        if (next == result) then break; end
+        result = next;
+        index = index + 1;
+    end
+    return result;
+}
+
+func internal_cosine_kernel(f: argument -> f) {
+    f: term = 1.0;
+    f: result = 1.0;
+    i: index = 1;
+    while (index < 14) do
+        term = -term * argument * argument / f(2 * index - 1) / f(2 * index);
+        f: next = result + term;
+        if (next == result) then break; end
+        result = next;
+        index = index + 1;
+    end
+    return result;
+}
+
+func internal_reduce_pio2(f: magnitude, array:f: reduced) {
+    if (magnitude <= 1048576.0) then
+        i: nearest = i(magnitude * 0.6366197723675814 + 0.5);
+        f: multiplier = f(nearest);
+        f: remainder = magnitude - multiplier * 1.570796326734125614166259765625;
+        remainder = remainder - multiplier * 0.000000000060771005063039659765955491366185015067458152770996;
+        remainder = remainder - multiplier * 0.000000000000000000002022266248711166455795995623655170701782;
+        remainder = remainder - multiplier * 0.000000000000000000000000000000084784276603688995699736537867096666450176868;
+        reduced.update(0, f(nearest % 4));
+        reduced.update(1, remainder);
+        return;
+    end
+    f: significand = magnitude;
+    i: exponent = 0;
+    while (significand >= 151115727451828646838272.0) do
+        significand = significand / 16777216.0;
+        exponent = exponent + 24;
+    end
+    while (significand >= 9007199254740992.0) do
+        significand = significand / 2.0;
+        exponent = exponent + 1;
+    end
+    while (significand < 4503599627370496.0) do
+        significand = significand * 2.0;
+        exponent = exponent - 1;
+    end
+    i: mantissa = i(significand);
+    array:i: digits {mantissa % 16777216, (mantissa / 16777216) % 16777216, mantissa / 281474976710656}
+    array:i: product;
+    i: index = 0;
+    while (index < 70) do
+        product.push(0);
+        index = index + 1;
+    end
+    index = 0;
+    while (index < 66) do
+        i: carry = 0;
+        i: digit_index = 0;
+        while (digit_index < 3) do
+            i: slot = index + digit_index;
+            i: total = product.get(slot)
+                + internal_two_over_pi.get(65 - index) * digits.get(digit_index) + carry;
+            product.update(slot, total % 16777216);
+            carry = total / 16777216;
+            digit_index = digit_index + 1;
+        end
+        product.update(index + 3, carry);
+        index = index + 1;
+    end
+    i: fractional_bits = 1584 - exponent;
+    i: word_index = fractional_bits / 24;
+    i: word_bits = fractional_bits % 24;
+    i: divisor = pow_i(2, word_bits);
+    i: quadrant = ((product.get(word_index) + product.get(word_index + 1) * 16777216) / divisor) % 4;
+    i: leading = product.get(word_index) % divisor;
+    b: round_up;
+    if (word_bits == 0) then
+        round_up = product.get(word_index - 1) >= 8388608;
+    else
+        round_up = leading >= divisor / 2;
+    end
+    product.update(word_index, leading);
+    if (round_up) then
+        quadrant = (quadrant + 1) % 4;
+        i: complement_carry = 1;
+        index = 0;
+        while (index < word_index) do
+            i: complemented = 16777215 - product.get(index) + complement_carry;
+            product.update(index, complemented % 16777216);
+            complement_carry = complemented / 16777216;
+            index = index + 1;
+        end
+        product.update(word_index, divisor - 1 - leading + complement_carry);
+    end
+    f: fraction = 0.0;
+    f: scale = 1.0 / f(divisor);
+    index = word_index;
+    while (index >= 0 AND scale != 0.0) do
+        fraction = fraction + f(product.get(index)) * scale;
+        scale = scale / 16777216.0;
+        index = index - 1;
+    end
+    if (round_up) then fraction = -fraction; end
+    reduced.update(0, f(quadrant));
+    reduced.update(1, fraction * 1.5707963267948966);
+}
