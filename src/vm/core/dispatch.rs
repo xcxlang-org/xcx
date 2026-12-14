@@ -16,7 +16,7 @@ impl Executor {
         locals: &mut [Value],
         vm_arc: &Arc<VM>,
     ) -> OpResult {
-        if matches!(kind, MethodKind::ToStr | MethodKind::ToJson) {
+        if matches!(kind, MethodKind::ToStr | MethodKind::ToJson | MethodKind::Type) {
             let res = match kind {
                 MethodKind::ToStr => {
                     let s = receiver.to_string();
@@ -26,6 +26,10 @@ impl Executor {
                     let json = crate::vm::utils::json::value_to_json(&receiver);
                     Value::from_json(Arc::new(crate::vm::object::JsonObj::new(json)))
                 }
+                MethodKind::Type => {
+                    let tname = receiver.type_name();
+                    Value::from_string(Arc::new(crate::vm::object::StringObj::new(tname.as_bytes().to_vec())))
+                }
                 _ => unreachable!(),
             };
             unsafe { locals[dst as usize].dec_ref(); }
@@ -34,9 +38,10 @@ impl Executor {
         }
 
         if !receiver.is_ptr() && !receiver.is_date() {
-            eprintln!("Method call on non-object receiver (tag {}, bits {:#x}, kind {:?}){}", receiver.tag, receiver.bits, kind, self.current_span_info(ip));
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            return OpResult::Halt;
+            return self.raise_runtime_error(
+                format!("R308: '{:?}' cannot be called on a {} value", kind, receiver.type_name()),
+                ip,
+            );
         }
 
         let tag = receiver.tag;
@@ -58,9 +63,10 @@ impl Executor {
             TAG_FIB  => self.handle_fiber_method(dst, receiver.as_fiber(), kind, args, names, ip, locals, vm_arc),
             TAG_ROW  => self.handle_row_method(dst, receiver.as_row(), kind, args, names, ip, locals, vm_arc),
             _ => {
-                eprintln!("Unknown receiver tag {} in method dispatch (kind {:?}){}", tag, kind, self.current_span_info(ip));
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                OpResult::Halt
+                self.raise_runtime_error(
+                    format!("Unknown receiver tag {} in method dispatch (kind {:?})", tag, kind),
+                    ip,
+                )
             }
         }
     }
@@ -76,8 +82,10 @@ impl Executor {
         vm_arc: &Arc<VM>,
     ) -> OpResult {
         if !receiver.is_ptr() {
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            return OpResult::Halt;
+            return self.raise_runtime_error(
+                format!("R308: '.{}()' cannot be called on a {} value", method_name, receiver.type_name()),
+                ip,
+            );
         }
 
         let tag = receiver.tag;
@@ -86,14 +94,17 @@ impl Executor {
             TAG_ROW  => self.handle_row_custom(dst, receiver.as_row(), n_bytes, ip, locals, vm_arc),
             TAG_JSON => self.handle_json_custom(dst, receiver.as_json(), n_bytes, args, ip, locals, vm_arc),
             TAG_DB   => {
-                let res = crate::vm::core::runtime_ops::RuntimeOps::get_member(receiver, method_name);
+                let res = crate::vm::core::runtime_ops::RuntimeOps::get_member(receiver, method_name)
+                    .unwrap_or(Value::from_bool(false));
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = res;
                 OpResult::Continue
             }
             _ => {
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                OpResult::Halt
+                self.raise_runtime_error(
+                    format!("Unknown receiver tag {} in custom method dispatch", tag),
+                    ip,
+                )
             }
         }
     }
