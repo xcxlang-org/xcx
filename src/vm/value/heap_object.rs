@@ -1,13 +1,12 @@
 use std::sync::Arc;
 use parking_lot::RwLock;
 use crate::vm::object::{
-    TableObj, SetObj, FiberObj, RowObj, DatabaseObj, StringObj, ArrayObj, MapObj, JsonObj, FunctionObj, BoolArrayObj
+    TableObj, SetObj, FiberObj, RowObj, DatabaseObj, StringObj, ArrayObj, MapObj, JsonObj, BoolArrayObj
 };
 use super::value::Value;
 use super::nan_boxing::*;
 use super::tag::*;
 
-// --- Constructors ---
 
 pub fn from_string(s: Arc<StringObj>)           -> Value { Value::pack_ptr(Arc::into_raw(s), TAG_STR) }
 pub fn from_array(a: Arc<RwLock<ArrayObj>>)     -> Value { Value::pack_ptr(Arc::into_raw(a), TAG_ARR) }
@@ -18,15 +17,22 @@ pub fn from_table(t: Arc<RwLock<TableObj>>)     -> Value { Value::pack_ptr(Arc::
 pub fn from_json(j: Arc<JsonObj>)               -> Value { Value::pack_ptr(Arc::into_raw(j), TAG_JSON) }
 pub fn from_fiber(f: Arc<RwLock<FiberObj>>)     -> Value { Value::pack_ptr(Arc::into_raw(f), TAG_FIB) }
 pub fn from_db(d: Arc<DatabaseObj>)             -> Value { Value::pack_ptr(Arc::into_raw(d), TAG_DB) }
-pub fn from_function_ptr(f: Arc<FunctionObj>)   -> Value { Value::pack_ptr(Arc::into_raw(f), TAG_FUNC_PTR) }
+pub fn from_mail(mail: Arc<crate::vm::object::MailObj>) -> Value { Value::pack_ptr(Arc::into_raw(mail), TAG_MAIL) }
+
+pub fn as_mail(value: &Value) -> Arc<crate::vm::object::MailObj> {
+    assert!(value.is_mail());
+    unsafe {
+        let pointer = value.unpack_ptr::<crate::vm::object::MailObj>();
+        Arc::increment_strong_count(pointer);
+        Arc::from_raw(pointer)
+    }
+}
 pub fn from_row(r: Arc<RowObj>)                 -> Value { Value::pack_ptr(Arc::into_raw(r), TAG_ROW) }
 
-/// Date is stored inline: bits = timestamp in ms, tag = TAG_DATE.
 pub fn from_date(ts: i64) -> Value {
     Value { bits: ts as u64, tag: TAG_DATE }
 }
 
-// --- Accessors ---
 
 pub fn as_string(val: &Value) -> Arc<StringObj> {
     debug_assert!(val.is_string(), "Expected String, found {:?}", val.tag());
@@ -135,25 +141,11 @@ pub fn as_db(val: &Value) -> Arc<DatabaseObj> {
     }
 }
 
-pub fn as_function(val: &Value) -> Arc<FunctionObj> {
-    debug_assert_eq!(val.tag, TAG_FUNC_PTR, "Expected FunctionPtr, found tag={}", val.tag);
-    unsafe {
-        let p = val.unpack_ptr::<FunctionObj>();
-        let arc: Arc<FunctionObj> = Arc::from_raw(p);
-        let cl = arc.clone();
-        std::mem::forget(arc);
-        cl
-    }
-}
-
-/// Date: bits field IS the timestamp in milliseconds.
 pub fn as_date(val: &Value) -> i64 {
     debug_assert_eq!(val.tag, TAG_DATE, "Expected Date");
     val.bits as i64
 }
 
-/// Function stored with a heap pointer: return the chunk index from the raw ptr (NOT supported as inline).
-/// For inline function index (TAG_FUNC with no heap ptr), use val.bits as u32.
 pub fn as_function_idx(val: &Value) -> u32 {
     val.bits as u32
 }
@@ -173,9 +165,6 @@ pub fn to_string(val: &Value) -> String {
             String::from_utf8_lossy(&b.data).into_owned()
         }
         TAG_JSON  => {
-            // Always serialize fresh: json trees are mutated in place through
-            // child views, so no wrapper-level cache can know when the tree
-            // changed.
             let arc = as_json(val);
             let capacity = match &arc.root {
                 crate::vm::object::JsonVal::Array(a) => a.read().len() * 64,
@@ -229,7 +218,8 @@ pub fn to_string(val: &Value) -> String {
             let arc = as_table(val);
             format!("Table(rows: {})", arc.read().rows.len())
         }
-        TAG_FUNC | TAG_FUNC_PTR => "Function".to_string(),
+        TAG_FUNC   => "Function".to_string(),
+        TAG_MAIL   => "Mail".to_string(),
         TAG_ROW   => format!("Row({})", as_row(val).row_idx),
         TAG_FIB   => {
             let arc = as_fiber(val);
@@ -254,6 +244,7 @@ pub fn to_sql_value(val: &Value) -> rusqlite::types::Value {
             TAG_INT   => rusqlite::types::Value::Integer(val.bits as i64),
             TAG_FLOAT => rusqlite::types::Value::Real(unpack_float_bits(val.bits)),
             TAG_BOOL  => rusqlite::types::Value::Integer(if val.bits != 0 { 1 } else { 0 }),
+            TAG_DATE  => rusqlite::types::Value::Text(crate::runtime::builtin::date::sql::format_date(val.as_date())),
             _ => rusqlite::types::Value::Null,
         }
     }
