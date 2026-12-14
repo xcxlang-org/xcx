@@ -1,0 +1,18 @@
+include "../src/project/lock.xcx";
+
+json: test_lock_document <<< {} >>>;
+json: test_dependency_spec = paxDependency("signal_vault", "0.1.0");
+json: test_missing_entry = paxLockEntry(test_lock_document, "signal_vault");
+if (test_missing_entry.type() != "null" OR paxLockMatches(test_missing_entry, test_dependency_spec)) then
+    halt.fatal @code 7 >! "A missing lock entry must not match a dependency";
+end
+
+s: test_digest = crypto.hash("fixture", "sha256");
+json: test_resolved_entry = paxResolvedPackage(test_dependency_spec, "0.1.0", "https://example.com/signal_vault.zip", test_digest, 1868, "zip");
+test_lock_document.set("signal_vault", test_resolved_entry);
+json: test_saved_entry = paxLockEntry(test_lock_document, "signal_vault");
+if (NOT paxLockMatches(test_saved_entry, test_dependency_spec) OR paxManifestField(test_saved_entry, "version") != "0.1.0") then
+    halt.fatal @code 7 >! "A recorded lock entry must keep its resolved dependency";
+end
+
+>! "PAX lock entry checks passed";

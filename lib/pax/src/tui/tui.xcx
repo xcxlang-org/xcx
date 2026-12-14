@@ -1,0 +1,387 @@
+include "../config/config.xcx";
+include "../ui/ui.xcx";
+include "../ui/help.xcx";
+include "../parser/parser.xcx";
+include "../registry/registry.xcx";
+include "../project/project.xcx";
+include "../upgrade/upgrade.xcx";
+
+const s: TUI_CLEAR_SCREEN = "\x1b[2J\x1b[H";
+const i: TUI_HELP_PAGE_ROWS = 12;
+
+--- Terminal UI: an interactive front layer over the PAX core. Started
+--- by `xcx pax` with no command when the terminal supports raw mode;
+--- every screen action maps 1:1 to a CLI command. While an action runs,
+--- the UI suspends (normal terminal mode) so the command's own output
+--- prints untouched, then the frame redraws. Search is TUI-native: the
+--- results render as a navigable list and ENTER opens a details view
+--- built from the registry search payload.
+
+bool: tuiProbeOk = false;
+--- Last registry search response and the selected row (search/details
+--- screens read these; tuiSearchFetch fills them).
+json: tuiSearchResults;
+i: tuiSearchSel = 0;
+s: tuiSearchQuery = "";
+
+--- Probes raw-mode availability. `.terminal !raw` raises R440
+--- (halt.error) when the console is redirected or unavailable — the
+--- recovery arm turns that into a plain `false`.
+fiber tui_probe() {
+    .terminal !raw;
+    .terminal !normal;
+    tuiProbeOk = true;
+on halt.error as e;
+    tuiProbeOk = false;
+end
+}
+
+func tuiAvailable(-> bool) {
+    fiber: p = tui_probe();
+    p.run();
+    return tuiProbeOk;
+}
+
+func tuiSuspend() {
+    uiAnimSet(false);
+    .terminal !write TUI_CLEAR_SCREEN;
+    .terminal !cursor on;
+    .terminal !normal;
+}
+
+func tuiResume() {
+    .terminal !raw;
+    uiAnimSet(uiAnimationEnabled());
+    .terminal !cursor off;
+}
+
+func tuiClipRow(str: row -> str) {
+    if (row.length > 70) then
+        return row.slice(0, 70);
+    end
+    return row;
+}
+
+func tuiFrame(array:str: rows, str: status -> str) {
+    str: frame = TUI_CLEAR_SCREEN;
+    for r in rows do
+        frame = frame + tuiClipRow(r) + "\r\n";
+    end
+    return frame + "\r\n" + uiDim(tuiClipRow(status));
+}
+
+func tuiDraw(array:str: rows, str: status) {
+    .terminal !write tuiFrame(rows, status);
+}
+
+--- Installed packages in the project's `lib/`, "name vVersion" each.
+func tuiInstalledRows(-> array:str) {
+    array:str: rows;
+    if (NOT store.exists("lib")) then
+        rows.push(uiDim("  no packages installed"));
+        return rows;
+    end
+    array:str: items = store.list("lib");
+    for item in items do
+        str: pp = "lib/" + item;
+        if (store.isDir(pp)) then
+            str: manifest = pp + "/" + PAX_MANIFEST;
+            if (store.exists(manifest)) then
+                json: cfg = paxReadManifest(store.read(manifest), manifest, 4);
+                json: meta = cfg.get("package");
+                rows.push("  " + paxManifestField(meta, "name") + "  v" + paxManifestField(meta, "version"));
+            else
+                rows.push("  " + item);
+            end
+        end
+    end
+    if (rows.size() == 0) then
+        rows.push(uiDim("  no packages installed"));
+    end
+    return rows;
+}
+
+func tuiMenuRows(int: sel -> array:str) {
+    array:str: rows;
+    rows.push(uiHead("PAX - package manager"));
+    rows.push("");
+    array:str: items {"Installed packages", "Install project dependencies", "Add package", "Search registry", "Check for updates", "Help", "Quit"}
+    int: i = 0;
+    for it in items do
+        str: marker = "  ";
+        if (i == sel) then marker = uiCyan("> "); end
+        rows.push(marker + it);
+        i = i + 1;
+    end
+    return rows;
+}
+
+func tuiRowCount(str: screen, int: helpPages -> int) {
+    if (screen == "menu") then return 7; end
+    if (screen == "help") then return helpPages; end
+    if (screen == "installed") then
+        array:str: rows = tuiInstalledRows();
+        return rows.size();
+    end
+    if (screen == "search") then return tuiSearchResults.size(); end
+    return 1;
+}
+
+func tuiHelpPage(array:s: helpRows, i: page -> array:s) {
+    i: first = page * TUI_HELP_PAGE_ROWS;
+    i: last = first + TUI_HELP_PAGE_ROWS;
+    if (last > helpRows.size()) then last = helpRows.size(); end
+    return helpRows.slice(first, last);
+}
+
+--- Queries the registry for a package name. Fills `tuiSearchResults`;
+--- returns false when the network call or the payload shape failed.
+func tuiSearchFetch(str: q -> bool) {
+    json: resp = paxRegistryGet(paxSearchRoute(q));
+    if (NOT resp.ok) then return false; end
+    s: body = s(resp.body);
+    if (NOT body.startsWith("[")) then return false; end
+    tuiSearchResults = resp.body;
+    return true;
+}
+
+--- Result list: `name  vX  by author`, one row per hit, a 12-row window
+--- sliding with the selector.
+func tuiSearchRows(int: sel -> array:str) {
+    array:str: rows;
+    rows.push(uiHead("Search: " + tuiSearchQuery));
+    rows.push("");
+    i: sz = tuiSearchResults.size();
+    i: start = 0;
+    if (sel > 11) then start = sel - 11; end
+    i: ri = start;
+    while (ri < sz AND ri < start + 12) do
+        json: res = tuiSearchResults.get(ri);
+        s: n; res.bind("name", n);
+        s: v; res.bind("version", v);
+        s: a; res.bind("author_name", a);
+        str: marker = "  ";
+        if (ri == sel) then marker = "> "; end
+        rows.push(marker + n + "  v" + v + "  by " + a);
+        ri = ri + 1;
+    end
+    return rows;
+}
+
+--- Details of the selected result: identity, author, wrapped
+--- description, and the counters the search payload carries.
+func tuiDetailRows(-> array:str) {
+    array:str: rows;
+    json: res = tuiSearchResults.get(tuiSearchSel);
+    s: n; res.bind("name", n);
+    s: v; res.bind("version", v);
+    s: a; res.bind("author_name", a);
+    s: d; res.bind("description", d);
+    s: upd; res.bind("updated_at", upd);
+    i: dl; res.bind("downloads_count", dl);
+    i: stars; res.bind("star_count", stars);
+    rows.push(uiHead(n + "  v" + v));
+    rows.push("  by " + a + "   updated " + upd);
+    rows.push("");
+    while (d.length > 0) do
+        i: cut = 64;
+        if (d.length < cut) then cut = d.length; end
+        rows.push("  " + d.slice(0, cut));
+        d = d.slice(cut, d.length);
+    end
+    rows.push("");
+    rows.push(uiDim("  downloads: " + str(dl) + "   stars: " + str(stars)));
+    return rows;
+}
+
+--- Single-line text input in raw mode: printable characters append,
+--- BACKSPACE erases, ENTER confirms, ESC returns an empty string.
+func tuiInputLine(str: prompt -> str) {
+    str: buf = "";
+    bool: done = false;
+    while (NOT done) do
+        array:str: rows;
+        rows.push(uiHead(prompt));
+        rows.push("  > " + buf + "_");
+        rows.push("");
+        rows.push(uiDim("  ENTER: confirm   ESC: cancel"));
+        tuiDraw(rows, "");
+        str: k = input.key() @wait;
+        match k
+            when "KEY_CTRL_C"
+                buf = "";
+                done = true;
+            when "ENTER" done = true;
+            when "ESC"
+                buf = "";
+                done = true;
+            when "BACKSPACE"
+                if (buf.length > 0) then
+                    buf = buf.slice(0, buf.length - 1);
+                end
+            else
+                if (k.length == 1) then
+                    buf = buf + k;
+                end
+        end
+    end
+    return buf;
+}
+
+func tuiPauseForkey() {
+    >! "";
+    >! uiDim("Press any key to return...");
+    --- The pause runs while the UI is suspended (normal mode), and the
+    --- blocking key read requires raw mode — re-enter it without erasing
+    --- the action output (the mode switch flushes the pending lines).
+    .terminal !raw;
+    input.key() @wait;
+}
+
+func tuiRun() {
+    tuiResume();
+
+    str: screen = "menu";
+    str: status = "arrows: navigate   ENTER: select   ESC: back/quit";
+    int: sel = 0;
+    bool: running = true;
+    array:s: helpRows;
+    i: helpPages = 0;
+
+    while (running) do
+        if (screen == "menu") then
+            tuiDraw(tuiMenuRows(sel), status);
+        elif (screen == "installed") then
+            tuiDraw(tuiInstalledRows(), status);
+        elif (screen == "search") then
+            tuiDraw(tuiSearchRows(sel), "ENTER: details   ESC: back");
+        elif (screen == "details") then
+            tuiDraw(tuiDetailRows(), "ESC: back");
+        elif (screen == "help") then
+            tuiDraw(tuiHelpPage(helpRows, sel), "Page " + s(sel + 1) + "/" + s(helpPages) + "   UP/DOWN: page   ESC: back");
+        end
+
+        str: k = input.key() @wait;
+        match k
+            when "KEY_CTRL_C"
+                running = false;
+            when "UP"
+                if (sel > 0) then sel = sel - 1; end
+            when "DOWN"
+                if (sel < tuiRowCount(screen, helpPages) - 1) then sel = sel + 1; end
+            when "ESC"
+                if (screen == "menu") then
+                    running = false;
+                elif (screen == "search") then
+                    screen = "menu";
+                    sel = 2;
+                elif (screen == "details") then
+                    screen = "search";
+                elif (screen == "help") then
+                    screen = "menu";
+                    sel = 5;
+                else
+                    screen = "menu";
+                    sel = 0;
+                end
+            when "ENTER"
+                if (screen == "menu") then
+                    match sel
+                        when 0
+                            screen = "installed";
+                            sel = 0;
+                        when 1
+                            .terminal !write TUI_CLEAR_SCREEN;
+                            array:s: inArgs;
+                            inArgs.push("xcx");
+                            inArgs.push("pax");
+                            inArgs.push("install");
+                            paxInstall(inArgs);
+                            tuiPauseForkey();
+                            tuiResume();
+                        when 2
+                            str: name = tuiInputLine("Add package (name, author/name or URL):");
+                            if (name != "") then
+                                .terminal !write TUI_CLEAR_SCREEN;
+                                array:s: addArgs;
+                                addArgs.push("xcx");
+                                addArgs.push("pax");
+                                addArgs.push("add");
+                                addArgs.push(name);
+                                paxAdd(addArgs);
+                                tuiPauseForkey();
+                                tuiResume();
+                            end
+                        when 3
+                            str: query = tuiInputLine("Search registry for:");
+                            if (query != "") then
+                                tuiSearchQuery = query;
+                                tuiSearchSel = 0;
+                                sel = 0;
+                                array:str: busy;
+                                busy.push(uiHead("Searching registry for '" + query + "'..."));
+                                tuiDraw(busy, "");
+                                if (tuiSearchFetch(query)) then
+                                    if (tuiSearchResults.size() == 0) then
+                                        tuiSuspend();
+                                        >! uiDim("No matches for '" + query + "'.");
+                                        tuiPauseForkey();
+                                        tuiResume();
+                                    else
+                                        screen = "search";
+                                    end
+                                else
+                                    tuiSuspend();
+                                    >! uiFail("Registry unreachable for '" + query + "'.");
+                                    tuiPauseForkey();
+                                    tuiResume();
+                                end
+                            end
+                        when 4
+                            .terminal !write TUI_CLEAR_SCREEN;
+                            array:s: upArgs;
+                            upArgs.push("xcx");
+                            upArgs.push("pax");
+                            upArgs.push("upgrade");
+                            upArgs.push("xcx");
+                            upArgs.push("--check");
+                            paxUpgrade(upArgs);
+                            tuiPauseForkey();
+                            tuiResume();
+                        when 5
+                            helpRows = paxHelpRows();
+                            helpPages = (helpRows.size() + TUI_HELP_PAGE_ROWS - 1) / TUI_HELP_PAGE_ROWS;
+                            screen = "help";
+                            sel = 0;
+                        when 6
+                            running = false;
+                        else
+                            running = false;
+                    end
+                elif (screen == "installed") then
+                    screen = "menu";
+                    sel = 0;
+                elif (screen == "search") then
+                    tuiSearchSel = sel;
+                    screen = "details";
+                end
+        end
+    end
+
+    tuiSuspend();
+}
+
+func tuiSelfTest() {
+    tuiResume();
+    int: frames = 0;
+    int: drawnBytes = 0;
+    while (frames < 30) do
+        str: frame = tuiFrame(tuiMenuRows(frames % 6), "");
+        .terminal !write frame;
+        drawnBytes = drawnBytes + frame.length;
+        frames = frames + 1;
+        @wait 50;
+    end
+    tuiSuspend();
+    >! "SELFTEST: frames=" + str(frames) + " bytes=" + str(drawnBytes);
+}

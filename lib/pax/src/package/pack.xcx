@@ -1,0 +1,64 @@
+include "files.xcx";
+
+func paxPackReservedPath(s: path -> b) {
+    for component in path.split("/") do
+        s: part = component.lower();
+        if (part == ".env" OR part.startsWith(".env.") OR part == ".pax_token" OR part == ".pax_config"
+            OR part == ".pax-installed" OR part == "pax.lock" OR part == PAX_LEGACY_MANIFEST) then
+            return true;
+        end
+    end
+    return false;
+}
+
+func paxPackPaths(json: metadata -> array:s) {
+    if (NOT metadata.exists("files")) then
+        paxFail(2, "[package].files is required for pack.");
+    end
+    json: declared = metadata.get("files");
+    if (declared.size() == 0) then
+        paxFail(2, "[package].files must contain at least one path.");
+    end
+
+    array:s: selected;
+    selected.push(PAX_MANIFEST);
+    for index in 0 to (declared.size() - 1) do
+        s: path = paxManifestField(declared, s(index));
+        if (NOT paxPackagePath(path) OR paxPackReservedPath(path)) then
+            paxFail(2, "Invalid package path: " + path);
+        end
+        if (path.lower() == PAX_MANIFEST) then
+            paxFail(2, "project.toml is added automatically.");
+        end
+        if (selected.contains(path)) then
+            paxFail(2, "Duplicate package path: " + path);
+        end
+        selected.push(path);
+    end
+
+    s: entry = paxManifestField(metadata, "main");
+    if (entry != "" AND (entry == PAX_MANIFEST OR NOT selected.contains(entry))) then
+        paxFail(2, "[package].main must be listed in [package].files.");
+    end
+    return selected;
+}
+
+func paxPack(array:s: args) {
+    if (args.size() != 3) then paxFail(2, "Usage: xcx pax pack"); end
+    json: metadata = paxOpenProject().get("package");
+    array:s: selected = paxPackPaths(metadata);
+    s: name = paxManifestField(metadata, "name");
+    s: version = paxManifestField(metadata, "version");
+    s: output = "pax-" + name + "-" + version + ".zip";
+
+    if (store.exists(output)) then paxFail(1, "Archive already exists: " + output); end
+    if (NOT store.zipFiles(selected, output)) then
+        paxFail(1, "Could not create " + output + ". Check the listed files and destination.");
+    end
+
+    i: size = store.size(output);
+    s: digest = crypto.hash(store.read(output), "sha256");
+    >! uiOk("Created " + output);
+    >! "Size: " + s(size) + " bytes";
+    >! "SHA-256: " + digest;
+}

@@ -1,0 +1,56 @@
+include "../manifest/manifest.xcx";
+
+func paxTestCollect(array:s: files, s: single) {
+    if (single != "") then
+        if (NOT store.exists(single)) then
+            paxFail(6, "Test file " + single + " not found.");
+        end
+        files.push(single);
+        return;
+    end
+    if (NOT store.exists("tests/")) then
+        paxFail(2, "No tests found (expected tests/*.xcx or an explicit test file path).");
+    end
+    array:s: entries = store.list("tests/");
+    for p in entries do
+        s: full = "tests/" + p;
+        if (NOT store.isDir(full) AND full.endsWith(".xcx")) then files.push(full); end
+    end
+    if (files.size() == 0) then
+        paxFail(2, "No tests found (expected tests/*.xcx or an explicit test file path).");
+    end
+}
+
+func paxTestRunOne(s: file -> bool) {
+    return (.terminal !run file) != false;
+}
+
+func paxTest(array:s: args) {
+    paxOpenProject();
+    s: single = "";
+    if (args.size() > 3) then single = args.get(3); end
+    array:s: files;
+    paxTestCollect(files, single);
+
+    >! "Running " + str(files.size()) + " test(s)...";
+    i: passed = 0;
+    i: failed = 0;
+    i: t = 0;
+    while (t < files.size()) do
+        s: file = files.get(t);
+        >! "[" + str(t + 1) + "/" + str(files.size()) + "] " + file;
+        if (paxTestRunOne(file)) then
+            passed = passed + 1;
+            >! uiOk("ok");
+        else
+            failed = failed + 1;
+            >! uiFail("FAILED");
+        end
+        t = t + 1;
+    end
+
+    if (failed > 0) then
+        paxFail(5, "Test summary: " + str(passed) + " passed, " + str(failed) + " failed.");
+    end
+    >! uiOk("Test summary: " + str(passed) + " passed, 0 failed.");
+}

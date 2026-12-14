@@ -1,0 +1,84 @@
+include "../tui/tui.xcx";
+
+func paxDemo() {
+    if (NOT tuiAvailable()) then
+        >! "Developer demo needs an interactive console (raw mode).";
+        return;
+    end
+    uiAnimSet(true);
+    .terminal !raw;
+    .terminal !cursor off;
+    .terminal !clear;
+
+    >! uiCyan("╔═══════════════════════════════════");
+    >! uiCyan("║  ") + uiHead("PAX developer demo") + uiDim("  —  every number below is real");
+    >! uiCyan("╚═══════════════════════════════════");
+    >! "";
+
+    >! uiSection("color inventory");
+    >! uiOk("success line (real ✓ glyph)");
+    >! uiFail("failure line (real ✗ glyph)");
+    >! uiWarn("warning line (real • glyph)");
+    >! uiHead("heading line");
+    >! uiDim("dimmed line");
+    >! "";
+    >! uiCyan(uiBar(0, 4, 30));
+    >! uiCyan(uiBar(1, 4, 30));
+    >! uiCyan(uiBar(2, 4, 30));
+    >! uiCyan(uiBar(3, 4, 30));
+    >! uiCyan(uiBar(4, 4, 30));
+    >! "";
+
+    >! uiSection("spinner — 12 real frames");
+    i: n = 0;
+    while (n < 12) do
+        .terminal !write "\r  " + uiCyan(uiSpin(n)) + " " + uiDim("rotating (" + str(n + 1) + "/12)") + "\x1b[K";
+        @wait 90;
+        n = n + 1;
+    end
+    .terminal !write "\r\x1b[K";
+    >! uiOk("spinner completed");
+    >! "";
+
+    >! uiSection("real install — live registry fetch, per-file bar");
+    --- The install/cleanup cycle runs inside a demo sandbox, never in
+    --- the surrounding project's lib/ — the demo is destructive by
+    --- design (a real store.delete at the end) and must only ever
+    --- touch its own directory.
+    store.mkdir("temp/pax_demo/");
+    json: res = fetchPackageInto("mathlib@4.2.0", false, "temp/pax_demo/lib/");
+    if (res.ok) then
+        >! uiOk("verified on disk: " + uiBytes(store.size("temp/pax_demo/lib/mathlib/src/math.xcx")));
+        >! uiSection("real cleanup — store.delete");
+        store.delete("temp/pax_demo");
+        if (store.exists("temp/pax_demo")) then
+            >! uiFail("cleanup failed: temp/pax_demo still present");
+        else
+            >! uiOk("temp/pax_demo removed for real");
+        end
+    else
+        >! uiFail("install failed (registry unreachable?)");
+    end
+    >! "";
+
+    >! uiSection("real upgrade check — live GitHub");
+    array:s: upArgs;
+    upArgs.push("xcx");
+    upArgs.push("pax");
+    upArgs.push("upgrade");
+    upArgs.push("xcx");
+    upArgs.push("--check");
+    paxUpgrade(upArgs);
+    >! "";
+
+    >! uiCyan("╔═══════════════════════════════════");
+    >! uiCyan("║  ") + uiHead("Demo complete");
+    >! uiCyan("╚═══════════════════════════════════");
+    >! uiDim("Every number came from real work: live fetch, real file writes, live GitHub query.");
+    if (input.ready()) then
+        str: anyKey = input.key() @wait;
+    end
+    .terminal !cursor on;
+    .terminal !normal;
+    .terminal !clear;
+}

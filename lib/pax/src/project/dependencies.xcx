@@ -1,0 +1,100 @@
+include "lock.xcx";
+include "../manifest/write.xcx";
+
+func paxInstallDeclared(json: deps, s: selected, bool: refresh) {
+    if (selected != "" AND NOT deps.exists(selected)) then paxFail(6, selected + " is not a project dependency."); end
+    json: lock = paxLoadLock();
+    array:s: names = deps.keys();
+    for name in names do
+        if (selected == "" OR selected == name) then
+            paxInstallDependency(paxDependency(name, paxManifestField(deps, name)), lock, refresh);
+        end
+    end
+}
+
+func paxInstall(array:s: args) {
+    if (args.size() == 3) then
+        json: manifest = paxOpenProject();
+        paxInstallDeclared(manifest.get("dependencies"), "", false);
+        >! uiOk("Installation complete.");
+        return;
+    end
+    if (args.size() < 5 OR args.get(3) != "--global") then
+        paxFail(2, "Usage: xcx pax install [--global <package> ...]");
+    end
+    s: installDir = getInstallDir();
+    if (installDir == "") then paxFail(6, "Could not determine the XCX installation directory."); end
+    i: index = 4;
+    while (index < args.size()) do
+        fetchPackageInto(args.get(index), false, installDir + "/lib/");
+        index = index + 1;
+    end
+    >! uiOk("Global installation complete.");
+}
+
+func paxUpdate(array:s: args) {
+    if (args.size() > 4) then paxFail(2, "Usage: xcx pax update [package]"); end
+    s: selected = "";
+    if (args.size() == 4) then selected = args.get(3); end
+    json: manifest = paxOpenProject();
+    paxInstallDeclared(manifest.get("dependencies"), selected, true);
+    >! uiOk("Update complete.");
+}
+
+func paxAdd(array:s: args) {
+    if (args.size() != 4) then paxFail(2, "Usage: xcx pax add <package>"); end
+    json: manifest = paxOpenProject();
+    json: dependency = paxParseReference(args.get(3), false);
+    s: name = paxManifestField(dependency, "name");
+    s: requirement = paxManifestField(dependency, "requirement");
+    s: text = paxEditDependency(store.read(PAX_MANIFEST), name, requirement);
+    paxReadManifest(text, PAX_MANIFEST, 2);
+    paxInstallDependency(dependency, paxLoadLock(), false);
+    if (NOT store.write(PAX_MANIFEST, text)) then paxFail(1, "Could not update " + PAX_MANIFEST); end
+    >! uiOk("Added " + name + " to " + PAX_MANIFEST);
+}
+
+func paxRemove(array:s: args) {
+    if (args.size() != 4) then paxFail(2, "Usage: xcx pax remove <package>"); end
+    s: name = args.get(3);
+    json: manifest = paxOpenProject();
+    json: deps = manifest.get("dependencies");
+    if (NOT deps.exists(name)) then paxFail(6, name + " is not a project dependency."); end
+    s: path = "lib/" + name;
+    json: lock = paxLoadLock();
+    json: entry = paxLockEntry(lock, name);
+    bool: recorded = entry.type() == "json";
+    s: previous = "";
+    if (recorded) then previous = paxManifestField(entry, "file"); end
+    if (store.exists(path + "/" + PAX_INSTALLED) OR previous == path OR previous == path + "/") then
+        if (store.exists(path) AND NOT store.delete(path)) then paxFail(1, "Could not remove " + path); end
+    end
+    if (recorded) then
+        lock.delete(name);
+        paxSaveLock(lock);
+    end
+    if (NOT store.write(PAX_MANIFEST, paxEditDependency(store.read(PAX_MANIFEST), name, ""))) then
+        paxFail(1, "Could not update " + PAX_MANIFEST);
+    end
+    >! uiOk("Removed " + name + " from " + PAX_MANIFEST);
+}
+
+func paxOutdated(array:s: args) {
+    if (args.size() != 3) then paxFail(2, "Usage: xcx pax outdated"); end
+    json: manifest = paxOpenProject();
+    json: deps = manifest.get("dependencies");
+    json: lock = paxLoadLock();
+    array:s: names = deps.keys();
+    for name in names do
+        json: dependency = paxDependency(name, paxManifestField(deps, name));
+        if (paxManifestField(dependency, "source") == "file") then continue; end
+        json: entry = paxLockEntry(lock, name);
+        dependency.set("version", "");
+        json: latest = paxResolvePackage(dependency);
+        s: remote = paxManifestField(latest, "version");
+        s: installed = "";
+        if (entry.type() == "json") then installed = paxManifestField(entry, "version"); end
+        if (installed == "") then installed = "uninstalled"; end
+        if (remote != installed) then >! name + "  " + installed + " -> " + remote; end
+    end
+}

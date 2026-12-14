@@ -1,0 +1,42 @@
+include "files.xcx";
+include "../parser/parser.xcx";
+
+func paxLegacyFiles(s: archive, s: root -> bool) {
+    json: payload = json.parse(archive);
+    json: contents = payload;
+    if (payload.exists("files_list")) then contents = payload.get("files_list"); end
+    if (contents.exists("files_list")) then contents = contents.get("files_list"); end
+    if (contents.size() == 0) then return false; end
+
+    i: index = 0;
+    while (index < contents.size()) do
+        json: file = contents.get(index);
+        index = index + 1;
+        s: path = paxManifestField(file, "path").replace("\\", "/");
+        if (path.startsWith("./")) then path = path.slice(2, path.length); end
+        if (NOT paxPackagePath(path) OR NOT file.exists("content") OR store.exists(root + path)) then return false; end
+        if (NOT store.write(root + path, paxManifestField(file, "content"))) then return false; end
+    end
+    return true;
+}
+
+func paxPackageFileSelection(s: root, s: expectedVersion -> json) {
+    if (store.exists(root + PAX_MANIFEST)) then
+        json: manifest = paxReadManifest(store.read(root + PAX_MANIFEST), root + PAX_MANIFEST, 4);
+        json: metadata = manifest.get("package");
+        if (paxManifestField(metadata, "version") != expectedVersion) then
+            paxFail(4, "ZIP manifest version does not match " + expectedVersion);
+        end
+        return metadata.get("files");
+    end
+    if (store.exists(root + PAX_LEGACY_MANIFEST)) then
+        json: manifest = parsePax(store.read(root + PAX_LEGACY_MANIFEST));
+        s: version = paxManifestField(manifest, "version");
+        if (version != "" AND version != expectedVersion) then
+            paxFail(4, "Legacy package manifest version does not match " + expectedVersion);
+        end
+        return manifest.get("files");
+    end
+    json: empty <<< [] >>>;
+    return empty;
+}

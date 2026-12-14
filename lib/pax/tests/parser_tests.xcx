@@ -1,0 +1,110 @@
+--- Parser test battery for the `project.pax` format module.
+--- Self-asserting: every check prints `[N] PASS` or `[N] FAIL`, the
+--- final line prints the suite verdict. Run from anywhere — paths are
+--- not touched, all inputs are inline.
+
+include "../src/parser/parser.xcx";
+
+int: passed = 0;
+int: failed = 0;
+
+func check(str: label, b: ok) {
+    if (ok) then
+        passed = passed + 1;
+        >! "[" + str(passed + failed) + "] PASS " + label;
+    else
+        failed = failed + 1;
+        >! "[" + str(passed + failed) + "] FAIL " + label;
+    end
+}
+
+--- 1. Full valid document: scalars, multi-line list, inline list.
+str: doc1 = "---\nPAX Project Configuration\n*---\n/\n";
+doc1 = doc1 + "    name        :: \"sample\",\n";
+doc1 = doc1 + "    version     :: \"1.2.3\",\n";
+doc1 = doc1 + "    author      :: \"alice\",\n";
+doc1 = doc1 + "    description :: \"does things\",\n";
+doc1 = doc1 + "    main        :: \"src/alt.xcx\",\n";
+doc1 = doc1 + "    tags  :: [\"a\", \"b\"],\n";
+doc1 = doc1 + "    files :: [\n        \"src/alt.xcx\"\n    ],\n";
+doc1 = doc1 + "    deps  :: [\n        \"left@1.0.0\",\n        \"org/right@latest\"\n    ]\n/\n";
+
+json: c1 = parsePax(doc1);
+str: c1name; c1.bind("name", c1name);
+str: c1ver; c1.bind("version", c1ver);
+str: c1main; c1.bind("main", c1main);
+array:str: c1deps = c1.get("deps");
+array:str: c1tags = c1.get("tags");
+
+check("scalars parsed", c1name == "sample" AND c1ver == "1.2.3" AND c1main == "src/alt.xcx");
+check("multiline deps parsed", c1deps.size() == 2 AND c1deps.get(0) == "left@1.0.0" AND c1deps.get(1) == "org/right@latest");
+check("inline tags parsed", c1tags.size() == 2 AND c1tags.get(0) == "a" AND c1tags.get(1) == "b");
+
+--- 2. A value containing '---' survives (the old parser cut it).
+str: doc2 = "/\n    description :: \"cache---invalidation---layer\",\n/\n";
+json: c2 = parsePax(doc2);
+str: c2desc; c2.bind("description", c2desc);
+check("value containing --- intact", c2desc == "cache---invalidation---layer");
+
+--- 3. Inline comment after a value is stripped.
+str: doc3 = "/\n    name :: \"boxed\" --- trailing note\n/\n";
+json: c3 = parsePax(doc3);
+str: c3name; c3.bind("name", c3name);
+check("inline comment stripped", c3name == "boxed");
+
+--- 4. Duplicate key: the last occurrence wins.
+str: doc4 = "/\n    version :: \"1.0.0\",\n    version :: \"2.0.0\",\n/\n";
+json: c4 = parsePax(doc4);
+str: c4ver; c4.bind("version", c4ver);
+check("duplicate key keeps last", c4ver == "2.0.0");
+
+--- 5. Unknown field: warning only, parse continues.
+str: doc5 = "/\n    future_field :: \"x\",\n    name :: \"kept\",\n/\n";
+json: c5 = parsePax(doc5);
+str: c5name; c5.bind("name", c5name);
+check("unknown field ignored", c5name == "kept");
+
+--- 6. Malformed line: aborts with a line-numbered halt.error
+---    (caught by a recovery arm on a void fiber; arms cannot return,
+---    so the message travels through a global).
+str: halt_msg = "none";
+fiber malformed_case() {
+    str: bad = "/\n    name :: \"x\",\n    this line has no separator\n/\n";
+    json: c6 = parsePax(bad);
+    halt_msg = "";
+on halt.error as e;
+    halt_msg = e;
+end
+}
+
+fiber: mc = malformed_case();
+mc.run();
+check("malformed line raises parse halt", halt_msg HAS "parse error");
+
+--- 7. Round-trip: toPax(parsePax(x)) parses to the same values.
+json: c7a = parsePax(doc1);
+str: emitted = toPax(c7a);
+json: c7b = parsePax(emitted);
+str: c7name; c7b.bind("name", c7name);
+array:str: c7deps = c7b.get("deps");
+check("round-trip preserves values", c7name == "sample" AND c7deps.size() == 2 AND c7deps.get(0) == "left@1.0.0");
+
+--- 8. Empty inline list.
+str: doc8 = "/\n    deps :: [],\n    name :: \"e\",\n/\n";
+json: c8 = parsePax(doc8);
+array:str: c8deps = c8.get("deps");
+str: c8name; c8.bind("name", c8name);
+check("empty inline list", c8deps.size() == 0 AND c8name == "e");
+
+--- 9. Quoted value with :: inside stays one value.
+str: doc9 = "/\n    description :: \"shape :: usage\",\n/\n";
+json: c9 = parsePax(doc9);
+str: c9desc; c9.bind("description", c9desc);
+check("separator inside value intact", c9desc == "shape :: usage");
+
+>! "";
+if (failed == 0) then
+    >! "SUITE RESULT: PASS (" + str(passed) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + str(failed) + " of " + str(passed + failed) + " checks failed)";
+end

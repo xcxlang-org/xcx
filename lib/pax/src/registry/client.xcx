@@ -1,0 +1,37 @@
+include "../config/config.xcx";
+include "../manifest/manifest.xcx";
+
+func paxRegistryGet(s: route -> json) {
+    s: token = getToken();
+    map: headers {
+        schema = [s <-> s]
+        data = [EMPTY]
+    }
+    if (token != "") then headers.insert("X-PAX-TOKEN", token); end
+    net.request { url = getRegistryUrl() + route, headers = headers, timeout = 15000 } as reply;
+    return reply;
+}
+
+func paxHttpError(json: reply, s: operation, i: code) {
+    s: detail = paxManifestField(reply, "error");
+    if (reply.exists("body")) then
+        json: body = reply.get("body");
+        if (body.exists("message")) then detail = paxManifestField(body, "message"); end
+        if (body.exists("error")) then detail = paxManifestField(body, "error"); end
+    end
+    if (detail != "") then detail = ": " + detail; end
+    paxFail(code, operation + " (HTTP " + s(reply.status) + ")" + detail);
+}
+
+func paxRegistryPackageRoute(s: name -> s) {
+    return "api/packages/" + name;
+}
+
+func paxVersionQuery(s: version -> s) {
+    return "v=" + version.replace("+", "%2B");
+}
+
+func paxSearchRoute(s: query -> s) {
+    s: encoded = query.replace("%", "%25").replace("+", "%2B").replace("&", "%26").replace("#", "%23").replace(" ", "%20");
+    return "api/search?q=" + encoded;
+}

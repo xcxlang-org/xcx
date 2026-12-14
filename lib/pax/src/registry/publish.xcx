@@ -1,0 +1,57 @@
+include "client.xcx";
+include "../package/github.xcx";
+
+func paxPublish(array:s: args) {
+    bool: dryRun = false;
+    s: tag = "";
+    i: index = 3;
+    while (index < args.size()) do
+        s: option = args.get(index);
+        index = index + 1;
+        if (option == "--dry-run") then
+            dryRun = true;
+        elif (option == "--tag" AND index < args.size() AND tag == "") then
+            tag = args.get(index);
+            index = index + 1;
+        else
+            paxFail(2, "Usage: xcx pax publish [--tag <tag>] [--dry-run]");
+        end
+    end
+
+    json: manifest = paxOpenProject();
+    json: package = manifest.get("package");
+    s: name = paxManifestField(package, "name");
+    s: version = paxManifestField(package, "version");
+    s: repository = paxGitHubRepository(paxManifestField(package, "repository"));
+    if (NOT paxRepository(repository)) then paxFail(2, "Set [package].repository to a GitHub owner/repository."); end
+    if (tag == "") then tag = "v" + version; end
+    if (paxTagVersion(tag) != version OR tag.length > 64) then paxFail(2, "Release tag must match version " + version); end
+
+    if (dryRun) then
+        >! uiHead("Publish " + name + "@" + version + " from " + repository + " release " + tag);
+        return;
+    end
+    s: token = getToken();
+    if (token == "") then paxFail(2, "Login required. Use 'xcx pax login <token>'."); end
+    s: readme = "";
+    if (store.exists("README.md")) then readme = store.read("README.md"); end
+    json: payload <<< {"name": "", "version": "", "repository": "", "tag": "", "description": "", "readme_content": ""} >>>;
+    payload.set("name", name);
+    payload.set("version", version);
+    payload.set("repository", repository);
+    payload.set("tag", tag);
+    payload.set("description", paxManifestField(package, "description"));
+    payload.set("readme_content", readme);
+    map: headers {
+        schema = [s <-> s]
+        data = ["X-PAX-TOKEN" :: token, "Content-Type" :: "application/json"]
+    }
+    net.request { method = "POST", url = getRegistryUrl() + "api/publish", headers = headers, body = payload, timeout = 60000 } as reply;
+    if (NOT reply.ok) then paxHttpError(reply, "Publish failed", 3); end
+    json: result = reply.get("body");
+    s: status = paxManifestField(result, "status");
+    if ((status != "published" AND status != "pending") OR NOT paxSha256(paxManifestField(result, "sha256"))) then
+        paxFail(3, "Registry returned an invalid publish response.");
+    end
+    >! uiOk(paxManifestField(result, "message"));
+}

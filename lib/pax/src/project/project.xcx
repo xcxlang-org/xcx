@@ -1,0 +1,55 @@
+include "dependencies.xcx";
+
+func paxNew(array:s: args) {
+    if (args.size() != 4) then paxFail(2, "Usage: xcx pax new <project_name>"); end
+    s: name = args.get(3);
+    if (NOT paxPackageName(name)) then paxFail(2, "Invalid project name: " + name); end
+    if (store.exists(name)) then paxFail(2, "Project directory already exists: " + name); end
+
+    json: manifest <<< {"package": {"name": "", "version": "0.1.0", "main": "src/main.xcx", "files": ["src/main.xcx"]}, "dependencies": {}} >>>;
+    json: package = manifest.get("package");
+    package.set("name", name);
+    manifest.set("package", package);
+    s: script = "func main() {\n    >! \"Hello from " + name + "!\";\n}\nmain();\n";
+    if (NOT store.write(name + "/src/main.xcx", script)
+        OR NOT store.write(name + "/README.md", "# " + name + "\n")
+        OR NOT store.write(name + "/" + PAX_MANIFEST, paxRenderManifest(manifest))) then
+        paxFail(1, "Could not scaffold " + name);
+    end
+    >! uiOk("Created project in ./" + name);
+}
+
+func paxProjectNeedsInstall(json: dependencies -> bool) {
+    if (dependencies.size() == 0) then return false; end
+    json: lock = paxLoadLock();
+    array:s: names = dependencies.keys();
+    for name in names do
+        json: dependency = paxDependency(name, paxManifestField(dependencies, name));
+        json: entry = paxLockEntry(lock, name);
+        if (NOT paxLockMatches(entry, dependency) OR NOT paxInstalled(entry, "lib/" + name)) then return true; end
+    end
+    return false;
+}
+
+func paxRun(array:s: args) {
+    s: target = "src/main.xcx";
+    if (store.exists(PAX_MANIFEST)) then
+        json: manifest = paxOpenProject();
+        s: configured = paxManifestField(manifest.get("package"), "main");
+        if (configured != "") then target = configured; end
+        json: dependencies = manifest.get("dependencies");
+        if (paxProjectNeedsInstall(dependencies)) then paxInstallDeclared(dependencies, "", false); end
+    end
+    if (args.size() > 3) then
+        target = args.get(3);
+        if (store.exists(target + "/src/main.xcx")) then target = target + "/src/main.xcx"; end
+    end
+    if (NOT store.exists(target)) then paxFail(6, "Target " + target + " not found."); end
+    >! "Booting: " + target;
+    if ((.terminal !run target) == false) then paxFail(5, "Project execution failed."); end
+}
+
+func paxClone(array:s: args) {
+    if (args.size() != 4) then paxFail(2, "Usage: xcx pax clone <package>"); end
+    fetchPackageInto(args.get(3), true, "");
+}

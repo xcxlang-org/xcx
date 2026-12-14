@@ -1,0 +1,11 @@
+include "github.xcx";
+include "../registry/download.xcx";
+
+func paxResolvePackage(json: dependency -> json) {
+    s: wanted = paxManifestField(dependency, "version");
+    match paxManifestField(dependency, "source")
+        when "github" return paxResolveGitHub(dependency, wanted);
+        when "file" return paxResolvedPackage(dependency, "", paxManifestField(dependency, "requirement"), "", 0, "file");
+        else return paxResolveRegistry(dependency, wanted);
+    end
+}

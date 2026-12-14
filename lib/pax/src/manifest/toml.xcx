@@ -1,0 +1,82 @@
+func paxTomlQuoteEnd(s: text, i: start -> i) {
+    s: quote = text.slice(start, start + 1);
+    i: offset = start + 1;
+    while (offset < text.length) do
+        s: ch = text.slice(offset, offset + 1);
+        if (ch == quote) then return offset; end
+        if (quote == "\"" AND ch == "\\") then offset = offset + 1; end
+        offset = offset + 1;
+    end
+    return -1;
+}
+
+func paxTomlCode(s: raw -> s) {
+    if (NOT (raw HAS "#")) then return raw.trim(); end
+    i: offset = 0;
+    while (offset < raw.length) do
+        s: ch = raw.slice(offset, offset + 1);
+        if (ch == "#") then return raw.slice(0, offset).trim(); end
+        if (ch == "\"" OR ch == "'") then
+            offset = paxTomlQuoteEnd(raw, offset);
+            if (offset < 0) then return raw.trim(); end
+        end
+        offset = offset + 1;
+    end
+    return raw.trim();
+}
+
+func paxTomlString(s: text, s: location, i: code -> s) {
+    if (text.length < 2 OR (NOT text.startsWith("\"") AND NOT text.startsWith("'"))) then
+        paxFail(code, location + ": expected a quoted TOML string");
+    end
+    if (paxTomlQuoteEnd(text, 0) != text.length - 1) then
+        paxFail(code, location + ": invalid TOML string");
+    end
+    if (text.startsWith("'")) then return text.slice(1, text.length - 1); end
+
+    i: offset = 1;
+    while (offset < text.length - 1) do
+        if (text.slice(offset, offset + 1) == "\\") then
+            offset = offset + 1;
+            s: escaped = text.slice(offset, offset + 1);
+            if (NOT ("btnfr\"\\u" HAS escaped)) then paxFail(code, location + ": unsupported TOML escape"); end
+            if (escaped == "u") then
+                if (offset + 5 >= text.length OR NOT paxIdentifierChars(text.slice(offset + 1, offset + 5), "0123456789abcdefABCDEF")) then
+                    paxFail(code, location + ": invalid Unicode escape");
+                end
+                offset = offset + 4;
+            end
+        end
+        offset = offset + 1;
+    end
+
+    json: wrapped = json.parse("[" + text + "]");
+    s: value;
+    if (NOT wrapped.exists("0")) then paxFail(code, location + ": invalid TOML string"); end
+    wrapped.bind("0", value);
+    return value;
+}
+
+func paxTomlStrings(s: text, s: location, i: code -> json) {
+    if (NOT text.startsWith("[") OR NOT text.endsWith("]")) then paxFail(code, location + ": expected a TOML array of strings"); end
+    json: values <<< [] >>>;
+    s: remaining = text.slice(1, text.length - 1).trim();
+    while (remaining != "") do
+        i: closing = paxTomlQuoteEnd(remaining, 0);
+        if (closing < 0) then paxFail(code, location + ": invalid TOML array item"); end
+        values.push(paxTomlString(remaining.slice(0, closing + 1), location, code));
+        remaining = remaining.slice(closing + 1, remaining.length).trim();
+        if (remaining != "") then
+            if (NOT remaining.startsWith(",")) then paxFail(code, location + ": expected a comma between array items"); end
+            remaining = remaining.slice(1, remaining.length).trim();
+        end
+    end
+    return values;
+}
+
+func paxTomlValue(s: text -> s) {
+    json: wrapped <<< [] >>>;
+    wrapped.push(text);
+    s: serialized = wrapped.toStr();
+    return serialized.slice(1, serialized.length - 1);
+}

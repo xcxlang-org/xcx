@@ -1,0 +1,76 @@
+include "identity.xcx";
+include "../ui/ui.xcx";
+
+func paxRepository(s: repository -> bool) {
+    array:s: parts = repository.split("/");
+    if (parts.size() != 2) then return false; end
+    for part in parts do
+        if (part.length > 100 OR part == "." OR part == ".." OR NOT paxIdentifierChars(part, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")) then return false; end
+    end
+    return true;
+}
+
+func paxGitHubRepository(s: value -> s) {
+    s: prefix = "https://github.com/";
+    if (value.startsWith(prefix)) then value = value.slice(prefix.length, value.length); end
+    if (value.endsWith(".git")) then value = value.slice(0, value.length - 4); end
+    return value;
+}
+
+func paxDependencyRequirement(s: requirement -> bool) {
+    if (requirement.startsWith("github:")) then
+        array:s: parts = requirement.slice(7, requirement.length).split("@");
+        return parts.size() == 2 AND paxRepository(parts.get(0)) AND paxRequirement(parts.get(1));
+    end
+    if (requirement.startsWith("https://") AND requirement.endsWith(".xcx")) then return true; end
+    return paxRequirement(requirement);
+}
+
+func paxDependency(s: name, s: requirement -> json) {
+    json: dependency <<< {"name": "", "requirement": "", "source": "registry", "repository": "", "version": ""} >>>;
+    dependency.set("name", name);
+    dependency.set("requirement", requirement);
+    if (requirement.startsWith("github:")) then
+        array:s: parts = requirement.slice(7, requirement.length).split("@");
+        dependency.set("source", "github");
+        dependency.set("repository", parts.get(0));
+        dependency.set("version", paxPinnedVersion(parts.get(1)));
+    elif (requirement.startsWith("https://")) then
+        dependency.set("source", "file");
+    else
+        dependency.set("version", paxPinnedVersion(requirement));
+    end
+    return dependency;
+}
+
+func paxParseReference(s: input, bool: legacy -> json) {
+    s: reference = input.trim();
+    if (reference.startsWith("https://") AND reference.endsWith(".xcx")) then
+        array:s: path = reference.split("/");
+        s: file = path.get(path.size() - 1);
+        s: name = file.slice(0, file.length - 4).lower();
+        if (NOT paxPackageName(name)) then paxFail(2, "Invalid package name in " + reference); end
+        return paxDependency(name, reference);
+    end
+
+    array:s: parts = reference.split("@");
+    if (parts.size() > 2) then paxFail(2, "Invalid package reference: " + reference); end
+    s: target = parts.get(0);
+    s: requirement = "*";
+    if (parts.size() == 2 AND parts.get(1) != "latest") then requirement = parts.get(1); end
+    if (NOT paxRequirement(requirement)) then paxFail(2, "Expected an exact version or '*' in " + reference); end
+
+    s: name = target;
+    if (target.startsWith("github:") OR target.startsWith("https://github.com/") OR (NOT legacy AND target HAS "/")) then
+        if (target.startsWith("github:")) then target = target.slice(7, target.length); end
+        s: repository = paxGitHubRepository(target);
+        if (NOT paxRepository(repository)) then paxFail(2, "Expected GitHub owner/repository in " + reference); end
+        name = repository.split("/").get(1).lower();
+        requirement = "github:" + repository + "@" + requirement;
+    elif (legacy AND target HAS "/") then
+        array:s: segments = target.split("/");
+        name = segments.get(segments.size() - 1);
+    end
+    if (NOT paxPackageName(name)) then paxFail(2, "Invalid package name: " + name); end
+    return paxDependency(name, requirement);
+}

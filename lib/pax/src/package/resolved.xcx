@@ -1,0 +1,18 @@
+include "../manifest/manifest.xcx";
+
+func paxResolvedPackage(json: dependency, s: version, s: url, s: hash, i: size, s: format -> json) {
+    json: package <<< {"name": "", "requirement": "", "source": "", "version": "", "url": "", "sha256": "", "size_bytes": 0, "format": ""} >>>;
+    package.set("name", dependency.get("name"));
+    package.set("requirement", dependency.get("requirement"));
+    package.set("source", dependency.get("source"));
+    package.set("version", version);
+    package.set("url", url);
+    package.set("sha256", hash.lower());
+    package.set("size_bytes", size);
+    package.set("format", format);
+    return package;
+}
+
+func paxSha256(s: hash -> bool) {
+    return hash.length == 64 AND paxIdentifierChars(hash.lower(), "0123456789abcdef");
+}

@@ -1,0 +1,122 @@
+include "../ui/ui.xcx";
+
+--- Registry endpoint configuration. A `.pax_config` file in the project
+--- root may override the default registry host; localhost targets get
+--- plain HTTP, everything else HTTPS.
+const s: REGISTRY_HOST = "pax.xcxlang.com";
+const s: TOKEN_FILE    = ".pax_token";
+const s: CONFIG_FILE   = ".pax_config";
+
+--- Reads the presentation-color flag from `.pax_config` (`"color":
+--- false` disables ANSI output for piped/CI runs). Defaults to ON.
+func uiColorEnabled(-> bool) {
+    if (store.exists(CONFIG_FILE)) then
+        str: content = store.read(CONFIG_FILE);
+        if (content.startsWith("{")) then
+            json: cfg = json.parse(content);
+            if (cfg.exists("color")) then
+                bool: on; cfg.bind("color", on);
+                return on;
+            end
+        end
+    end
+    return true;
+}
+
+func uiAnimationEnabled(-> bool) {
+    if (store.exists(CONFIG_FILE)) then
+        s: text = store.read(CONFIG_FILE);
+        if (text.startsWith("{")) then
+            json: settings = json.parse(text);
+            if (settings.exists("anim")) then
+                bool: enabled;
+                settings.bind("anim", enabled);
+                return enabled;
+            end
+        end
+    end
+    return true;
+}
+
+func getRegistryUrl(-> s) {
+    s: host = REGISTRY_HOST;
+    if (store.exists(CONFIG_FILE)) then
+        s: content = store.read(CONFIG_FILE);
+        if (content.startsWith("{")) then
+            json: cfg = json.parse(content);
+            if (cfg.exists("registry")) then
+                cfg.bind("registry", host);
+            end
+        end
+    end
+
+    s: url = "";
+    if (host.startsWith("http")) then
+        url = host;
+    else
+        if (host.startsWith("localhost") OR host.startsWith("127.0.0.1")) then
+            url = "http://" + host;
+        else
+            url = "https://" + host;
+        end
+    end
+
+    if (NOT url.endsWith("/")) then
+        url = url + "/";
+    end
+
+    return url;
+}
+
+func saveToken(str: token) {
+    if (NOT store.write(TOKEN_FILE, token)) then paxFail(1, "Could not save the registry token."); end
+    >! uiOk("Authentication successful. Token saved.");
+}
+
+func getToken(-> s) {
+    if (store.exists(TOKEN_FILE)) then
+        return store.read(TOKEN_FILE).trim();
+    end
+    return "";
+}
+
+func detectOS(-> s) {
+    array:s: args = env.args();
+    if (args.size() > 0) then
+        s: exe = args.get(0);
+        if (exe HAS "\\" OR exe HAS ".exe") then
+            return "windows";
+        end
+    end
+    s: home = env.get("HOME");
+    if (home.startsWith("/Users") OR home.startsWith("/var/root")) then
+        return "macos";
+    end
+    return "linux";
+}
+
+func getInstallDir(-> s) {
+    array:s: args = env.args();
+    if (args.size() == 0) then return ""; end
+    s: executable = args.get(0).replace("\\", "/");
+    i: filename_start = executable.lastIndexOf("/");
+    if (filename_start < 0) then return ""; end
+    s: binary_dir = executable.slice(0, filename_start);
+    i: binary_dir_start = binary_dir.lastIndexOf("/");
+    if (binary_dir_start < 0) then return ""; end
+    return binary_dir.slice(0, binary_dir_start);
+}
+
+func getLocalXcxVersion(-> s) {
+    s: installDir = getInstallDir();
+    if (installDir != "") then
+        s: version_file = installDir + "/lib/VERSION";
+        if (store.exists(version_file)) then
+            return store.read(version_file).trim();
+        end
+    end
+    if (store.exists("lib/VERSION")) then
+        return store.read("lib/VERSION").trim();
+    end
+    return "unknown";
+}

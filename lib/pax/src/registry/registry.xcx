@@ -1,0 +1,54 @@
+include "client.xcx";
+include "publish.xcx";
+
+func paxLogin(array:s: args) {
+    if (args.size() != 4 OR args.get(3) == "") then paxFail(2, "Usage: xcx pax login <token>"); end
+    saveToken(args.get(3));
+}
+
+func paxLogout() {
+    if (NOT store.exists(TOKEN_FILE)) then
+        >! "No active session found.";
+        return;
+    end
+    if (NOT store.delete(TOKEN_FILE)) then paxFail(1, "Could not remove the session token."); end
+    >! "Session terminated. Token removed.";
+}
+
+func paxWhoAmI() {
+    if (getToken() == "") then paxFail(2, "Not logged in. Use 'xcx pax login <token>'."); end
+    json: reply = paxRegistryGet("api/whoami");
+    if (NOT reply.ok) then paxHttpError(reply, "Authentication failed", 3); end
+    json: account = reply.get("body");
+    s: name = paxManifestField(account, "username");
+    if (name == "") then paxFail(3, "Registry response is missing an account name."); end
+    >! "Account: " + name + " [" + paxManifestField(account, "role") + "]";
+}
+
+func paxSearch(array:s: args) {
+    if (args.size() != 4) then paxFail(2, "Usage: xcx pax search <query>"); end
+    json: reply = paxRegistryGet(paxSearchRoute(args.get(3)));
+    if (NOT reply.ok) then paxHttpError(reply, "Search failed", 3); end
+    json: results = reply.get("body");
+    if (NOT results.toStr().startsWith("[")) then paxFail(3, "Invalid registry search response."); end
+    if (results.size() == 0) then >! "No matches."; end
+    i: index = 0;
+    while (index < results.size()) do
+        json: result = results.get(index);
+        index = index + 1;
+        >! "- " + paxManifestField(result, "name") + " (v" + paxManifestField(result, "version") + ") by " + paxManifestField(result, "author_name");
+    end
+}
+
+func paxInfo(array:s: args) {
+    if (args.size() != 4) then paxFail(2, "Usage: xcx pax info <package>"); end
+    s: name = args.get(3);
+    if (NOT paxPackageName(name)) then paxFail(2, "Invalid package name: " + name); end
+    json: reply = paxRegistryGet(paxRegistryPackageRoute(name));
+    if (NOT reply.ok) then paxHttpError(reply, "Registry lookup failed for " + name, 3); end
+    json: package = reply.get("body");
+    >! uiHead(paxManifestField(package, "name") + "@" + paxManifestField(package, "version") + " by " + paxManifestField(package, "author_name"));
+    s: description = paxManifestField(package, "description");
+    if (description != "") then >! description; end
+    >! uiDim("downloads: ") + s(package.get("total_downloads")) + uiDim("  stars: ") + s(package.get("star_count"));
+}

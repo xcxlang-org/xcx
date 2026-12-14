@@ -1,0 +1,65 @@
+include "manifest.xcx";
+
+func paxRenderManifest(json: manifest -> s) {
+    json: package = manifest.get("package");
+    json: deps = manifest.get("dependencies");
+    s: text = "[package]\n";
+    array:s: packageKeys = package.keys();
+    i: index = 0;
+    while (index < packageKeys.size()) do
+        s: key = packageKeys.get(index);
+        index = index + 1;
+        if (key == "tags" OR key == "files") then
+            text = text + key + " = " + package.get(key).toStr() + "\n";
+        else
+            text = text + key + " = " + paxTomlValue(paxManifestField(package, key)) + "\n";
+        end
+    end
+    text = text + "\n[dependencies]\n";
+    array:s: dependencyKeys = deps.keys();
+    index = 0;
+    while (index < dependencyKeys.size()) do
+        s: key = dependencyKeys.get(index);
+        index = index + 1;
+        text = text + key + " = " + paxTomlValue(paxManifestField(deps, key)) + "\n";
+    end
+    return text;
+}
+
+func paxEditDependency(s: text, s: name, s: requirement -> s) {
+    bool: inDependencies = false;
+    bool: foundTable = false;
+    bool: written = false;
+    s: output = "";
+    s: newline = "\n";
+    if (text HAS "\r\n") then newline = "\r\n"; end
+    array:s: lines = text.split(newline);
+    i: index = 0;
+    while (index < lines.size()) do
+        s: raw = lines.get(index);
+        index = index + 1;
+        if (index == lines.size() AND raw == "") then continue; end
+        s: line = paxTomlCode(raw);
+        if (line.startsWith("[")) then
+            if (inDependencies AND NOT written AND requirement != "") then
+                output = output + name + " = " + paxTomlValue(requirement) + newline;
+                written = true;
+            end
+            inDependencies = paxTomlSection(line) == "dependencies";
+            foundTable = foundTable OR inDependencies;
+        elif (inDependencies) then
+            i: equal = line.indexOf("=");
+            if (equal >= 1 AND line.slice(0, equal).trim() == name) then
+                if (requirement != "") then output = output + name + " = " + paxTomlValue(requirement) + newline; end
+                written = true;
+                continue;
+            end
+        end
+        output = output + raw + newline;
+    end
+    if (NOT written AND requirement != "") then
+        if (NOT foundTable) then output = output + newline + "[dependencies]" + newline; end
+        output = output + name + " = " + paxTomlValue(requirement) + newline;
+    end
+    return output;
+}

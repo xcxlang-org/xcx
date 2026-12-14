@@ -1,0 +1,187 @@
+include "../config/config.xcx";
+include "../package/install.xcx";
+
+--- Self-upgrade of the XCX installation: the `xcx` binary from GitHub
+--- releases, tool packages (pax, mathlib, doc) from the PAX registry.
+--- Install-layout helpers (getInstallDir, detectOS, getLocalXcxVersion)
+--- live in config/ — this module holds only upgrade logic.
+
+--- Last HTTP status seen by getLatestGitHubTag, surfaced in error lines
+--- so a GitHub API 403 (unauthenticated rate limit, 60 requests/hour
+--- per IP) is distinguishable from a network failure.
+s: lastGitHubStatus = "";
+
+func getLatestGitHubTag(-> s) {
+    map: headers {
+        schema = [s <-> s]
+        data = ["User-Agent" :: "xcx-pax"]
+    }
+    net.request {
+        method = "GET",
+        url = "https://api.github.com/repos/xcxlang-org/xcx/releases/latest",
+        headers = headers,
+        timeout = 10000,
+    } as resp;
+    lastGitHubStatus = s(resp.status);
+    if (resp.ok) then
+        s: body = s(resp.body);
+        if (body.startsWith("{")) then
+            json: data = resp.body;
+            if (data.exists("tag_name")) then
+                s: tag;
+                data.bind("tag_name", tag);
+                return tag;
+            end
+        end
+    end
+    return "";
+}
+
+--- Compares the local version against a release tag ("v4.4.0"): the
+--- leading "v" and any pre-release suffix are stripped, and a shorter
+--- string counts its missing segments as 0, so 4.4 equals 4.4.0 while
+--- 4.5 still ranks above 4.4.9. Returns true when local is at or above
+--- the tag.
+func versionAtLeast(s: local, s: tag -> bool) {
+    s: t = tag;
+    if (t.startsWith("v")) then t = t.slice(1, t.length); end
+    if (t HAS "-") then t = t.split("-").get(0); end
+    array:s: lv = local.split(".");
+    array:s: tv = t.split(".");
+    i: n = lv.size();
+    if (tv.size() > n) then n = tv.size(); end
+    i: k = 0;
+    while (k < n) do
+        i: a = 0;
+        i: b = 0;
+        if (k < lv.size()) then a = lv.get(k).toInt(); end
+        if (k < tv.size()) then b = tv.get(k).toInt(); end
+        if (a != b) then return a > b; end
+        k = k + 1;
+    end
+    return true;
+}
+
+func upgradeXcxBinary(s: installDir, s: os) {
+    s: tag = getLatestGitHubTag();
+    if (tag == "") then
+        paxFail(3, "Could not fetch latest release info from GitHub (HTTP " + lastGitHubStatus + ").");
+    end
+    s: base = "https://github.com/xcxlang-org/xcx/releases/download/" + tag + "/";
+    s: downloadName = "xcx";
+    s: localName = "xcx";
+
+    if (os == "windows") then
+        downloadName = "xcx.exe";
+        localName = "xcx.exe";
+    elif (os == "macos") then
+        downloadName = "xcx-macos";
+        localName = "xcx";
+    elif (os == "linux") then
+        downloadName = "xcx-linux";
+        localName = "xcx";
+    end
+
+    s: url = base + downloadName;
+    >! "Downloading " + downloadName + " version " + tag + "...";
+    map: headers {
+        schema = [s <-> s]
+        data = ["User-Agent" :: "xcx-pax"]
+    }
+    if (uiAnim) then
+        .terminal !write "\r" + uiDim("→ downloading binary (single blocking request — no mid-flight byte bar, size reported on completion)") + "\x1b[K";
+    end
+    net.request {
+        method = "GET",
+        url = url,
+        headers = headers,
+        timeout = 60000,
+        binary = true,
+    } as resp;
+    if (resp.ok) then
+        s: destBinDir = installDir + "/bin";
+        if (NOT store.exists(destBinDir)) then
+            store.mkdir(destBinDir);
+        end
+        s: dest = destBinDir + "/" + localName;
+        s: body;
+        resp.bind("body", body);
+        if (uiAnim) then
+            .terminal !write "\r\x1b[K";
+        end
+        if (store.write(dest, body)) then
+            >! uiOk("Downloaded " + s(store.size(dest)) + " bytes.");
+            >! "OK: xcx binary updated at " + dest;
+            if (os != "windows") then
+                .terminal !run "chmod +x " + dest;
+            end
+        else
+            paxFail(1, "Permission denied. Could not write to " + dest + " — run as Administrator (Windows) or with sudo (Unix).");
+        end
+    else
+        paxFail(3, "Download failed (HTTP " + s(resp.status) + ").");
+    end
+}
+
+func upgradeTools(s: installDir) {
+    s: root = installDir + "/lib/";
+    >! "Upgrading tools to latest from PAX registry...";
+    fetchPackageInto("pax", false, root);
+    fetchPackageInto("mathlib", false, root);
+    fetchPackageInto("doc", false, root);
+}
+
+func paxUpgrade(array:s: args) {
+    if (args.size() < 4) then
+        paxFail(2, "Specify what to upgrade: xcx, tools, all");
+    end
+    s: target = args.get(3);
+    b: checkOnly = false;
+    if (target == "--check") then
+        target = "all";
+        checkOnly = true;
+    end
+    if (args.size() >= 5) then
+        if (args.get(4) == "--check") then
+            checkOnly = true;
+        end
+    end
+    if (target != "xcx" AND target != "tools" AND target != "all") then
+        paxFail(2, "Unknown target '" + target + "'. Use: xcx, tools, all");
+    end
+    s: os = detectOS();
+    s: installDir = getInstallDir();
+    if (installDir == "") then
+        paxFail(6, "Could not determine install directory.");
+    end
+    if (checkOnly) then
+        if (uiAnim) then
+            .terminal !write "\r" + uiDim("→ reading local version, querying GitHub releases...") + "\x1b[K";
+        end
+        s: local = getLocalXcxVersion();
+        s: remote = getLatestGitHubTag();
+        if (uiAnim) then
+            .terminal !write "\r\x1b[K";
+        end
+        if (remote == "") then
+            paxFail(3, "Could not retrieve remote version from GitHub (HTTP " + lastGitHubStatus + ").");
+        end
+        >! uiDim("Local version:  ") + local;
+        >! uiDim("Latest release: ") + uiCyan(remote);
+        if (local == "unknown") then
+            >! uiWarn("Update available: " + remote + " (local version unknown)");
+        elif (versionAtLeast(local, remote)) then
+            >! uiOk("Already up to date.");
+        else
+            >! uiWarn("Update available: " + remote);
+        end
+        return;
+    end
+    if (target == "xcx" OR target == "all") then
+        upgradeXcxBinary(installDir, os);
+    end
+    if (target == "tools" OR target == "all") then
+        upgradeTools(installDir);
+    end
+    >! "Upgrade complete.";
+}

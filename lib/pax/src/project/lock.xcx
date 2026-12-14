@@ -1,0 +1,88 @@
+include "../package/install.xcx";
+
+const s: PAX_LOCK = "pax.lock";
+
+func paxLoadLock(-> json) {
+    if (store.exists(PAX_LOCK)) then
+        s: contents = store.read(PAX_LOCK).trim();
+        if (NOT contents.startsWith("{")) then paxFail(4, PAX_LOCK + " must contain a JSON object."); end
+        return json.parse(contents);
+    end
+    json: empty <<< {} >>>;
+    return empty;
+}
+
+func paxSaveLock(json: lock) {
+    if (NOT store.write(PAX_LOCK, lock.toStr() + "\n")) then paxFail(1, "Could not save " + PAX_LOCK); end
+}
+
+func paxLockEntry(json: lock, s: name -> json) {
+    if (NOT lock.exists(name)) then return <<< null >>>; end
+    json: entry = lock.get(name);
+    if (entry.type() != "json" OR NOT entry.exists("source")
+        OR NOT entry.exists("requirement") OR NOT entry.exists("sha256")) then
+        paxFail(4, "Invalid lock entry for " + name + " in " + PAX_LOCK + ".");
+    end
+    return entry;
+}
+
+func paxLockMatches(json: entry, json: dependency -> bool) {
+    return entry.type() == "json"
+        AND paxManifestField(entry, "source") == paxManifestField(dependency, "source")
+        AND paxManifestField(entry, "requirement") == paxManifestField(dependency, "requirement")
+        AND paxSha256(paxManifestField(entry, "sha256"));
+}
+
+func paxInstalled(json: entry, s: destination -> bool) {
+    s: marker = destination + "/" + PAX_INSTALLED;
+    return store.exists(marker) AND store.read(marker) == paxManifestField(entry, "sha256");
+}
+
+func paxApplyLock(json: package, json: entry) {
+    s: expected = paxManifestField(entry, "sha256");
+    s: advertised = paxManifestField(package, "sha256");
+    if (advertised != "" AND advertised != expected) then
+        paxFail(4, "Registry or release hash changed for " + paxManifestField(package, "name") + "@" + paxManifestField(package, "version"));
+    end
+    package.set("sha256", expected);
+}
+
+func paxInstallDependency(json: dependency, json: lock, bool: refresh) {
+    s: name = paxManifestField(dependency, "name");
+    s: destination = "lib/" + name;
+    json: entry = paxLockEntry(lock, name);
+    bool: matches = paxLockMatches(entry, dependency);
+    if (matches AND NOT refresh AND paxInstalled(entry, destination)) then
+        >! uiDim(name + "@" + paxManifestField(entry, "version") + " is already installed.");
+        return;
+    end
+
+    json: package;
+    if (matches AND NOT refresh) then
+        s: lockedVersion = paxManifestField(entry, "version");
+        i: size;
+        entry.bind("size_bytes", size);
+        s: format = paxManifestField(entry, "format");
+        s: url = paxManifestField(entry, "url");
+        if ((format != "file" AND NOT paxVersion(lockedVersion)) OR size <= 0 OR url == "") then
+            paxFail(4, "Incomplete lock entry for " + name);
+        end
+        if (format != "zip" AND format != "manifest" AND format != "hosted" AND format != "file") then
+            paxFail(4, "Invalid lock format for " + name);
+        end
+        package = paxResolvedPackage(dependency, lockedVersion, url, paxManifestField(entry, "sha256"), size, format);
+    else
+        package = paxResolvePackage(dependency);
+        if (matches AND paxManifestField(package, "version") == paxManifestField(entry, "version")) then
+            paxApplyLock(package, entry);
+        end
+    end
+
+    s: previous = "";
+    if (entry.type() == "json") then previous = paxManifestField(entry, "file"); end
+    bool: replace = store.exists(destination + "/" + PAX_INSTALLED) OR previous == destination OR previous == destination + "/";
+    paxInstallPackage(package, destination, false, replace);
+    package.set("file", destination);
+    lock.set(name, package);
+    paxSaveLock(lock);
+}
