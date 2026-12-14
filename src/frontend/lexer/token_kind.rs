@@ -1,9 +1,7 @@
 use crate::intern::StringId;
 
-// Represents the categorized type of a lexed token.
 #[derive(Debug, Clone, PartialEq)]
 pub enum TokenKind {
-    // Keywords
     Const,   // const
     TypeI,   // i
     TypeF,   // f
@@ -35,19 +33,19 @@ pub enum TokenKind {
     True,    // true
     False,   // false
 
-    // Identifiers and Literals
     Identifier(StringId),
     IntLiteral(i64),
     FloatLiteral(f64),
     StringLiteral(StringId),
     RawBlock(StringId),
 
-    // Conditional & Loop Keywords
     If,      // if
     Then,    // then
-    ElseIf,  // elseif, elif, elf
-    Else,    // else, els
+    ElseIf,  // elseif, elif
+    Else,    // else
     End,     // end
+    Match,   // match
+    When,    // when
     For,     // for
     In,      // in
     To,      // to
@@ -57,6 +55,7 @@ pub enum TokenKind {
     Continue, // continue
     And,     // AND, &&
     Or,      // OR, ||
+    Pipe,    // | (match pattern alternative)
     Not,     // NOT, !!
     Has,     // HAS
     AtStep,  // @step
@@ -67,6 +66,8 @@ pub enum TokenKind {
     AtOptional, // @optional
     AtDefault, // @default
     AtFk,     // @fk
+    AtBefore, // @before (per-route serve hook list)
+    AtCode,  // @code (halt exit code)
     Halt,    // halt
     Alert,   // alert
     Error,   // error
@@ -80,18 +81,15 @@ pub enum TokenKind {
     Fiber,   // fiber
     Yield,   // yield
     
-    // Set operations
     Union,        // UNION, ∪
     Intersection, // INTERSECTION, ∩
     Difference,   // DIFFERENCE, / (in context)
     SymDifference, // SYMETRIC_DIFFERENCE, ⊕
     
-    // Random related
     Random, // random
     Choice, // choice
     From,   // from
 
-    // Operators
     Plus,       // +
     PlusPlus,   // ++
     Minus,      // -
@@ -109,7 +107,6 @@ pub enum TokenKind {
     GreaterQuestion, // >?
     Arrow,      // ->
 
-    // Punctuation
     Colon,     // :
     Semicolon, // ;
     Bang,      // !
@@ -126,7 +123,6 @@ pub enum TokenKind {
     Dot,        // .
     Bridge,     // <-> or <=>
     
-    // Special
     Tag(StringId),
     EOF,
     Unknown(char),
