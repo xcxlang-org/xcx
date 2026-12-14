@@ -2,11 +2,11 @@ use std::sync::Arc;
 use crate::vm::object::StringObj;
 use crate::vm::value::Value;
 use crate::vm::TypeTag;
-use crate::vm::core::vm::{VM, OpResult};
+use crate::vm::core::vm::OpResult;
 use crate::vm::core::executor::Executor;
-use crossterm::event::{self, Event, KeyCode};
+use crossterm::event::{self, Event, KeyCode, KeyModifiers};
 
-pub fn input(dst: u8, ty: TypeTag, locals: &mut [Value], executor: &mut Executor, _vm_arc: &Arc<VM>) -> OpResult {
+pub fn input(dst: u8, ty: TypeTag, locals: &mut [Value], executor: &mut Executor) -> OpResult {
     if executor.terminal_raw_enabled {
         return read_key(dst, locals, executor);
     }
@@ -20,15 +20,14 @@ pub fn input(dst: u8, ty: TypeTag, locals: &mut [Value], executor: &mut Executor
                     if ke.kind == event::KeyEventKind::Release {
                         continue;
                     }
-                    let kv = map_key_code_to_value(ke.code);
+                    let kv = map_key_event_to_value(&ke);
                     if !kv.to_string().is_empty() {
                         break kv;
                     }
                 }
                 Ok(_) => continue,
                 Err(_) => {
-                    eprintln!("R443: Error: Failed to read input");
-                    crate::vm::core::vm::increment_error_count();
+                    crate::vm::core::executor::Executor::raise_runtime_error_active("R443: Error: Failed to read input".to_string());
                     return OpResult::Halt;
                 }
             }
@@ -50,15 +49,13 @@ pub fn input(dst: u8, ty: TypeTag, locals: &mut [Value], executor: &mut Executor
     let val = match ty {
         TypeTag::Int => {
             if trimmed.contains('.') {
-                eprintln!("R103: Error: Type mismatch - expected integer, got float at input");
-                crate::vm::core::vm::increment_error_count();
+                crate::vm::core::executor::Executor::raise_runtime_error_active("R103: Error: Type mismatch - expected integer, got float at input".to_string());
                 return OpResult::Halt;
             }
             if let Ok(n) = trimmed.parse::<i64>() {
                 Value::from_i64(n)
             } else {
-                eprintln!("R103: Error: Type mismatch - expected integer, got '{}' at input", trimmed);
-                crate::vm::core::vm::increment_error_count();
+                crate::vm::core::executor::Executor::raise_runtime_error_active(format!("R103: Error: Type mismatch - expected integer, got '{}' at input", trimmed));
                 return OpResult::Halt;
             }
         }
@@ -66,8 +63,7 @@ pub fn input(dst: u8, ty: TypeTag, locals: &mut [Value], executor: &mut Executor
             if let Ok(f) = trimmed.parse::<f64>() {
                 Value::from_f64(f)
             } else {
-                eprintln!("R103: Error: Type mismatch - expected float, got '{}' at input", trimmed);
-                crate::vm::core::vm::increment_error_count();
+                crate::vm::core::executor::Executor::raise_runtime_error_active(format!("R103: Error: Type mismatch - expected float, got '{}' at input", trimmed));
                 return OpResult::Halt;
             }
         }
@@ -77,8 +73,7 @@ pub fn input(dst: u8, ty: TypeTag, locals: &mut [Value], executor: &mut Executor
             } else if trimmed == "false" {
                 Value::from_bool(false)
             } else {
-                eprintln!("R103: Error: Type mismatch - expected boolean, got '{}' at input", trimmed);
-                crate::vm::core::vm::increment_error_count();
+                crate::vm::core::executor::Executor::raise_runtime_error_active(format!("R103: Error: Type mismatch - expected boolean, got '{}' at input", trimmed));
                 return OpResult::Halt;
             }
         }
@@ -108,7 +103,6 @@ pub fn input(dst: u8, ty: TypeTag, locals: &mut [Value], executor: &mut Executor
     OpResult::Continue
 }
 
-/// Reads a single key event (non-blocking).
 pub fn read_key(dst: u8, locals: &mut [Value], executor: &Executor) -> OpResult {
     if !executor.terminal_raw_enabled {
         eprintln!("R442: Alert: input.key() called outside !raw mode");
@@ -118,7 +112,7 @@ pub fn read_key(dst: u8, locals: &mut [Value], executor: &Executor) -> OpResult 
     }
 
     let mut last_key_val = Value::from_string(Arc::new(StringObj::new(vec![])));
-    // First poll: wait up to 15ms to allow the OS console thread to deliver any buffered key events
+
     let mut has_event = event::poll(std::time::Duration::from_millis(15)).unwrap_or(false);
     while has_event {
         match event::read() {
@@ -127,7 +121,7 @@ pub fn read_key(dst: u8, locals: &mut [Value], executor: &Executor) -> OpResult 
                     has_event = event::poll(std::time::Duration::from_millis(0)).unwrap_or(false);
                     continue;
                 }
-                let kv = map_key_code_to_value(ke.code);
+                let kv = map_key_event_to_value(&ke);
                 if !kv.to_string().is_empty() {
                     last_key_val = kv;
                 }
@@ -135,7 +129,7 @@ pub fn read_key(dst: u8, locals: &mut [Value], executor: &Executor) -> OpResult 
             Ok(_) => {} // Ignore mouse/focus/resize
             Err(_) => break,
         }
-        // Subsequent polls: drain already buffered events immediately with zero delay
+
         has_event = event::poll(std::time::Duration::from_millis(0)).unwrap_or(false);
     }
     let res = last_key_val;
@@ -144,8 +138,8 @@ pub fn read_key(dst: u8, locals: &mut [Value], executor: &Executor) -> OpResult 
     OpResult::Continue
 }
 
-/// Waits for a single key event (blocking).
-pub fn wait_key(dst: u8, locals: &mut [Value], executor: &Executor, _vm_arc: &Arc<VM>) -> OpResult {
+
+pub fn wait_key(dst: u8, locals: &mut [Value], executor: &Executor) -> OpResult {
     if !executor.terminal_raw_enabled {
         eprintln!("R442: Alert: input.key() called outside !raw mode");
         unsafe { locals[dst as usize].dec_ref(); }
@@ -160,15 +154,14 @@ pub fn wait_key(dst: u8, locals: &mut [Value], executor: &Executor, _vm_arc: &Ar
                 if ke.kind == event::KeyEventKind::Release {
                     continue;
                 }
-                let kv = map_key_code_to_value(ke.code);
+                let kv = map_key_event_to_value(&ke);
                 if !kv.to_string().is_empty() {
                     break kv;
                 }
             }
             Ok(_) => continue,
             Err(_) => {
-                eprintln!("R443: Error: Failed to read input");
-                crate::vm::core::vm::increment_error_count();
+                crate::vm::core::executor::Executor::raise_runtime_error_active("R443: Error: Failed to read input".to_string());
                 return OpResult::Halt;
             }
         }
@@ -178,7 +171,7 @@ pub fn wait_key(dst: u8, locals: &mut [Value], executor: &Executor, _vm_arc: &Ar
     OpResult::Continue
 }
 
-/// Checks if input is ready (poll).
+
 pub fn is_ready(dst: u8, locals: &mut [Value]) -> OpResult {
     let ready = event::poll(std::time::Duration::from_millis(0)).unwrap_or(false);
     unsafe { locals[dst as usize].dec_ref(); }
@@ -186,18 +179,31 @@ pub fn is_ready(dst: u8, locals: &mut [Value]) -> OpResult {
     OpResult::Continue
 }
 
-fn map_key_code_to_value(code: KeyCode) -> Value {
-    match code {
-        KeyCode::Char(c) => Value::from_string(Arc::new(StringObj::new(vec![c as u8]))),
-        KeyCode::Esc => Value::from_string(Arc::new(StringObj::new(b"ESC".to_vec()))),
-        KeyCode::Enter => Value::from_string(Arc::new(StringObj::new(b"ENTER".to_vec()))),
-        KeyCode::Tab => Value::from_string(Arc::new(StringObj::new(b"TAB".to_vec()))),
-        KeyCode::Backspace => Value::from_string(Arc::new(StringObj::new(b"BACKSPACE".to_vec()))),
-        KeyCode::Up => Value::from_string(Arc::new(StringObj::new(b"UP".to_vec()))),
-        KeyCode::Down => Value::from_string(Arc::new(StringObj::new(b"DOWN".to_vec()))),
-        KeyCode::Left => Value::from_string(Arc::new(StringObj::new(b"LEFT".to_vec()))),
-        KeyCode::Right => Value::from_string(Arc::new(StringObj::new(b"RIGHT".to_vec()))),
-        KeyCode::F(n) => Value::from_string(Arc::new(StringObj::new(format!("F{}", n).into_bytes()))),
+fn map_key_event_to_value(ke: &event::KeyEvent) -> Value {
+
+    if ke.modifiers.contains(KeyModifiers::CONTROL) {
+        match ke.code {
+            KeyCode::Char('c') | KeyCode::Char('C') => return key_value("KEY_CTRL_C"),
+            KeyCode::Char('z') | KeyCode::Char('Z') => return key_value("KEY_CTRL_Z"),
+            KeyCode::Char('s') | KeyCode::Char('S') => return key_value("KEY_CTRL_S"),
+            _ => {}
+        }
+    }
+    match ke.code {
+        KeyCode::Char(c) => Value::from_string(Arc::new(StringObj::new(c.encode_utf8(&mut [0; 4]).as_bytes().to_vec()))),
+        KeyCode::Esc => key_value("ESC"),
+        KeyCode::Enter => key_value("ENTER"),
+        KeyCode::Tab => key_value("TAB"),
+        KeyCode::Backspace => key_value("BACKSPACE"),
+        KeyCode::Up => key_value("UP"),
+        KeyCode::Down => key_value("DOWN"),
+        KeyCode::Left => key_value("LEFT"),
+        KeyCode::Right => key_value("RIGHT"),
+        KeyCode::F(n) => key_value(&format!("F{}", n)),
         _ => Value::from_string(Arc::new(StringObj::new(vec![]))),
     }
+}
+
+fn key_value(text: &str) -> Value {
+    Value::from_string(Arc::new(StringObj::new(text.as_bytes().to_vec())))
 }
