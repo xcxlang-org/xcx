@@ -1,6 +1,7 @@
 use cranelift::prelude::*;
-use std::collections::{HashSet, HashMap};
-use crate::jit::nan_ops::{VALUE_SIZE};
+use std::collections::{BTreeMap, HashSet, HashMap};
+use crate::jit::nan_ops::{VALUE_BITS_OFFSET, VALUE_SIZE, VALUE_TAG_OFFSET};
+use crate::vm::core::executor::{Executor, NO_NATIVE_SPAN};
 
 
 #[derive(Clone, Copy)]
@@ -9,23 +10,28 @@ pub struct SlotVars {
     pub tag_var:  Variable,
 }
 
-pub fn executor_field_offsets() -> (u32, u32) {
-    let dummy = std::mem::MaybeUninit::<crate::vm::core::executor::Executor>::uninit();
-    let base_ptr = dummy.as_ptr() as usize;
-    let depth_ptr = unsafe { &(*dummy.as_ptr()).call_depth as *const _ as usize };
-    let sptr = unsafe { &(*dummy.as_ptr()).stack_ptr as *const _ as usize };
-    ((depth_ptr - base_ptr) as u32, (sptr - base_ptr) as u32)
+pub fn executor_field_offsets() -> (u32, u32, u32, u32) {
+    (
+        std::mem::offset_of!(Executor, call_depth) as u32,
+        std::mem::offset_of!(Executor, stack_ptr) as u32,
+        std::mem::offset_of!(Executor, halt_pending) as u32,
+        std::mem::offset_of!(Executor, jit_span_info) as u32,
+    )
+}
+
+
+pub struct LoopPromotion {
+    pub span: (usize, usize),
+    pub writeback: bool,
+    pub vars: BTreeMap<u32, (Variable, Variable)>,
 }
 
 pub struct CodegenCtx<'a, 'b> {
     pub b: &'a mut cranelift_frontend::FunctionBuilder<'b>,
 
     pub out_ptr: Value,
-    /// Pointer to the locals array in the executor stack (each slot = VALUE_SIZE bytes).
     pub locals_ptr: Value,
-    /// Pointer to the globals array (each slot = VALUE_SIZE bytes).
     pub globals_ptr: Value,
-    /// Pointer to the constants pool (each slot = VALUE_SIZE bytes).
     pub consts_ptr: Value,
     pub vm_ptr: Value,
     pub executor_ptr: Value,
@@ -34,56 +40,50 @@ pub struct CodegenCtx<'a, 'b> {
     pub start_ip: usize,
     pub max_locals: usize,
 
-    /// Cranelift variable for each register slot 0..256.
     slots: [Option<SlotVars>; 256],
 
-    /// Type annotations from the pre-analysis pass, per register per instruction.
     pub reg_types_per_ip: Vec<[crate::vm::opcode::TypeTag; 256]>,
-    /// Current instruction's type annotations.
     pub reg_types: [crate::vm::opcode::TypeTag; 256],
 
-    /// Which registers have been written and need tracking.
     pub used_registers: [u64; 4],
-    /// Which registers have in-flight values not yet stored to memory.
     pub dirty_registers: [u64; 4],
 
     pub created_blocks: Vec<Block>,
     pub global_int_regs: HashSet<u32>,
     pub bc_blocks: HashMap<usize, Block>,
 
-    pub global_vars: HashMap<u32, (Variable, Variable)>,
+    pub promo_stack: Vec<LoopPromotion>,
+
+    pub span_entry_blocks: HashMap<usize, Block>,
 
     pub self_func_idx: u32,
     pub self_func_ref: Option<cranelift::codegen::ir::FuncRef>,
+    pub arity: usize,
     pub uses_heap: bool,
     pub current_ip: usize,
     pub register_const: [Option<i64>; 256],
+    pub remainder_zero_tests: [Option<(Value, i64)>; 256],
     pub known_types: [crate::vm::opcode::TypeTag; 256],
     pub is_inner_func: bool,
     pub call_depth_offset: u32,
     pub stack_ptr_offset: u32,
+    pub halt_pending_offset: u32,
+    jit_span_info_offset: u32,
+    chunk_spans: &'a [crate::error::Span],
+    pub is_main: bool,
+    pub can_halt: bool,
     pub functions: Option<&'a [std::sync::Arc<crate::vm::opcode::Chunk>]>,
-    /// Transitive global-slot writes per function; narrows post-call reloads.
-    pub global_writes: Option<&'a Vec<std::collections::HashSet<u32>>>,
-    /// Transitive global-slot accesses; None entries require a full spill.
-    pub global_accesses: Option<&'a Vec<Option<HashSet<u32>>>>,
-    pub non_ptr_regs: HashSet<u8>,
+    pub global_accesses: Option<&'a [Option<HashSet<u32>>]>,
+    pub direct_callees: HashMap<u32, cranelift::codegen::ir::FuncRef>,
     pub may_contain_ptr: Vec<[u64; 4]>,
+    pub scalar_locals: [bool; 256],
+    pub scalar_lifetimes: Vec<[u64; 4]>,
     pub defined_locals: [bool; 256],
-    /// Registers read anywhere in the chunk (sources only, see
-    /// `analysis::analyze_chunk_read_locals`). A dirty register outside this
-    /// set can skip its spill store: nothing can observe the slot's stale
-    /// value. Valid only when `read_locals_known` is true.
     pub read_locals: [bool; 256],
     pub read_locals_known: bool,
-    /// Registers currently holding an un-owned (inc-elided) copy of a global
-    /// loaded for an upcoming specialized MethodCall receiver. Consumers must
-    /// skip the matching dst-dec_ref; `def_local` clears the bit.
     pub unowned_recv_regs: [bool; 256],
-    /// Default value of this chunk's declared return type; written into the
-    /// out slot when a halt.error aborts the frame. `None` falls back to the
-    /// legacy boolean false.
-    pub ret_default: Option<crate::vm::value::Value>,
+    pub chunk_touches_executor_stack: bool,
+    pub nonnegative_remainders: Vec<bool>,
 }
 
 
@@ -104,6 +104,9 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
         self_func_ref: Option<cranelift::codegen::ir::FuncRef>,
         call_depth_offset: u32,
         stack_ptr_offset: u32,
+        halt_pending_offset: u32,
+        jit_span_info_offset: u32,
+        chunk_spans: &'a [crate::error::Span],
     ) -> Self {
         let mut slots: [Option<SlotVars>; 256] = [None; 256];
         for i in 0..max_locals.min(256) {
@@ -132,25 +135,35 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
             created_blocks: Vec::new(),
             global_int_regs: HashSet::new(),
             bc_blocks,
-            global_vars: HashMap::new(),
+            promo_stack: Vec::new(),
+            span_entry_blocks: HashMap::new(),
             self_func_idx,
             self_func_ref,
+            arity: 0,
             uses_heap: false,
             current_ip: start_ip,
             register_const: [None; 256],
+            remainder_zero_tests: [None; 256],
             is_inner_func: false,
             call_depth_offset,
             stack_ptr_offset,
+            halt_pending_offset,
+            jit_span_info_offset,
+            chunk_spans,
+            is_main: self_func_idx == u32::MAX,
+            can_halt: true,
             functions: None,
-            global_writes: None,
             global_accesses: None,
-            non_ptr_regs: HashSet::new(),
+            direct_callees: HashMap::new(),
             may_contain_ptr: Vec::new(),
+            scalar_locals: [false; 256],
+            scalar_lifetimes: Vec::new(),
             defined_locals: [false; 256],
             read_locals: [false; 256],
             read_locals_known: false,
             unowned_recv_regs: [false; 256],
-            ret_default: None,
+            chunk_touches_executor_stack: true,
+            nonnegative_remainders: Vec::new(),
         }
     }
 
@@ -159,14 +172,6 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
         self.functions = Some(functions);
     }
 
-    /// Transitive global-slot write sets per function index (see
-    /// analysis::analyze_global_slot_writes). Set alongside `functions`.
-    pub fn set_global_writes(&mut self, writes: &'a Vec<std::collections::HashSet<u32>>) {
-        self.global_writes = Some(writes);
-    }
-
-    /// Marks the chunk's read-register set (see
-    /// analysis::analyze_chunk_read_locals) as known.
     pub fn set_read_locals(&mut self, reads: &[u8]) {
         for &reg in reads {
             if (reg as usize) < 256 {
@@ -176,6 +181,12 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
         self.read_locals_known = true;
     }
 
+    pub fn create_cold_block(&mut self) -> Block {
+        let blk = self.b.create_block();
+        self.b.set_cold_block(blk);
+        self.created_blocks.push(blk);
+        blk
+    }
     pub fn create_block(&mut self) -> Block {
         let blk = self.b.create_block();
         self.created_blocks.push(blk);
@@ -191,37 +202,64 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
 
     pub fn update_current_reg_types(&mut self, ip: usize) {
         self.current_ip = ip;
-        if ip < self.reg_types_per_ip.len() {
-            self.reg_types = self.reg_types_per_ip[ip];
-            self.known_types = self.reg_types_per_ip[ip];
-        }
+        let types = self.reg_types_per_ip.get(ip).copied()
+            .unwrap_or([crate::vm::opcode::TypeTag::Unknown; 256]);
+        self.reg_types = types;
+        self.known_types = types;
     }
 
     pub fn set_global_int_regs(&mut self, ints: HashSet<u32>) {
         self.global_int_regs = ints;
     }
 
-    pub fn set_non_ptr_regs(&mut self, regs: HashSet<u8>) {
-        self.non_ptr_regs = regs;
+    pub fn set_may_contain_ptr(&mut self, states: Vec<[u64; 4]>) {
+        self.may_contain_ptr = states;
     }
 
-    pub fn set_may_contain_ptr(&mut self, mcp: Vec<[u64; 4]>) {
-        self.may_contain_ptr = mcp;
+    pub fn mark_jit_ip(&mut self) {
+        let address = self.chunk_spans.get(self.current_ip)
+            .map_or(NO_NATIVE_SPAN, |span| std::ptr::from_ref(span) as usize);
+        let pointer_type = self.b.func.dfg.value_type(self.executor_ptr);
+        let span = self.b.ins().iconst(pointer_type, address as i64);
+        self.b.ins().store(
+            MemFlags::trusted(),
+            span,
+            self.executor_ptr,
+            self.jit_span_info_offset as i32,
+        );
     }
 
-    pub fn emit_halt_if_errors(&mut self, symbols: &super::symbols::ImportedSymbols) {
-        let err_chk = self.b.ins().call(symbols.xcx_jit_has_errors, &[self.executor_ptr]);
-        let has_errs = self.b.inst_results(err_chk)[0];
-        
+    pub(crate) fn emit_halt_return(&mut self, symbols: &super::symbols::ImportedSymbols) {
+        self.flush_promotions_to_memory();
+        self.cleanup_all(symbols);
+        self.release_unused_args(symbols);
+        let status = self.b.ins().iconst(types::I32, 1);
+        self.b.ins().return_(&[status]);
+    }
+
+    pub fn emit_halt_poll(&mut self, symbols: &super::symbols::ImportedSymbols) {
+        if !self.can_halt {
+            return;
+        }
+        let pending = self.b.ins().load(
+            cranelift::prelude::types::I64,
+            MemFlags::trusted(),
+            self.executor_ptr,
+            self.halt_pending_offset as i32,
+        );
+        let none = self.b.ins().iconst(cranelift::prelude::types::I64, -1);
+        let has_pending = self.b.ins().icmp(
+            cranelift::prelude::IntCC::NotEqual,
+            pending,
+            none,
+        );
+
         let halt_blk = self.create_block();
         let next_blk = self.create_block();
-        let zero = self.b.ins().iconst(cranelift::prelude::types::I32, 0);
-        let cond = self.b.ins().icmp(cranelift::prelude::IntCC::NotEqual, has_errs, zero);
-        self.b.ins().brif(cond, halt_blk, &[], next_blk, &[]);
+        self.b.ins().brif(has_pending, halt_blk, &[], next_blk, &[]);
 
         self.b.switch_to_block(halt_blk);
-        let sys_status = self.b.ins().iconst(cranelift::prelude::types::I32, 1);
-        self.b.ins().return_(&[sys_status]);
+        self.emit_halt_return(symbols);
 
         self.b.switch_to_block(next_blk);
     }
@@ -239,12 +277,6 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
         }
     }
 
-    pub fn preload_globals(&mut self, globals: &[u32]) {
-        for &idx in globals {
-            self.ensure_global_var(idx);
-        }
-    }
-
     pub fn get_def_reg_type(&self, r: usize) -> crate::vm::opcode::TypeTag {
         let next_ip = self.current_ip + 1;
         if self.reg_types_per_ip.is_empty() {
@@ -256,14 +288,12 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
         }
     }
 
-    /// Returns the (bits, tag) pair for a local register directly.
     pub fn use_local(&mut self, reg: u8) -> (Value, Value) {
         let r = reg as usize;
         self.mark_used(r);
         self.use_slot(r, self.locals_ptr, (r as i64) * (VALUE_SIZE as i64))
     }
 
-    /// Defines a local register with a (bits, tag) pair.
     pub fn def_local(&mut self, reg: u8, bits: Value, tag: Value) {
         let r = reg as usize;
         self.mark_used(r);
@@ -277,61 +307,233 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
         self.b.def_var(slots.bits_var, bits);
         self.b.def_var(slots.tag_var, tag);
         self.register_const[r] = None;
+        self.remainder_zero_tests[r] = None;
         self.known_types[r] = ty;
     }
 
 
 
-    /// Defines a local register directly with a packed quiet-NaN Cranelift Value.
-    pub fn def_local_nanboxed(&mut self, reg: u8, val: Value) {
-        let r = reg as usize;
-        self.mark_used(r);
-        self.mark_dirty(r);
-        self.defined_locals[r] = true;
-        let slots = self.ensure_slot(r);
-        
-        let ty = self.get_def_reg_type(r);
-        let (bits, tag) = match ty {
-            crate::vm::opcode::TypeTag::Int => {
-                let b = super::nan_ops::unpack_int(self.b, val);
-                let t = self.b.ins().iconst(types::I64, crate::vm::value::TAG_INT as i64);
-                (b, t)
+    pub fn dump_vcode(name: &str, ctx: &cranelift_codegen::Context) {
+        if std::env::var_os("XCX_JIT_DUMP_VCODE").is_some() {
+            if let Some(cc) = ctx.compiled_code() {
+
+                if let Some(vcode) = &cc.vcode {
+                    eprintln!(
+                        "===== VCODE BEGIN {} =====\n{}\n===== VCODE END {} =====",
+                        name, vcode, name
+                    );
+                }
             }
-            crate::vm::opcode::TypeTag::Bool => {
-                let b = super::nan_ops::unpack_bool(self.b, val);
-                let t = self.b.ins().iconst(types::I64, crate::vm::value::TAG_BOOL as i64);
-                (b, t)
-            }
-            _ => super::nan_ops::unpack_value(self.b, val)
-        };
-        
-        self.b.def_var(slots.bits_var, bits);
-        self.b.def_var(slots.tag_var, tag);
-        self.register_const[r] = None;
-        self.known_types[r] = ty;
+        }
     }
 
-    // --- Globals ---
 
-    pub fn ensure_global_var(&mut self, idx: u32) -> (Variable, Variable) {
-        if let Some(&v) = self.global_vars.get(&idx) {
-            v
+    pub fn push_promotion(&mut self, span: (usize, usize), writeback: bool) {
+        self.promo_stack.push(LoopPromotion { span, writeback, vars: BTreeMap::new() });
+    }
+
+
+    pub fn resolve_branch_target(
+        &mut self,
+        target_ip: usize,
+        blocks: &std::collections::HashMap<usize, Block>,
+    ) -> Block {
+        let inside_active = self
+            .promo_stack
+            .iter()
+            .any(|p| p.span.0 <= target_ip && target_ip <= p.span.1);
+        if inside_active {
+            return blocks[&target_ip];
+        }
+        if let Some(&ph) = self.span_entry_blocks.get(&target_ip) {
+            return ph;
+        }
+        blocks[&target_ip]
+    }
+
+
+    pub fn promote_global(&mut self, idx: u32) {
+        let offset = (idx as i64) * (VALUE_SIZE as i64);
+        let (bits, tag) = if self.global_is_int(idx) {
+            let b = self.b.ins().load(types::I64, MemFlags::trusted(), self.globals_ptr, offset as i32);
+            let t = self.b.ins().iconst(types::I64, crate::vm::value::TAG_INT as i64);
+            (b, t)
         } else {
-            let bits_var = self.b.declare_var(types::I64);
-            let tag_var  = self.b.declare_var(types::I64);
-            self.global_vars.insert(idx, (bits_var, tag_var));
+            self.load_value_from(self.globals_ptr, offset)
+        };
+        let bv = self.b.declare_var(types::I64);
+        let tv = self.b.declare_var(types::I64);
+        self.b.def_var(bv, bits);
+        self.b.def_var(tv, tag);
+        if let Some(p) = self.promo_stack.last_mut() {
+            p.vars.insert(idx, (bv, tv));
+        }
+    }
+
+    pub fn pop_promotion_storeback(&mut self) {
+        let promo = match self.promo_stack.pop() {
+            Some(p) => p,
+            None => return,
+        };
+        let outer_vars: BTreeMap<u32, (Variable, Variable)> = self
+            .promo_stack
+            .last()
+            .map(|p| p.vars.clone())
+            .unwrap_or_default();
+        for (idx, (bv, tv)) in promo.vars {
+            if !promo.writeback {
+                continue;
+            }
+            let bits = self.b.use_var(bv);
+            let tag = self.b.use_var(tv);
+            if let Some(&(obv, otv)) = outer_vars.get(&idx) {
+                self.b.def_var(obv, bits);
+                if !self.global_is_int(idx) {
+                    self.b.def_var(otv, tag);
+                }
+                continue;
+            }
             let offset = (idx as i64) * (VALUE_SIZE as i64);
-            let (bits, tag) = self.load_value_from(self.globals_ptr, offset);
-            self.b.def_var(bits_var, bits);
-            self.b.def_var(tag_var, tag);
-            (bits_var, tag_var)
+            self.store_value_to(self.globals_ptr, offset, bits, tag);
+        }
+    }
+
+    pub fn discard_promotion(&mut self) {
+        self.promo_stack.pop();
+    }
+
+    pub fn needs_store_back(&self, target_ip: usize) -> bool {
+        self.promo_stack.iter().any(|p| {
+            !(p.span.0 <= target_ip && target_ip <= p.span.1) && p.writeback && !p.vars.is_empty()
+        })
+    }
+
+
+    pub fn store_back_for_branch(&mut self, target_ip: usize) {
+        for pos in (0..self.promo_stack.len()).rev() {
+            let (writeback, vars) = {
+                let p = &self.promo_stack[pos];
+                if p.span.0 <= target_ip && target_ip <= p.span.1 {
+                    return;
+                }
+                (p.writeback, p.vars.clone())
+            };
+            let outer_holds_target = pos > 0 && {
+                let o = &self.promo_stack[pos - 1];
+                o.span.0 <= target_ip && target_ip <= o.span.1
+            };
+            if !writeback {
+                continue;
+            }
+            for (idx, (bv, tv)) in vars {
+                let bits = self.b.use_var(bv);
+                let tag = self.b.use_var(tv);
+                if outer_holds_target {
+                    if let Some(&(obv, otv)) = self.promo_stack[pos - 1].vars.get(&idx) {
+                        self.b.def_var(obv, bits);
+                        if !self.global_is_int(idx) {
+                    self.b.def_var(otv, tag);
+                }
+                        continue;
+                    }
+                }
+                let offset = (idx as i64) * (VALUE_SIZE as i64);
+                self.store_value_to(self.globals_ptr, offset, bits, tag);
+            }
+        }
+    }
+
+    /// Pops and stores back spans the branch genuinely leaves; branch emitters must use `store_back_for_branch` instead.
+    pub fn leave_spans_before_branch(&mut self, target_ip: usize) {
+        loop {
+            let in_span = self
+                .promo_stack
+                .last()
+                .map(|p| p.span.0 <= target_ip && target_ip <= p.span.1)
+                .unwrap_or(true);
+            if in_span {
+                return;
+            }
+            let pos = self.promo_stack.len() - 1;
+            let (writeback, vars) = {
+                let p = &self.promo_stack[pos];
+                (p.writeback, p.vars.clone())
+            };
+            let outer_holds_target = pos > 0 && {
+                let o = &self.promo_stack[pos - 1];
+                o.span.0 <= target_ip && target_ip <= o.span.1
+            };
+            let outer_vars: BTreeMap<u32, (Variable, Variable)> = if outer_holds_target {
+                self.promo_stack[pos - 1].vars.clone()
+            } else {
+                BTreeMap::new()
+            };
+            self.promo_stack.pop();
+            if !writeback {
+                continue;
+            }
+            for (idx, (bv, tv)) in vars {
+                let bits = self.b.use_var(bv);
+                let tag = self.b.use_var(tv);
+                if outer_holds_target {
+                    if let Some(&(obv, otv)) = outer_vars.get(&idx) {
+                        self.b.def_var(obv, bits);
+                        if !self.global_is_int(idx) {
+                    self.b.def_var(otv, tag);
+                }
+                        continue;
+                    }
+                }
+                let offset = (idx as i64) * (VALUE_SIZE as i64);
+                self.store_value_to(self.globals_ptr, offset, bits, tag);
+            }
+        }
+    }
+
+    pub fn flush_promotions_to_memory(&mut self) {
+        self.flush_promotions_filtered(None);
+    }
+
+    fn flush_promotions_filtered(&mut self, filter: Option<&HashSet<u32>>) {
+        let mut flushed: HashMap<u32, ()> = HashMap::new();
+        let mut to_store: Vec<(u32, Variable, Variable)> = Vec::new();
+        for p in self.promo_stack.iter().rev() {
+            if !p.writeback {
+                continue;
+            }
+            for (idx, (bv, tv)) in p.vars.iter() {
+                if filter.is_some_and(|slots| !slots.contains(idx)) {
+                    continue;
+                }
+                if flushed.contains_key(idx) {
+                    continue;
+                }
+                flushed.insert(*idx, ());
+                to_store.push((*idx, *bv, *tv));
+            }
+        }
+        for (idx, bv, tv) in to_store {
+            let bits = self.b.use_var(bv);
+            let tag = self.b.use_var(tv);
+            let offset = (idx as i64) * (VALUE_SIZE as i64);
+            self.store_value_to(self.globals_ptr, offset, bits, tag);
         }
     }
 
     pub fn use_global(&mut self, idx: u32) -> (Value, Value) {
-        let (bits_var, tag_var) = self.ensure_global_var(idx);
-        let bits = self.b.use_var(bits_var);
-        let tag = self.b.use_var(tag_var);
+        for p in self.promo_stack.iter().rev() {
+            if let Some(&(bv, tv)) = p.vars.get(&idx) {
+                return (self.b.use_var(bv), self.b.use_var(tv));
+            }
+        }
+        let offset = (idx as i64) * (VALUE_SIZE as i64);
+        let (bits, tag) = if self.global_is_int(idx) {
+            let b = self.b.ins().load(types::I64, MemFlags::trusted(), self.globals_ptr, offset as i32);
+            let t = self.b.ins().iconst(types::I64, crate::vm::value::TAG_INT as i64);
+            (b, t)
+        } else {
+            self.load_value_from(self.globals_ptr, offset)
+        };
         if self.global_is_int(idx) {
             use crate::vm::value::TAG_INT;
             let int_tag = self.b.ins().iconst(types::I64, TAG_INT as i64);
@@ -342,85 +544,68 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
     }
 
     pub fn def_global(&mut self, idx: u32, bits: Value, tag: Value) {
-        let (bv, tv) = self.ensure_global_var(idx);
-        self.b.def_var(bv, bits);
-        self.b.def_var(tv, tag);
-    }
-
-    pub fn spill_globals(&mut self) {
-        self.spill_globals_filtered(None);
-    }
-
-    fn spill_globals_filtered(&mut self, filter: Option<&HashSet<u32>>) {
-        // Sorted by global index: global_vars is a HashMap whose iteration
-        // order is seeded randomly per process, and these stores become part
-        // of the emitted code — a random order here flips register allocation
-        // between two variants 50/50 across processes.
-        let mut vars: Vec<(u32, (Variable, Variable))> = self.global_vars.iter()
-            .map(|(&idx, &vars)| (idx, vars))
-            .collect();
-        vars.sort_unstable_by_key(|&(idx, _)| idx);
-        for (idx, (bv_var, tv_var)) in vars {
-            if filter.is_some_and(|slots| !slots.contains(&idx)) { continue; }
-            let bits = self.b.use_var(bv_var);
-            let tag  = self.b.use_var(tv_var);
-            let (bv, tv) = if self.global_is_int(idx) {
-                use crate::vm::value::TAG_INT;
-                let int_tag = self.b.ins().iconst(types::I64, TAG_INT as i64);
-                (bits, int_tag)
-            } else {
-                (bits, tag)
-            };
-            let offset = (idx as i64) * (VALUE_SIZE as i64);
-            self.store_value_to(self.globals_ptr, offset, bv, tv);
+        for p in self.promo_stack.iter_mut().rev() {
+            if let Some(&(bv, tv)) = p.vars.get(&idx) {
+                if p.writeback {
+                    self.b.def_var(bv, bits);
+                    if !self.global_is_int(idx) {
+                        self.b.def_var(tv, tag);
+                    }
+                }
+                return;
+            }
         }
+        let offset = (idx as i64) * (VALUE_SIZE as i64);
+        self.store_value_to(self.globals_ptr, offset, bits, tag);
     }
 
-    // --- Constants ---
-
-    /// Loads a constant from the constants pool by index.
     pub fn load_const(&mut self, idx: u32) -> (Value, Value) {
         let offset = (idx as i64) * (VALUE_SIZE as i64);
         self.load_value_from(self.consts_ptr, offset)
     }
 
-    /// Emits `units` side-effecting stores into unused tail slots of the
-    /// globals array. This is code-layout padding for the loop-header
-    /// alignment pass: the stores survive dead-code elimination, have a fixed
-    /// machine encoding (~8 bytes each), and execute only on the path they
-    /// are placed on. Alternating slots and values prevents store-merging.
-    /// `used_globals` keeps the pad away from globals the chunk actually
-    /// references.
+
     pub fn emit_alignment_pad(&mut self, units: usize, used_globals: &[u32]) {
         if units == 0 {
             return;
         }
-        let mut slots = [65535u32, 65534u32];
-        if used_globals.contains(&slots[0]) { slots[0] = 65533; }
-        if used_globals.contains(&slots[1]) { slots[1] = 65532; }
+        let mut slot: u32 = 65535;
+
+
         let zero = self.b.ins().iconst(types::I64, 0);
-        let one = self.b.ins().iconst(types::I64, 1);
-        for k in 0..units {
-            let val = if k % 2 == 0 { zero } else { one };
-            let off = (slots[k % 2] as i64) * (VALUE_SIZE as i64);
-            self.b.ins().store(MemFlags::trusted(), val, self.globals_ptr, off as i32);
+
+        for _ in 0..units {
+            while used_globals.contains(&slot) && slot > 0 {
+                slot -= 1;
+            }
+            let off = (slot as i64) * (VALUE_SIZE as i64);
+            self.b.ins().store(MemFlags::trusted(), zero, self.globals_ptr, off as i32);
+            slot = slot.saturating_sub(1);
+
+
+
         }
     }
-
-    // --- Preload / Spill ---
 
     pub fn preload_locals(&mut self, locals_to_load: &[u8], needs_init: &HashSet<u8>) {
         for &reg in locals_to_load {
             let r = reg as usize;
             if r >= self.max_locals { continue; }
             if !needs_init.contains(&reg) {
+
                 continue;
             }
             self.mark_used(r);
             self.defined_locals[r] = true;
             
-            let offset = (r as i64) * (VALUE_SIZE as i64);
-            let (bits, tag) = self.load_value_from(self.locals_ptr, offset);
+            let (bits, tag) = if self.is_inner_func && r >= self.arity {
+                let bits = self.b.ins().iconst(types::I64, 0);
+                let tag = self.b.ins().iconst(types::I64, crate::vm::value::TAG_BOOL as i64);
+                (bits, tag)
+            } else {
+                let offset = (r as i64) * (VALUE_SIZE as i64);
+                self.load_value_from(self.locals_ptr, offset)
+            };
             
             let slots = self.ensure_slot(r);
             self.b.def_var(slots.bits_var, bits);
@@ -430,20 +615,21 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
 
 
 
-    /// Spills all dirty registers back to the locals array in memory.
     pub fn spill_all(&mut self) {
+        self.flush_promotions_to_memory();
         self.spill_locals();
-        self.spill_globals();
     }
 
-    /// A direct callee can only observe globals in its access summary.
-    /// Locals still need publishing for the executor fallback's arguments.
-    pub fn spill_for_call(&mut self, callee: u32) {
-        self.spill_locals();
+    pub fn flush_promotions_for_call(&mut self, callee: u32) {
         let filter = self.global_accesses
             .and_then(|sets| sets.get(callee as usize))
             .and_then(Option::as_ref);
-        self.spill_globals_filtered(filter);
+        self.flush_promotions_filtered(filter);
+    }
+
+    pub fn spill_for_call(&mut self, callee: u32) {
+        self.flush_promotions_for_call(callee);
+        self.spill_locals();
     }
 
     fn spill_locals(&mut self) {
@@ -456,15 +642,7 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
                 bits &= !(1 << bit);
                 if r >= self.max_locals { continue; }
                 if let Some(slot) = self.slots[r] {
-                    // Dead-store elision: a dirty register that is never read
-                    // anywhere in the chunk and statically holds a scalar
-                    // needs no store. Nothing can observe the slot's stale
-                    // value (memory consumers are covered by the read set,
-                    // refcount teardown reads the register variable), and a
-                    // scalar store has no refcount consequence. Heap-typed
-                    // and unknown-typed registers keep the conservative
-                    // store; the inc-elision contract keeps un-owned
-                    // receivers out too.
+
                     let ty = self.get_reg_type(r);
                     let scalar = matches!(
                         ty,
@@ -506,43 +684,9 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
         }
     }
 
-
-    pub fn reload_globals(&mut self) {
-        self.reload_globals_filtered(None);
-    }
-
-    /// Reloads cached globals after a call to `callee`. When the callee's
-    /// transitive global-slot write set is known, only those globals are
-    /// reloaded — everything else the caller cached is provably unchanged.
-    /// `None` (callee unknown, e.g. executor-mediated paths) conservatively
-    /// reloads all cached globals.
-    pub fn reload_globals_after_call(&mut self, callee: Option<u32>) {
-        let filter = match (callee, self.global_writes) {
-            (Some(f), Some(sets)) if (f as usize) < sets.len() => Some(&sets[f as usize]),
-            _ => None,
-        };
-        self.reload_globals_filtered(filter);
-    }
-
-    fn reload_globals_filtered(&mut self, filter: Option<&std::collections::HashSet<u32>>) {
-        // Sorted by global index, same rationale as spill_globals.
-        let mut vars: Vec<(u32, (Variable, Variable))> = self.global_vars.iter()
-            .map(|(&idx, &vars)| (idx, vars))
-            .collect();
-        vars.sort_unstable_by_key(|&(idx, _)| idx);
-        for (idx, (bv, tv)) in vars {
-            if let Some(w) = filter {
-                if !w.contains(&idx) { continue; }
-            }
-            let offset = (idx as i64) * (VALUE_SIZE as i64);
-            let (bits, tag) = self.load_value_from(self.globals_ptr, offset);
-            self.b.def_var(bv, bits);
-            self.b.def_var(tv, tag);
-        }
-    }
-
     pub fn reload_local(&mut self, reg: u8) {
         let r = reg as usize;
+        self.remainder_zero_tests[r] = None;
         self.mark_used(r);
         self.mark_dirty(r);
         self.defined_locals[r] = true;
@@ -556,22 +700,16 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
     }
 
 
-    pub fn sync_for_jump(&mut self) {
-    }
-
-
-
     pub fn clear_block_state(&mut self, keep_consts: bool) {
+        self.remainder_zero_tests = [None; 256];
         if !keep_consts {
             self.register_const = [None; 256];
         }
     }
 
-    /// Decrements the refcount of every live heap value in used registers.
     pub fn cleanup_all(
         &mut self,
         symbols: &super::symbols::ImportedSymbols,
-        skip_reg: Option<u8>,
     ) {
         if !self.uses_heap { return; }
         for i_idx in 0..4usize {
@@ -581,49 +719,49 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
                 let r = i_idx * 64 + bit;
                 bits &= !(1 << bit);
                 if r >= self.max_locals { continue; }
-                if let Some(s) = skip_reg {
-                    if r == s as usize { continue; }
-                }
                 if !self.defined_locals[r] { continue; }
+
+                if self.unowned_recv_regs[r] { continue; }
+                if self.scalar_lifetimes.get(self.current_ip).is_some_and(|state| {
+                    state[r / 64] & (1_u64 << (r % 64)) != 0
+                }) { continue; }
                 if self.is_known_non_ptr(r) || self.reg_is_never_ptr(r) { continue; }
 
-                let val = self.use_slot(r, self.locals_ptr, (r as i64) * (VALUE_SIZE as i64));
-                super::nan_ops::emit_conditional_dec_ref(self, symbols, val.0, val.1);
+                let (bits, tag) = self.use_slot(r, self.locals_ptr, (r as i64) * (VALUE_SIZE as i64));
+                if self.is_main {
+                    self.b.ins().call(symbols.xcx_jit_dec_ref, &[bits, tag]);
+                } else {
+                    super::nan_ops::emit_conditional_dec_ref(self, symbols, bits, tag);
+                }
             }
         }
     }
 
-    /// Decides whether overwriting `reg` may skip the old value's dec_ref.
-    ///
-    /// The register must be released unless we can prove there is no
-    /// pointer-shaped value to release:
-    /// - a register that is neither defined before this point in the linear
-    ///   bytecode nor written anywhere in the enclosing loop cannot hold a
-    ///   value at all on any iteration (slots are non-pointer-initialized at
-    ///   function entry);
-    /// - the per-instruction may-contain-pointer bitmap says the register
-    ///   cannot hold a pointer at this ip.
-    ///
-    /// Deliberately NOT consulted here: the per-ip type inference and the
-    /// never-pointer register sets. They are computed along the linear
-    /// bytecode and do not see loop back edges, so they misreport
-    /// loop-carried heap values as integers — trusting them leaked every
-    /// loop-carried heap value on its overwrite. Errors in the remaining
-    /// gates are bounded: a wrongly emitted dec_ref hits the runtime tag
-    /// guard (no-op for non-pointers), a wrongly skipped one leaks.
-    pub fn should_skip_dec_ref(&self, reg: u8) -> bool {
-        if !self.defined_locals[reg as usize] {
-            return true;
+    pub fn release_unused_args(
+        &mut self,
+        symbols: &super::symbols::ImportedSymbols,
+    ) {
+        if !self.uses_heap || self.is_inner_func { return; }
+        for r in 0..self.arity.min(self.max_locals) {
+            if self.defined_locals[r] { continue; }
+            if self.unowned_recv_regs[r] { continue; }
+            if self.is_known_non_ptr(r) || self.reg_is_never_ptr(r) { continue; }
+            let (bits, tag) = self.load_value_from(self.locals_ptr, (r as i64) * (VALUE_SIZE as i64));
+            super::nan_ops::emit_conditional_dec_ref(self, symbols, bits, tag);
         }
-        self.is_known_non_ptr(reg as usize)
-            || self.reg_is_never_ptr(reg as usize)
-            || self.non_ptr_regs.contains(&reg)
-            || (self.current_ip < self.may_contain_ptr.len()
-                && (self.may_contain_ptr[self.current_ip][(reg / 64) as usize] & (1u64 << (reg % 64))) == 0)
     }
 
+    pub fn release_local(&mut self, symbols: &super::symbols::ImportedSymbols, reg: u8) {
+        if !self.uses_heap { return; }
+        let r = reg as usize;
+        if self.unowned_recv_regs[r] { return; }
+        let armed = self.current_ip < self.may_contain_ptr.len()
+            && (self.may_contain_ptr[self.current_ip][(r / 64) as usize] & (1u64 << (r % 64))) != 0;
+        if !armed { return; }
+        let (bits, tag) = self.use_local(reg);
+        super::nan_ops::emit_conditional_dec_ref(self, symbols, bits, tag);
+    }
 
-    // --- Helpers ---
 
     fn mark_used(&mut self, r: usize) {
         self.used_registers[r / 64] |= 1 << (r % 64);
@@ -657,18 +795,20 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
     }
 
     fn load_value_from(&mut self, base: Value, offset: i64) -> (Value, Value) {
-        let bits = self.b.ins().load(types::I64, MemFlags::trusted(), base, offset as i32);
-        let tag  = self.b.ins().load(types::I64, MemFlags::trusted(), base, (offset + 8) as i32);
+        let bits_offset = (offset + i64::from(VALUE_BITS_OFFSET)) as i32;
+        let tag_offset = (offset + i64::from(VALUE_TAG_OFFSET)) as i32;
+        let bits = self.b.ins().load(types::I64, MemFlags::trusted(), base, bits_offset);
+        let tag = self.b.ins().load(types::I64, MemFlags::trusted(), base, tag_offset);
         (bits, tag)
     }
 
     fn store_value_to(&mut self, base: Value, offset: i64, bits: Value, tag: Value) {
-        self.b.ins().store(MemFlags::trusted(), bits, base, offset as i32);
-        self.b.ins().store(MemFlags::trusted(), tag,  base, (offset + 8) as i32);
+        let bits_offset = (offset + i64::from(VALUE_BITS_OFFSET)) as i32;
+        let tag_offset = (offset + i64::from(VALUE_TAG_OFFSET)) as i32;
+        self.b.ins().store(MemFlags::trusted(), bits, base, bits_offset);
+        self.b.ins().store(MemFlags::trusted(), tag, base, tag_offset);
     }
 
-    /// True if a register is known to hold a non-pointer value (int, float, or bool)
-    /// based on the type analysis results.
     pub fn is_known_non_ptr(&self, r: usize) -> bool {
         use crate::vm::opcode::TypeTag;
         matches!(
@@ -677,12 +817,12 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
         )
     }
 
-    /// True if a register is never inferred as a heap pointer type (e.g. it only ever holds
-    /// Int, Float, Bool or Unknown, meaning it cannot hold an Array or Set, etc.)
-    /// throughout the entire block compiled by this JIT context.
     pub fn reg_is_never_ptr(&self, r: usize) -> bool {
         use crate::vm::opcode::TypeTag;
         let reg_idx = r.min(255);
+        if self.scalar_locals[reg_idx] {
+            return true;
+        }
         if self.reg_types_per_ip.is_empty() {
             return false;
         }
@@ -697,10 +837,7 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
 
 
 
-    /// Invokes an FFI function that returns a Value.
-    /// Handles the Windows ABI by automatically allocating a 16-byte StackSlot,
-    /// passing it as the first argument (out_ptr), and then loading the (bits, tag) result
-    /// and packing it to a single quiet-NaN.
+
     pub fn call_ffi_value(&mut self, func: cranelift::codegen::ir::FuncRef, args: &[Value]) -> (Value, Value) {
         let slot_data = cranelift::codegen::ir::StackSlotData::new(cranelift::codegen::ir::StackSlotKind::ExplicitSlot, 16, 8);
         let slot = self.b.create_sized_stack_slot(slot_data);
