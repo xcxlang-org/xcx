@@ -39,6 +39,10 @@ pub(crate) fn register_globals_recursive(
                 register_global(globals, *name);
                 global_types.insert(*name, (**ty).clone());
             }
+            StmtKind::NetRequestStmt { target, .. } if is_main_script => {
+                register_global(globals, *target);
+                global_types.insert(*target, crate::frontend::ast::Type::Json);
+            }
             StmtKind::FiberDecl { name, .. } if is_main_script => {
                 register_global(globals, *name);
             }
@@ -60,14 +64,17 @@ pub(crate) fn register_globals_recursive(
             StmtKind::For { body, .. } => {
                 register_globals_recursive(body, globals, func_indices, functions, global_types, false);
             }
+            StmtKind::Match { arms, else_arm, .. } => {
+                for arm in arms {
+                    register_globals_recursive(&arm.body, globals, func_indices, functions, global_types, false);
+                }
+                if let Some(else_body) = else_arm {
+                    register_globals_recursive(else_body, globals, func_indices, functions, global_types, false);
+                }
+            }
             StmtKind::MultiVarDecl(stmts) => {
                 register_globals_recursive(stmts, globals, func_indices, functions, global_types, is_main_script);
             }
-            // Bypasses statement kinds that do not declare or define global names:
-            // Print, TerminalWrite, Input, ExprStmt, Assign, AssignGlobal, Halt, Return,
-            // FunctionCallStmt, Include, JsonBind, JsonBindGlobal, JsonInject,
-            // JsonInjectLocal, Wait, Yield, YieldFrom, YieldVoid, NetRequestStmt,
-            // NetRequestStmtGlobal, Serve
             _ => {}
         }
     }
