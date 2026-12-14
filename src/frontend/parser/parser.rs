@@ -2,7 +2,6 @@ use crate::frontend::lexer::{Lexer, Token, TokenKind};
 use crate::intern::{Interner, StringId};
 use crate::frontend::ast::{Stmt, Program};
 
-// The recursive descent and Pratt parser for XCX.
 pub struct Parser<'a> {
     pub lexer: Lexer<'a>,
     pub interner: Interner,
@@ -12,16 +11,16 @@ pub struct Parser<'a> {
     pub previous: Token,
     pub has_error: bool,
     pub depth: usize,
+    pub(super) brace_expr_ended: bool,
+    pub(crate) diagnostics: Option<crate::error::DiagnosticCollector>,
 }
 
 impl<'a> Parser<'a> {
-    // Creates a new parser for the given source text.
     pub fn new(source: &'a str) -> Self {
         let lexer = Lexer::new(source);
         Self::new_with_interner(source, lexer, Interner::new())
     }
 
-    // Creates a new parser using an existing interner and lexer.
     pub fn new_with_interner(source: &'a str, mut lexer: Lexer<'a>, mut interner: Interner) -> Self {
         let current = lexer.next_token(&mut interner);
         let peek = lexer.next_token(&mut interner);
@@ -35,29 +34,59 @@ impl<'a> Parser<'a> {
             previous,
             has_error: false,
             depth: 0,
+            brace_expr_ended: false,
+            diagnostics: None,
         }
     }
 
-    // Consumes current interner state.
     pub fn into_interner(self) -> Interner {
         self.interner
     }
 
+    pub fn new_collecting(source: &'a str, lexer: Lexer<'a>, interner: Interner, diagnostics: crate::error::DiagnosticCollector) -> Self {
+        let mut parser = Self::new_with_interner(source, lexer, interner);
+        parser.diagnostics = Some(diagnostics);
+        parser
+    }
 
-    // Parses a complete XCX program into an AST.
     pub fn parse_program(&mut self) -> Program {
         let mut stmts = Vec::new();
         while self.current.kind != TokenKind::EOF {
+            if self.diagnostics.as_ref().is_some_and(|diagnostics| diagnostics.is_truncated()) {
+                break;
+            }
+            let stuck_token = self.current.kind.clone();
+            let before_line = self.current.span.line;
+            let before_col = self.current.span.col;
             if let Some(stmt) = self.parse_statement() {
                 stmts.push(stmt);
             } else {
+                if !self.has_error {
+                    self.error("Invalid statement.");
+                }
                 self.synchronize();
+                if self.current.kind == stuck_token
+                    && self.current.span.line == before_line
+                    && self.current.span.col == before_col
+                {
+                    self.advance();
+                }
             }
+        }
+        for e in self.lexer.errors.drain(..) {
+            if let Some(diagnostics) = &self.diagnostics {
+                diagnostics.emit("Source lexical validation failed", crate::error::Span {
+                    file: self.current.span.file, line: e.line, col: e.col, len: e.len,
+                });
+            } else {
+                let mut reporter = crate::error::Reporter::new(self.source);
+                reporter.error(e.line, e.col, e.len, &e.message);
+            }
+            self.has_error = true;
         }
         Program { stmts }
     }
 
-    // Helper to parse identifiers that can contain dots (e.g. math.sin).
     pub fn parse_identifier_as_string_id(&mut self, allow_dots: bool) -> Option<StringId> {
         let kind = self.current.kind.clone();
         let mut text = match kind {
@@ -112,7 +141,7 @@ impl<'a> Parser<'a> {
 
         if allow_dots {
             while self.current.kind == TokenKind::Dot {
-                self.advance(); // past '.'
+                self.advance();
                 if let Some(part_id) = self.parse_identifier_as_string_id(false) {
                     text.push('.');
                     text.push_str(self.interner.lookup(part_id));
@@ -125,13 +154,16 @@ impl<'a> Parser<'a> {
         Some(self.interner.intern(&text))
     }
 
-    // Main entry point for parsing any single XCX statement.
     pub fn parse_statement(&mut self) -> Option<Stmt> {
         self.depth += 1;
-        if self.depth > 500 {
-            panic!("Parser recursion depth limit exceeded (current token: {:?})", self.current.kind);
+        if self.depth > 128 {
+            self.depth -= 1;
+            self.error("Statement nesting exceeds the parser limit (128 levels).");
+            return None;
         }
+        self.brace_expr_ended = false;
         let res = self.parse_statement_internal();
+        self.brace_expr_ended = false;
         self.depth -= 1;
         res
     }
