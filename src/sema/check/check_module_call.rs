@@ -20,6 +20,13 @@ impl<'a> Checker<'a> {
         let method_name = self.interner.lookup(method).trim().to_string();
         
         match module {
+            TokenKind::Identifier(id) if self.interner.lookup(*id) == "mail" => {
+                self.check_mail_template(&method_name, args, symbols, errors, span)
+            }
+            TokenKind::Date if method_name == "now" => {
+                for arg in args { self.check_expr(arg.expr(), symbols, errors); }
+                Type::Date
+            }
             TokenKind::Net => {
                 match method_name.as_str() {
                     "get" | "post" | "put" | "delete" | "patch" | "head" | "options" => {
@@ -106,6 +113,25 @@ impl<'a> Checker<'a> {
             }
             TokenKind::Store => {
                 match method_name.as_str() {
+                    "zipFiles" => {
+                        let types = [Type::Array(Box::new(Type::String)), Type::String];
+                        if args.len() != types.len() {
+                            errors.push(TypeError {
+                                kind: TypeErrorKind::InvalidArgumentCount { expected: types.len(), actual: args.len() },
+                                span: span.clone(),
+                            });
+                        }
+                        for (arg, expected) in args.iter().zip(types) {
+                            let actual = self.check_expr(arg.expr(), symbols, errors);
+                            if actual != expected && actual != Type::Unknown {
+                                errors.push(TypeError {
+                                    kind: TypeErrorKind::TypeMismatch { expected, actual },
+                                    span: arg.expr().span.clone(),
+                                });
+                            }
+                        }
+                        Type::Bool
+                    }
                     "read" => {
                         for arg in args { self.check_expr(arg.expr(), symbols, errors); }
                         Type::String
@@ -143,7 +169,6 @@ impl<'a> Checker<'a> {
                 }
             }
             _ => {
-                // Fallback for other modules
                 for arg in args { self.check_expr(arg.expr(), symbols, errors); }
                 Type::Unknown
             }
