@@ -144,10 +144,3 @@ pub fn set_path_value_xcx(root: Value, path: &str, value: Value) {
         } else { return; }
     }
 }
-
-pub fn validate_path_safety(path: &str) {
-    if path.contains("..") || path.starts_with('/') || (path.len() > 1 && path.as_bytes()[1] == b':') {
-        eprintln!("HALT.FATAL: Security violation - illegal path access: {}", path);
-        std::process::exit(1);
-    }
-}
