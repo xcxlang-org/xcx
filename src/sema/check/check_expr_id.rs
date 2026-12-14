@@ -29,7 +29,7 @@ impl<'a> Checker<'a> {
                 return Type::Fiber(sig.return_type.clone().map(Box::new));
             }
             return sig.return_type.clone().unwrap_or(Type::Unknown);
-        } else if self.is_table_lambda {
+        } else if self.table_predicate.is_some() {
             if let Some(row_ty) = symbols.lookup("__row_tmp") {
                 if let Type::Table(cols) = row_ty {
                     for col in &cols {
