@@ -5,9 +5,6 @@ pub mod object;
 pub mod core;
 pub mod utils;
 
-/// Single Ctrl-C flag. Declared in `core::executor` — next to the dispatch
-/// loop, the JIT call boundary and the HTTP accept loop that poll it — and
-/// re-exported here so the Ctrl-C handler in `main` sets the same instance.
 pub use core::executor::SHUTDOWN;
 
 pub use opcode::{OpCode, MethodKind, TypeTag};
