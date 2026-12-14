@@ -73,6 +73,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn check_for(
         &mut self,
         var_name: &crate::intern::StringId,
+        value_name: &Option<crate::intern::StringId>,
         start: &mut Box<Expr>,
         end: &mut Box<Expr>,
         step: &mut Option<Box<Expr>>,
@@ -83,6 +84,63 @@ impl<'a> Checker<'a> {
         span: &Span,
     ) {
         let start_ty = self.check_expr(start, symbols, errors);
+
+        if value_name.is_some() {
+            if let Some(step_expr) = step {
+                let step_ty = self.check_expr(step_expr, symbols, errors);
+                let _ = step_ty;
+                errors.push(TypeError {
+                    kind: TypeErrorKind::Other("@step is not supported for key-value iteration".to_string()),
+                    span: step_expr.span.clone(),
+                });
+            }
+            let value_ty = match start_ty {
+                Type::Json => {
+                    *iter_type = ForIterType::KeyValue;
+                    Type::Json
+                }
+                Type::Map(_, _) => {
+                    *iter_type = ForIterType::KeyValue;
+                    Type::Unknown
+                }
+                _ => {
+                    errors.push(TypeError {
+                        kind: TypeErrorKind::Other(format!(
+                            "Cannot iterate {} by key and value — key-value iteration works on json objects and maps",
+                            start_ty
+                        )),
+                        span: start.span.clone(),
+                    });
+                    Type::Unknown
+                }
+            };
+            symbols.enter_scope();
+            let name_str = self.interner.lookup(*var_name).trim().to_string();
+            if symbols.has(&name_str) {
+                errors.push(TypeError {
+                    kind: TypeErrorKind::RedefinedVariable(name_str.clone()),
+                    span: span.clone(),
+                });
+            }
+            symbols.define(name_str, Type::String, false);
+            if let Some(vn) = value_name {
+                let v_str = self.interner.lookup(*vn).trim().to_string();
+                if symbols.has(&v_str) {
+                    errors.push(TypeError {
+                        kind: TypeErrorKind::RedefinedVariable(v_str.clone()),
+                        span: span.clone(),
+                    });
+                }
+                symbols.define(v_str, value_ty, false);
+            }
+            self.loop_depth += 1;
+            for s in body {
+                self.check_stmt(s, symbols, errors);
+            }
+            self.loop_depth -= 1;
+            symbols.exit_scope();
+            return;
+        }
 
         if *iter_type != ForIterType::Range {
             let inner = match start_ty {
