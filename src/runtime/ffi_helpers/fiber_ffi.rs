@@ -103,6 +103,7 @@ pub unsafe extern "C" fn xcx_jit_fiber_create(
         is_done: false,
         yielded_value: None,
         trace_revision: 0,
+        saved_halt: None,
     };
     
     unsafe { *out = Value::from_fiber(std::sync::Arc::new(parking_lot::RwLock::new(fiber))); }
