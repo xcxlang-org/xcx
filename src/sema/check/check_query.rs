@@ -3,9 +3,68 @@ use crate::sema::symbol::symbol_table::SymbolTable;
 use crate::sema::error::type_error::TypeError;
 use crate::sema::error::error_kind::TypeErrorKind;
 use crate::error::span::Span;
-use super::checker::Checker;
+use super::checker::{Checker, TablePredicate};
 
 impl<'a> Checker<'a> {
+    fn check_sql_parameters(
+        &mut self,
+        expr: &crate::frontend::ast::Expr,
+        symbols: &mut SymbolTable<'_>,
+        errors: &mut Vec<TypeError>,
+    ) {
+        let expected = Type::Array(Box::new(Type::Unknown));
+        let actual = self.check_expr_with_context(expr, symbols, errors, Some(expected.clone()));
+        if !matches!(actual, Type::Array(_) | Type::Json | Type::Unknown) {
+            errors.push(TypeError {
+                kind: TypeErrorKind::TypeMismatch { expected, actual },
+                span: expr.span.clone(),
+            });
+        }
+    }
+
+    fn check_where_predicate(
+        &mut self,
+        cols: &crate::sema::types::TableType,
+        arg_node: &Argument,
+        symbols: &mut SymbolTable<'_>,
+        errors: &mut Vec<TypeError>,
+        predicate: TablePredicate,
+    ) {
+        let arg = arg_node.expr();
+        let col_names: Vec<String> = cols.iter()
+            .map(|c| self.interner.lookup(c.name).trim().to_string())
+            .collect();
+        let previous = self.table_predicate.replace(predicate);
+
+        symbols.enter_scope();
+        symbols.define("__row_tmp".to_string(), Type::Table(cols.clone()), false);
+
+        let mut pred_idents = Vec::new();
+        self.collect_value_ref_idents(arg, &mut pred_idents);
+        for ident_name in &pred_idents {
+            if symbols.has(ident_name) && ident_name != "__row_tmp" && col_names.contains(ident_name) {
+                errors.push(TypeError {
+                    kind: TypeErrorKind::WherePredicateNameCollision {
+                        var_name: ident_name.clone(),
+                        column_name: ident_name.clone(),
+                    },
+                    span: arg.span.clone(),
+                });
+            }
+        }
+
+        let pred_ty = self.check_expr(arg, symbols, errors);
+        if pred_ty != Type::Bool && pred_ty != Type::Unknown {
+            errors.push(TypeError {
+                kind: TypeErrorKind::TypeMismatch { expected: Type::Bool, actual: pred_ty },
+                span: arg.span.clone(),
+            });
+        }
+
+        symbols.exit_scope();
+        self.table_predicate = previous;
+    }
+
     pub(crate) fn check_table_method(
         &mut self,
         cols: &crate::sema::types::TableType,
@@ -15,45 +74,12 @@ impl<'a> Checker<'a> {
         symbols: &mut SymbolTable<'_>,
         errors: &mut Vec<TypeError>,
         span: &Span,
+        predicate: TablePredicate,
     ) -> Type {
         match method_str {
             "where" | "on" => {
                 if let Some(arg_node) = args.first() {
-                    let arg = arg_node.expr();
-                    let col_names: Vec<String> = cols.iter()
-                        .map(|c| self.interner.lookup(c.name).trim().to_string())
-                        .collect();
-                    let prev_lambda = self.is_table_lambda;
-                    self.is_table_lambda = true;
-                    
-                    symbols.enter_scope();
-                    symbols.define("__row_tmp".to_string(), Type::Table(cols.clone()), false);
-
-                    
-                    let mut pred_idents = Vec::new();
-                    self.collect_value_ref_idents(arg, &mut pred_idents);
-                    for ident_name in &pred_idents {
-                        if symbols.has(ident_name) && ident_name != "__row_tmp" && col_names.contains(ident_name) {
-                            errors.push(TypeError {
-                                kind: TypeErrorKind::WherePredicateNameCollision {
-                                    var_name: ident_name.clone(),
-                                    column_name: ident_name.clone(),
-                                },
-                                span: arg.span.clone(),
-                            });
-                        }
-                    }
-
-                    let pred_ty = self.check_expr(arg, symbols, errors);
-                    if pred_ty != Type::Bool && pred_ty != Type::Unknown {
-                        errors.push(TypeError {
-                            kind: TypeErrorKind::TypeMismatch { expected: Type::Bool, actual: pred_ty },
-                            span: arg.span.clone(),
-                        });
-                    }
-                    
-                    symbols.exit_scope();
-                    self.is_table_lambda = prev_lambda;
+                    self.check_where_predicate(cols, arg_node, symbols, errors, predicate);
                 }
                 Type::Table(cols.clone())
             }
@@ -155,7 +181,7 @@ impl<'a> Checker<'a> {
                 }
                 Type::Bool
             }
-            "count" => Type::Int,
+            "count" | "size" | "len" => Type::Int,
             "clear" => Type::Bool,
             "toJson" => Type::Json,
             "first" => Type::Json,
@@ -182,15 +208,79 @@ impl<'a> Checker<'a> {
         if io_methods.contains(&method_str) {
             self.last_expr_was_db_io = true;
         }
-        if self.fiber_context.is_some() && !self.in_yield_expr && io_methods.contains(&method_str) {
+        if self.is_fiber_context && !self.in_yield_expr && io_methods.contains(&method_str) {
              errors.push(TypeError { 
                  kind: TypeErrorKind::Other(format!("Database I/O method '{}' must be yielded inside a fiber", method_str)), 
                  span: span.clone() 
              });
         }
         match method_str {
+            "query" => {
+                if !(2..=3).contains(&args.len()) {
+                    errors.push(TypeError {
+                        kind: TypeErrorKind::InvalidArgumentCount {
+                            expected: if args.len() < 2 { 2 } else { 3 },
+                            actual: args.len(),
+                        },
+                        span: span.clone(),
+                    });
+                }
+                let schema = if let Some(arg) = args.first() {
+                    let ty = self.check_expr(arg.expr(), symbols, errors);
+                    if !matches!(ty, Type::Table(_) | Type::Unknown) {
+                        errors.push(TypeError {
+                            kind: TypeErrorKind::TypeMismatch {
+                                expected: Type::Table(crate::sema::types::TableType::empty()),
+                                actual: ty.clone(),
+                            },
+                            span: arg.expr().span.clone(),
+                        });
+                    }
+                    ty
+                } else {
+                    Type::Unknown
+                };
+                if let Some(arg) = args.get(1) {
+                    let ty = self.check_expr(arg.expr(), symbols, errors);
+                    if ty != Type::String && ty != Type::Unknown {
+                        errors.push(TypeError {
+                            kind: TypeErrorKind::TypeMismatch { expected: Type::String, actual: ty },
+                            span: arg.expr().span.clone(),
+                        });
+                    }
+                }
+                if let Some(arg) = args.get(2) {
+                    self.check_sql_parameters(arg.expr(), symbols, errors);
+                }
+                for arg in args.iter().skip(3) {
+                    self.check_expr(arg.expr(), symbols, errors);
+                }
+                schema
+            }
             "queryRaw" => {
-                for arg in args.iter() { self.check_expr_with_context(arg.expr(), symbols, errors, Some(Type::Array(Box::new(Type::Unknown)))); }
+                if !(1..=2).contains(&args.len()) {
+                    errors.push(TypeError {
+                        kind: TypeErrorKind::InvalidArgumentCount {
+                            expected: if args.is_empty() { 1 } else { 2 }, actual: args.len(),
+                        },
+                        span: span.clone(),
+                    });
+                }
+                if let Some(arg) = args.first() {
+                    let actual = self.check_expr(arg.expr(), symbols, errors);
+                    if !matches!(actual, Type::String | Type::Json | Type::Unknown) {
+                        errors.push(TypeError {
+                            kind: TypeErrorKind::TypeMismatch { expected: Type::String, actual },
+                            span: arg.expr().span.clone(),
+                        });
+                    }
+                }
+                if let Some(arg) = args.get(1) {
+                    self.check_sql_parameters(arg.expr(), symbols, errors);
+                }
+                for arg in args.iter().skip(2) {
+                    self.check_expr(arg.expr(), symbols, errors);
+                }
                 Type::Json
             }
             "fetch" | "sync" | "drop" | "has" | "truncate" | "remove" => {
@@ -223,7 +313,7 @@ impl<'a> Checker<'a> {
                             errors.push(TypeError { kind: TypeErrorKind::TypeMismatch { expected: Type::String, actual: ty }, span: table_arg.expr().span.clone() });
                         }
                         if args.len() > 1 {
-                            self.check_expr_with_context(args[1].expr(), symbols, errors, Some(Type::Array(Box::new(Type::Unknown))));
+                            self.check_sql_parameters(args[1].expr(), symbols, errors);
                         }
                     } else {
                         if let Type::Table(ref cols) = ty {
@@ -269,44 +359,8 @@ impl<'a> Checker<'a> {
         match (kind, method_str) {
             (DatabaseOpKind::Remove, "where") => {
                 if let Some(arg_node) = args.first() {
-                     let arg = arg_node.expr();
-                     {
-                         let col_names: Vec<String> = cols.iter()
-                             .map(|c| self.interner.lookup(c.name).trim().to_string())
-                             .collect();
-                         let prev_lambda = self.is_table_lambda;
-                         self.is_table_lambda = true;
-                         
-                         symbols.enter_scope();
-                         symbols.define("__row_tmp".to_string(), Type::Table(cols.clone()), false);
-
-                         
-                         let mut pred_idents = Vec::new();
-                         self.collect_value_ref_idents(arg, &mut pred_idents);
-                         for ident_name in &pred_idents {
-                             if symbols.has(ident_name) && ident_name != "__row_tmp" && col_names.contains(ident_name) {
-                                 errors.push(TypeError {
-                                     kind: TypeErrorKind::WherePredicateNameCollision {
-                                         var_name: ident_name.clone(),
-                                         column_name: ident_name.clone(),
-                                     },
-                                     span: arg.span.clone(),
-                                 });
-                             }
-                         }
-
-                         let pred_ty = self.check_expr(arg, symbols, errors);
-                         if pred_ty != Type::Bool && pred_ty != Type::Unknown {
-                             errors.push(TypeError {
-                                 kind: TypeErrorKind::TypeMismatch { expected: Type::Bool, actual: pred_ty },
-                                 span: arg.span.clone(),
-                             });
-                         }
-                         
-                         symbols.exit_scope();
-                         self.is_table_lambda = prev_lambda;
-                     }
-                 }
+                    self.check_where_predicate(cols, arg_node, symbols, errors, TablePredicate::Sqlite);
+                }
                 Type::Json
             }
             _ => {
