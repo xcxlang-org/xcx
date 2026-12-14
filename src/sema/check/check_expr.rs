@@ -1,7 +1,7 @@
 use crate::frontend::ast::{Expr, ExprKind, Type, Argument};
 use crate::sema::symbol::symbol_table::SymbolTable;
 use crate::sema::error::type_error::TypeError;
-use crate::sema::error::error_kind::TypeErrorKind;
+use crate::sema::error::error_kind::{TypeErrorKind, D401_MESSAGE};
 use super::checker::Checker;
 
 impl<'a> Checker<'a> {
@@ -10,6 +10,18 @@ impl<'a> Checker<'a> {
     }
 
     pub fn check_expr_with_context(&mut self, expr: &Expr, symbols: &mut SymbolTable<'_>, errors: &mut Vec<TypeError>, context: Option<Type>) -> Type {
+        let mut sqlite_query = false;
+        self.check_expr_with_origin(expr, symbols, errors, context, &mut sqlite_query)
+    }
+
+    pub(super) fn check_expr_with_origin(
+        &mut self,
+        expr: &Expr,
+        symbols: &mut SymbolTable<'_>,
+        errors: &mut Vec<TypeError>,
+        context: Option<Type>,
+        sqlite_query: &mut bool,
+    ) -> Type {
         let span = expr.span.clone();
         match &expr.kind {
             &ExprKind::TerminalCommand(_, _) => Type::Unknown,
@@ -52,7 +64,53 @@ impl<'a> Checker<'a> {
             ExprKind::MapLiteral { key_type, value_type, elements } => {
                 self.check_map_literal(key_type, value_type, elements, symbols, errors)
             }
-            ExprKind::DateLiteral { .. } => Type::Date,
+            ExprKind::DateLiteral { date_string, format } => {
+                let date_str = self.interner.lookup(*date_string).to_string();
+                let fmt = format.map(|f| self.interner.lookup(f).to_string());
+                if crate::runtime::builtin::date::ops::date_string_to_millis(&date_str, fmt.as_deref()).is_none() {
+                    errors.push(TypeError {
+                        kind: TypeErrorKind::InvalidDateLiteral(date_str),
+                        span: expr.span.clone(),
+                    });
+                }
+                Type::Date
+            }
+            ExprKind::DateFrom { value, format } => {
+                let val_ty = self.check_expr(value, symbols, errors);
+                if val_ty != Type::String {
+                    errors.push(TypeError {
+                        kind: TypeErrorKind::TypeMismatch { expected: Type::String, actual: val_ty },
+                        span: value.span.clone(),
+                    });
+                }
+                if let Some(f) = format {
+                    let fmt_ty = self.check_expr(f, symbols, errors);
+                    if fmt_ty != Type::String {
+                        errors.push(TypeError {
+                            kind: TypeErrorKind::TypeMismatch { expected: Type::String, actual: fmt_ty },
+                            span: f.span.clone(),
+                        });
+                    }
+                }
+                if let ExprKind::StringLiteral(sid) = &value.kind {
+                    let literal_fmt = match format.as_deref().map(|f| &f.kind) {
+                        None => Some(None),
+                        Some(ExprKind::StringLiteral(fid)) => Some(Some(*fid)),
+                        Some(_) => None,
+                    };
+                    if let Some(fmt_ids) = literal_fmt {
+                        let date_str = self.interner.lookup(*sid).to_string();
+                        let fmt_str = fmt_ids.map(|f| self.interner.lookup(f).to_string());
+                        if crate::runtime::builtin::date::ops::date_string_to_millis(&date_str, fmt_str.as_deref()).is_none() {
+                            errors.push(TypeError {
+                                kind: TypeErrorKind::InvalidDateLiteral(date_str),
+                                span: value.span.clone(),
+                            });
+                        }
+                    }
+                }
+                Type::Date
+            }
             ExprKind::TableLiteral { columns, rows } => {
                 self.check_table_literal(columns, rows, symbols, errors, &span)
             }
@@ -62,11 +120,13 @@ impl<'a> Checker<'a> {
                 }
                 Type::Database
             }
+            ExprKind::MailLiteral(declaration) => self.check_mail_declaration(declaration, symbols, errors, span),
+            ExprKind::MailSend { receiver, fields } => self.check_mail_send(receiver, fields, symbols, errors, span),
             ExprKind::Yield(expr) => {
-                self.check_yield_expr(expr, symbols, errors, &span)
+                self.check_yield_expr(expr, symbols, errors, &span, sqlite_query)
             }
             ExprKind::As { expr, name } => {
-                let ty = self.check_expr(expr, symbols, errors);
+                let ty = self.check_expr_with_origin(expr, symbols, errors, None, sqlite_query);
                 let name_str = self.interner.lookup(*name).trim().to_string();
                 symbols.define(name_str, ty.clone(), false);
                 ty
@@ -105,19 +165,20 @@ impl<'a> Checker<'a> {
                 Type::Array(Box::new(Type::Unknown))
             }
             ExprKind::MemberAccess { receiver, member } => {
-                self.check_member_access(receiver, *member, symbols, errors, &span)
+                self.check_member_access(receiver, *member, symbols, errors, &span, sqlite_query)
             }
             ExprKind::MethodCall { receiver, method, args, .. } => {
                 let method_str = self.interner.lookup(*method).trim().to_string();
-                self.check_method_call(receiver, &method_str, args, symbols, errors, &span)
+                self.check_method_call(receiver, &method_str, args, symbols, errors, &span, sqlite_query)
             }
         }
     }
 
-    pub(crate) fn check_argument_list(&mut self, args: &Vec<Argument>, symbols: &mut SymbolTable<'_>, errors: &mut Vec<TypeError>, allow_named: bool) {
+    pub(crate) fn check_argument_list(&mut self, args: &[Argument], symbols: &mut SymbolTable<'_>, errors: &mut Vec<TypeError>, allow_named: bool) -> Vec<Type> {
         let mut seen_named = false;
         let mut seen_names = std::collections::HashSet::new();
-        
+        let mut types = Vec::with_capacity(args.len());
+
         for arg_node in args {
             match arg_node {
                 Argument::Positional(expr) => {
@@ -125,13 +186,6 @@ impl<'a> Checker<'a> {
                         errors.push(TypeError {
                             kind: TypeErrorKind::Other("Positional arguments must come before named arguments".to_string()),
                             span: expr.span.clone(),
-                        });
-                    }
-                    let ty = self.check_expr(expr, symbols, errors);
-                    if let Type::DatabaseOperation(crate::frontend::ast::DatabaseOpKind::Remove, _) = ty {
-                        errors.push(TypeError { 
-                            kind: TypeErrorKind::Other("Rule D401: remove() requires .where() filter before passing as argument".to_string()), 
-                            span: expr.span.clone() 
                         });
                     }
                 }
@@ -150,15 +204,18 @@ impl<'a> Checker<'a> {
                             span: expr.span.clone(),
                         });
                     }
-                    let ty = self.check_expr(expr, symbols, errors);
-                    if let Type::DatabaseOperation(crate::frontend::ast::DatabaseOpKind::Remove, _) = ty {
-                        errors.push(TypeError { 
-                            kind: TypeErrorKind::Other("Rule D401: remove() requires .where() filter before passing as argument".to_string()), 
-                            span: expr.span.clone() 
-                        });
-                    }
                 }
             }
+            let expr = arg_node.expr();
+            let ty = self.check_expr(expr, symbols, errors);
+            if let Type::DatabaseOperation(crate::frontend::ast::DatabaseOpKind::Remove, _) = ty {
+                errors.push(TypeError {
+                    kind: TypeErrorKind::Other(format!("{} before passing as argument", D401_MESSAGE)),
+                    span: expr.span,
+                });
+            }
+            types.push(ty);
         }
+        types
     }
 }
