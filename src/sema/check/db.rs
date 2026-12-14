@@ -17,7 +17,7 @@ impl<'a> Checker<'a> {
                     | TokenKind::Greater  | TokenKind::GreaterEqual
                 );
                 if is_comparison {
-                    self.collect_value_ref_idents(right, out); // tylko prawa strona
+                    self.collect_value_ref_idents(right, out);
                 } else {
                     self.collect_value_ref_idents(left, out);
                     self.collect_value_ref_idents(right, out);
