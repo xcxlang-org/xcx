@@ -2,18 +2,7 @@ use cranelift::prelude::*;
 use codegen::ir::MemFlags;
 use crate::vm::value::Value as VMValue;
 
-/// JIT-compiled function ABI.
-///
-/// Parameters (in order):
-///   out_ptr      : *mut VMValue  — where to write the return Value (caller-allocated, 16-byte aligned)
-///   locals_ptr   : *mut VMValue  — base of the locals array (16 bytes/slot)
-///   globals_ptr  : *mut VMValue  — base of the globals array (16 bytes/slot)
-///   consts_ptr   : *const VMValue— base of the constants pool (16 bytes/slot)
-///   vm_ptr       : *mut VM       — VM instance
-///   exec_ptr     : *mut Executor — Executor instance
-///   shutdown_ptr : *const bool   — shutdown flag
-///
-/// The function writes the return value to *out_ptr and returns nothing.
+/// JIT ABI: (out_ptr, locals_ptr, globals_ptr, consts_ptr, vm_ptr, exec_ptr, shutdown_ptr).
 pub type JITFunction = unsafe extern "C" fn(
     *mut VMValue,        // out_ptr
     *mut VMValue,        // locals_ptr
