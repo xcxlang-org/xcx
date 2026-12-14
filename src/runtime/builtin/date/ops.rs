@@ -96,7 +96,7 @@ impl Executor {
                     }
                     res
                 } else {
-                    // dates.md: default format is "YYYY-MM-DD HH:mm:ss"
+
                     "%Y-%m-%d %H:%M:%S".to_string()
                 };
 
@@ -110,12 +110,61 @@ impl Executor {
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = res;
             }
-            _ => { 
-                eprintln!("Method {:?} not supported for Date{}", kind, self.current_span_info(ip)); 
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                return OpResult::Halt; 
+            _ => {
+                return self.raise_runtime_error(format!("Method {:?} not supported for Date", kind), ip);
             }
         }
         OpResult::Continue
+    }
+}
+
+
+pub(crate) fn parse_format_to_chrono(fmt: &str) -> String {
+    fmt.replace("YYYY", "%Y").replace("MM", "%m").replace("DD", "%d")
+        .replace("M", "%-m").replace("D", "%-d")
+}
+
+
+pub fn date_string_to_millis(s: &str, fmt: Option<&str>) -> Option<i64> {
+    let date = match fmt {
+        Some(f) => chrono::NaiveDate::parse_from_str(s, &parse_format_to_chrono(f)),
+        None => chrono::NaiveDate::parse_from_str(s, "%Y-%m-%d"),
+    }
+    .ok()?;
+    let naive = date.and_hms_opt(0, 0, 0)?;
+
+    match chrono::TimeZone::from_local_datetime(&chrono::Local, &naive) {
+        chrono::LocalResult::Single(dt) => Some(dt.timestamp_millis()),
+        _ => Some(naive.and_utc().timestamp_millis()),
+    }
+}
+
+pub fn date_diff_days(end_ms: i64, start_ms: i64) -> i64 {
+    use chrono::TimeZone;
+    let end = chrono::Local.timestamp_millis_opt(end_ms).unwrap().date_naive();
+    let start = chrono::Local.timestamp_millis_opt(start_ms).unwrap().date_naive();
+    (end - start).num_days()
+}
+
+
+pub fn date_add_days(ts_ms: i64, days: i64) -> i64 {
+    use chrono::{NaiveDateTime, TimeDelta, TimeZone};
+    let dt = chrono::Local.timestamp_millis_opt(ts_ms).unwrap();
+    // NaiveDateTime spans ±262142 years; clamping keeps TimeDelta and every add in range.
+    let clamped = days.clamp(-100_000_000, 100_000_000);
+    let delta = TimeDelta::try_days(clamped);
+    let bound = if clamped > 0 { NaiveDateTime::MAX } else { NaiveDateTime::MIN };
+    let shift = |base: NaiveDateTime| -> NaiveDateTime {
+        match delta {
+            Some(d) => base.checked_add_signed(d).unwrap_or(bound),
+            None => bound,
+        }
+    };
+    let shifted = shift(dt.naive_local());
+    match chrono::TimeZone::from_local_datetime(&chrono::Local, &shifted) {
+        chrono::LocalResult::Single(resolved) => resolved.timestamp_millis(),
+
+        chrono::LocalResult::None => shift(dt.naive_utc()).and_utc().timestamp_millis(),
+        chrono::LocalResult::Ambiguous(earlier, _) => earlier.timestamp_millis(),
     }
 }
