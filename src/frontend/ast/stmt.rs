@@ -4,7 +4,6 @@ use super::ty::Type;
 use super::expr::Expr;
 use super::argument::Argument;
 
-// Levels for the structured `halt` system.
 #[derive(Debug, Clone, PartialEq)]
 pub enum HaltLevel {
     Alert,
@@ -12,23 +11,29 @@ pub enum HaltLevel {
     Fatal,
 }
 
-// Iteration mode for `for` loops.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HaltArm {
+    pub level: HaltLevel,
+    pub binding: Option<StringId>,
+    pub body: Vec<Stmt>,
+    pub span: Span,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForIterType {
     Range,
     Array,
     Set,
     Fiber,
+    KeyValue,
 }
 
-// Represents a single statement in the XCX AST.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stmt {
     pub kind: StmtKind,
     pub span: Span,
 }
 
-// Enumerates all types of statements in the XCX language.
 #[derive(Debug, Clone, PartialEq)]
 pub enum StmtKind {
     VarDecl {
@@ -47,12 +52,22 @@ pub enum StmtKind {
         else_ifs: Vec<(Box<Expr>, Vec<Stmt>)>,
         else_branch: Option<Vec<Stmt>>,
     },
+    Match {
+        value: Box<Expr>,
+        arms: Vec<super::match_arm::MatchArm>,
+        else_arm: Option<Vec<Stmt>>,
+
+        target: Option<(bool, Box<Type>, StringId)>,
+
+        value_ty: Type,
+    },
     While {
         condition: Box<Expr>,
         body: Vec<Stmt>,
     },
     For {
         var_name: StringId,
+        value_name: Option<StringId>,
         start: Box<Expr>,
         end: Box<Expr>,
         step: Option<Box<Expr>>,
@@ -68,6 +83,7 @@ pub enum StmtKind {
     Halt {
         level: HaltLevel,
         message: Box<Expr>,
+        code: Option<Box<Expr>>,
     },
     FunctionDef {
         name: StringId,
@@ -97,8 +113,10 @@ pub enum StmtKind {
     FiberDef {
         name: StringId,
         params: Vec<(Type, StringId)>,
-        return_type: Option<Box<Type>>,   
+        return_type: Option<Box<Type>>,
         body: Vec<Stmt>,
+
+        halt_arms: Vec<HaltArm>,
     },
     FiberDecl {
         inner_type: Option<Box<Type>>,    
@@ -122,6 +140,7 @@ pub enum StmtKind {
         headers: Option<Box<Expr>>,
         body: Option<Box<Expr>>,
         timeout: Option<Box<Expr>>,
+        binary: Option<Box<Expr>>,
         target: StringId,
     },
     Serve {
@@ -129,7 +148,12 @@ pub enum StmtKind {
         port: Box<Expr>,
         host: Option<Box<Expr>>,
         workers: Option<Box<Expr>>,
+        max_body: Option<Box<Expr>>,
         routes: Box<Expr>,
+
+        before: Option<Box<Expr>>,
+
+        route_hooks: Vec<(String, Vec<StringId>)>,
     },
     Wait(Box<Expr>),
     MultiVarDecl(Vec<Stmt>),
