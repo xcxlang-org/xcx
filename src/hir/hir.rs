@@ -7,6 +7,18 @@ use crate::frontend::ast::table::ColumnDef;
 
 pub type HirLocal = u32;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HirBranch {
+    pub group: usize,
+    pub arm: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HirBranchGroup {
+    pub parent: Option<HirBranch>,
+    pub arm_count: usize,
+}
+
 pub const LAMBDA_LOCAL_OFFSET: u32 = 1_000_000;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -74,6 +86,7 @@ pub struct HirLocalDef {
     pub name: StringId,
     pub ty: Type,
     pub is_const: bool,
+    pub branch: Option<HirBranch>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,7 +111,9 @@ pub enum HirExprKind {
     BoolLiteral(bool),
     Local(HirLocal),
     Global(StringId),
+    UnresolvedName(StringId),
     RawBlock(StringId),
+    HaltPayload,
     ArrayLiteral {
         elements: Vec<HirExpr>,
     },
@@ -114,6 +129,10 @@ pub enum HirExprKind {
     FunctionCall {
         name: StringId,
         args: Vec<HirArgument>,
+    },
+    InlineBlock {
+        stmts: Vec<HirStmt>,
+        return_type: Option<Type>,
     },
     MethodCall {
         receiver: Box<HirExpr>,
@@ -151,11 +170,17 @@ pub enum HirExprKind {
         date_string: StringId,
         format: Option<StringId>,
     },
+    DateFrom {
+        value: Box<HirExpr>,
+        format: Option<Box<HirExpr>>,
+    },
     TableLiteral {
         columns: Vec<ColumnDef>,
         rows: Vec<Vec<HirExpr>>,
     },
     DatabaseLiteral(Vec<(StringId, HirExpr)>),
+    MailLiteral { identity: u32, fields: Vec<(crate::mail::contract::MailFieldKind, HirExpr)> },
+    MailSend { receiver: Box<HirExpr>, fields: Vec<(crate::mail::contract::MessageFieldKind, HirExpr)> },
     Index {
         receiver: Box<HirExpr>,
         index: Box<HirExpr>,
@@ -197,11 +222,16 @@ pub enum HirStmtKind {
         local: HirLocal,
         value: Option<Box<HirExpr>>,
     },
+
+    HaltRecover,
+
+    HaltTerminate,
     Print(Box<HirExpr>),
     TerminalWrite(Box<HirExpr>),
     Input(HirLocal, Box<Type>),
     ExprStmt(Box<HirExpr>),
     If {
+        group: usize,
         condition: Box<HirExpr>,
         then_branch: Vec<HirStmt>,
         else_ifs: Vec<(Box<HirExpr>, Vec<HirStmt>)>,
@@ -213,6 +243,7 @@ pub enum HirStmtKind {
     },
     For {
         local: HirLocal,
+        value_local: Option<HirLocal>,
         start: Box<HirExpr>,
         end: Box<HirExpr>,
         step: Option<Box<HirExpr>>,
@@ -232,6 +263,7 @@ pub enum HirStmtKind {
     Halt {
         level: HaltLevel,
         message: Box<HirExpr>,
+        code: Option<Box<HirExpr>>,
     },
     Return(Option<Box<HirExpr>>),
     FunctionCallStmt {
@@ -284,6 +316,7 @@ pub enum HirStmtKind {
         headers: Option<Box<HirExpr>>,
         body: Option<Box<HirExpr>>,
         timeout: Option<Box<HirExpr>>,
+        binary: Option<Box<HirExpr>>,
         target: HirLocal,
     },
     NetRequestStmtGlobal {
@@ -292,6 +325,7 @@ pub enum HirStmtKind {
         headers: Option<Box<HirExpr>>,
         body: Option<Box<HirExpr>>,
         timeout: Option<Box<HirExpr>>,
+        binary: Option<Box<HirExpr>>,
         target: StringId,
     },
     Serve {
@@ -299,12 +333,16 @@ pub enum HirStmtKind {
         port: Box<HirExpr>,
         host: Option<Box<HirExpr>>,
         workers: Option<Box<HirExpr>>,
+        max_body: Option<Box<HirExpr>>,
         routes: Box<HirExpr>,
+
+        before_funcs: Vec<u32>,
+
+        route_hooks: Vec<(String, Vec<u32>)>,
     },
     Wait(Box<HirExpr>),
     InlineBlock {
         stmts: Vec<HirStmt>,
-        result_local: Option<HirLocal>,
     },
 }
 
@@ -315,5 +353,8 @@ pub struct HirFunc {
     pub return_type: Option<Type>,
     pub body: Vec<HirStmt>,
     pub locals: Vec<HirLocalDef>,
+    pub branch_groups: Vec<HirBranchGroup>,
     pub is_fiber: bool,
+
+    pub halt_arms: Vec<(u8, Vec<HirStmt>)>,
 }
