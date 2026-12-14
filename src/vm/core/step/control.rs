@@ -6,6 +6,140 @@ use crate::vm::core::vm::{VM, OpResult};
 use crate::vm::core::executor::Executor;
 use crate::vm::object::{FiberObj, FiberStatus};
 
+#[inline]
+pub(crate) fn inc_var_loop_next(
+    exec: &mut Executor,
+    locals: &mut [Value],
+    ip: &mut usize,
+    g_idx: u32,
+    reg: u8,
+    limit_reg: u8,
+    target: u32,
+) -> Option<OpResult> {
+    let idx = g_idx as usize;
+    let val = unsafe { exec.get_global_raw(idx) };
+    let res = if val.is_int() {
+        Value::from_i64(val.as_i64().wrapping_add(1))
+    } else {
+        val.add(Value::from_i64(1))
+    };
+    unsafe { exec.set_global_raw(idx, res); }
+
+    let r_idx = reg as usize;
+    let l_idx = limit_reg as usize;
+    let limit_val = locals[l_idx];
+    let val = locals[r_idx];
+
+    if val.is_int() && limit_val.is_int() {
+        let next = val.as_i64().wrapping_add(1);
+        locals[r_idx] = Value::from_i64(next);
+
+        if next <= limit_val.as_i64() {
+            *ip = target as usize;
+            return Some(OpResult::Continue);
+        }
+    }
+    Some(OpResult::Continue)
+}
+
+#[inline]
+pub(crate) fn dec_var_loop_prev(
+    exec: &mut Executor,
+    locals: &mut [Value],
+    ip: &mut usize,
+    g_idx: u32,
+    reg: u8,
+    limit_reg: u8,
+    target: u32,
+) -> Option<OpResult> {
+    let idx = g_idx as usize;
+    let val = unsafe { exec.get_global_raw(idx) };
+    let res = if val.is_int() {
+        Value::from_i64(val.as_i64().wrapping_sub(1))
+    } else {
+        val.sub(Value::from_i64(1))
+    };
+    unsafe { exec.set_global_raw(idx, res); }
+
+    let r_idx = reg as usize;
+    let l_idx = limit_reg as usize;
+    let limit_val = locals[l_idx];
+    let val = locals[r_idx];
+
+    if val.is_int() && limit_val.is_int() {
+        let next = val.as_i64().wrapping_sub(1);
+        locals[r_idx] = Value::from_i64(next);
+
+        if next >= limit_val.as_i64() {
+            *ip = target as usize;
+            return Some(OpResult::Continue);
+        }
+    }
+    Some(OpResult::Continue)
+}
+
+#[inline]
+pub(crate) fn inc_local_loop_next(
+    locals: &mut [Value],
+    ip: &mut usize,
+    inc_reg: u8,
+    reg: u8,
+    limit_reg: u8,
+    target: u32,
+) -> Option<OpResult> {
+    let r_idx = reg as usize;
+    let l_idx = limit_reg as usize;
+    let limit_val = locals[l_idx];
+    let val = locals[r_idx];
+
+    if val.is_int() && limit_val.is_int() {
+        let next = val.as_i64().wrapping_add(1);
+        locals[r_idx] = Value::from_i64(next);
+
+        let i_idx = inc_reg as usize;
+        let old_i_val = locals[i_idx];
+        locals[i_idx] = Value::from_i64(old_i_val.as_i64().wrapping_add(1));
+        if old_i_val.is_ptr() { unsafe { old_i_val.dec_ref(); } }
+
+        if next <= limit_val.as_i64() {
+            *ip = target as usize;
+            return Some(OpResult::Continue);
+        }
+    }
+    Some(OpResult::Continue)
+}
+
+#[inline]
+pub(crate) fn dec_local_loop_prev(
+    locals: &mut [Value],
+    ip: &mut usize,
+    dec_reg: u8,
+    reg: u8,
+    limit_reg: u8,
+    target: u32,
+) -> Option<OpResult> {
+    let r_idx = reg as usize;
+    let l_idx = limit_reg as usize;
+    let limit_val = locals[l_idx];
+    let val = locals[r_idx];
+
+    if val.is_int() && limit_val.is_int() {
+        let next = val.as_i64().wrapping_sub(1);
+        locals[r_idx] = Value::from_i64(next);
+
+        let i_idx = dec_reg as usize;
+        let old_i_val = locals[i_idx];
+        locals[i_idx] = Value::from_i64(old_i_val.as_i64().wrapping_sub(1));
+        if old_i_val.is_ptr() { unsafe { old_i_val.dec_ref(); } }
+
+        if next >= limit_val.as_i64() {
+            *ip = target as usize;
+            return Some(OpResult::Continue);
+        }
+    }
+    Some(OpResult::Continue)
+}
+
 pub fn handle(
     exec: &mut Executor,
     op: OpCode,
@@ -15,8 +149,6 @@ pub fn handle(
 ) -> Option<OpResult> {
     match op {
         OpCode::Jump { target } => {
-            // Backward jump — potential hot path
-
             *ip = target as usize;
             Some(OpResult::Continue)
         }
@@ -61,122 +193,36 @@ pub fn handle(
             Some(OpResult::Continue)
         }
         OpCode::IncLocalLoopNext { inc_reg, reg, limit_reg, target } => {
-            let r_idx = reg as usize;
-            let l_idx = limit_reg as usize;
-            let limit_val = locals[l_idx];
-            let val = locals[r_idx];
-
-            if val.is_int() && limit_val.is_int() {
-                let next = val.as_i64().wrapping_add(1);
-                locals[r_idx] = Value::from_i64(next);
-
-                let i_idx = inc_reg as usize;
-                let old_i_val = locals[i_idx];
-                locals[i_idx] = Value::from_i64(old_i_val.as_i64().wrapping_add(1));
-                if old_i_val.is_ptr() { unsafe { old_i_val.dec_ref(); } }
-
-                if next <= limit_val.as_i64() {
-                    *ip = target as usize;
-                    return Some(OpResult::Continue);
-                }
-            }
-            Some(OpResult::Continue)
+            return inc_local_loop_next(locals, ip, inc_reg, reg, limit_reg, target);
         }
         OpCode::DecLocalLoopPrev { dec_reg, reg, limit_reg, target } => {
-            let r_idx = reg as usize;
-            let l_idx = limit_reg as usize;
-            let limit_val = locals[l_idx];
-            let val = locals[r_idx];
-
-            if val.is_int() && limit_val.is_int() {
-                let next = val.as_i64().wrapping_sub(1);
-                locals[r_idx] = Value::from_i64(next);
-
-                let i_idx = dec_reg as usize;
-                let old_i_val = locals[i_idx];
-                locals[i_idx] = Value::from_i64(old_i_val.as_i64().wrapping_sub(1));
-                if old_i_val.is_ptr() { unsafe { old_i_val.dec_ref(); } }
-
-                if next >= limit_val.as_i64() {
-                    *ip = target as usize;
-                    return Some(OpResult::Continue);
-                }
-            }
-            Some(OpResult::Continue)
+            return dec_local_loop_prev(locals, ip, dec_reg, reg, limit_reg, target);
         }
         OpCode::IncVarLoopNext { g_idx, reg, limit_reg, target } => {
-            let idx = g_idx as usize;
-            let val = unsafe { exec.get_global_raw(idx) };
-            let res = val.add(Value::from_i64(1));
-            unsafe { exec.set_global_raw(idx, res); }
-
-            let r_idx = reg as usize;
-            let l_idx = limit_reg as usize;
-            let limit_val = locals[l_idx];
-            let val = locals[r_idx];
-
-            if val.is_int() && limit_val.is_int() {
-                let next = val.as_i64().wrapping_add(1);
-                locals[r_idx] = Value::from_i64(next);
-
-                if next <= limit_val.as_i64() {
-                    *ip = target as usize;
-                    return Some(OpResult::Continue);
-                }
-            }
-            Some(OpResult::Continue)
+            return inc_var_loop_next(exec, locals, ip, g_idx, reg, limit_reg, target);
         }
         OpCode::DecVarLoopPrev { g_idx, reg, limit_reg, target } => {
-            let idx = g_idx as usize;
-            let val = unsafe { exec.get_global_raw(idx) };
-            let res = val.sub(Value::from_i64(1));
-            unsafe { exec.set_global_raw(idx, res); }
-
-            let r_idx = reg as usize;
-            let l_idx = limit_reg as usize;
-            let limit_val = locals[l_idx];
-            let val = locals[r_idx];
-
-            if val.is_int() && limit_val.is_int() {
-                let next = val.as_i64().wrapping_sub(1);
-                locals[r_idx] = Value::from_i64(next);
-
-                if next >= limit_val.as_i64() {
-                    *ip = target as usize;
-                    return Some(OpResult::Continue);
-                }
-            }
-            Some(OpResult::Continue)
+            return dec_var_loop_prev(exec, locals, ip, g_idx, reg, limit_reg, target);
         }
         OpCode::Call { dst, func_idx, base, arg_count } => {
             let func_chunk = exec.ctx.functions[func_idx as usize].clone();
-            let ret_default = func_chunk.ret_default;
             let args = &locals[base as usize..(base as usize + arg_count as usize)];
-            let ores = exec.handle_call(func_idx, func_chunk, args, vm_arc);
+            let ores = exec.handle_call(func_idx, func_chunk, args, vm_arc, *ip);
+
+            if exec.halt_pending >= 0 {
+                if let Some(off) = exec.halt_landing_offset() {
+                    exec.consume_halt_pad();
+                    *ip = off;
+                    return Some(OpResult::Continue);
+                }
+            }
+
             match ores {
                 OpResult::Return(v) => {
                     if let Some(val) = v {
                         unsafe { val.replace_at(&mut locals[dst as usize]); }
                     }
                     Some(OpResult::Continue)
-                }
-                OpResult::Halt => {
-                    // halt.error aborts the callee frame. If the caller is also a function,
-                    // propagate the abort up. If the caller is the top-level main block, continue.
-                    if exec.call_depth == 0 {
-                        // Frame recovery: the call expression must still produce a
-                        // value of the callee's declared return type — write the
-                        // type's default rather than leave the register untouched.
-                        if let Some(default) = ret_default {
-                            unsafe {
-                                default.inc_ref();
-                                default.replace_at(&mut locals[dst as usize]);
-                            }
-                        }
-                        Some(OpResult::Continue)
-                    } else {
-                        Some(OpResult::Halt)
-                    }
                 }
                 _ => Some(ores),
             }
@@ -222,6 +268,7 @@ pub fn handle(
                 is_done: false,
                 yielded_value: None,
                 trace_revision: 0,
+                saved_halt: None,
             };
             let res = Value::from_fiber(Arc::new(RwLock::new(fiber)));
             unsafe { res.replace_at(&mut locals[dst as usize]); }
