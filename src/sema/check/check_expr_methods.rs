@@ -3,7 +3,7 @@ use crate::sema::symbol::symbol_table::SymbolTable;
 use crate::sema::error::type_error::TypeError;
 use crate::sema::error::error_kind::TypeErrorKind;
 use crate::error::span::Span;
-use super::checker::Checker;
+use super::checker::{Checker, TablePredicate};
 
 impl<'a> Checker<'a> {
     pub(crate) fn check_method_call(
@@ -14,13 +14,15 @@ impl<'a> Checker<'a> {
         symbols: &mut SymbolTable<'_>,
         errors: &mut Vec<TypeError>,
         span: &Span,
+        sqlite_query: &mut bool,
     ) -> Type {
-        let rec_ty = self.check_expr(receiver, symbols, errors);
-        // The VM's method-call ABI passes arguments through a fixed 16-slot
-        // scratch window (extract_method_args); a larger call would abort the
-        // process at runtime, so it is rejected here, at compile time.
-        if args.len() > 16 {
-            errors.push(TypeError { kind: TypeErrorKind::InvalidArgumentCount { expected: 16, actual: args.len() }, span: span.clone() });
+        let mut sqlite_receiver = false;
+        let rec_ty = self.check_expr_with_origin(receiver, symbols, errors, None, &mut sqlite_receiver);
+        if method_str == "type" {
+            if !args.is_empty() {
+                errors.push(TypeError { kind: TypeErrorKind::InvalidArgumentCount { expected: 0, actual: args.len() }, span: span.clone() });
+            }
+            return Type::String;
         }
         match rec_ty {
             Type::Int | Type::Float => {
@@ -41,7 +43,9 @@ impl<'a> Checker<'a> {
                 }
             }
             Type::Table(cols) => {
-                self.check_table_method(&cols, method_str, args, symbols, errors, span)
+                *sqlite_query = sqlite_receiver && method_str == "where";
+                let predicate = if sqlite_receiver { TablePredicate::Sqlite } else { TablePredicate::Table };
+                self.check_table_method(&cols, method_str, args, symbols, errors, span, predicate)
             }
 
             Type::Builtin(bid) => {
@@ -79,7 +83,7 @@ impl<'a> Checker<'a> {
                     },
                     "store" => match method_str {
                         "read" => Type::String,
-                        "write" | "append" | "exists" | "delete" | "mkdir" | "zip" | "unzip" | "isDir" => Type::Bool,
+                        "write" | "append" | "exists" | "delete" | "mkdir" | "zip" | "zipFiles" | "unzip" | "isDir" => Type::Bool,
                         "size" => Type::Int,
                         "list" | "glob" => Type::Array(Box::new(Type::String)),
                         _ => {
@@ -112,7 +116,9 @@ impl<'a> Checker<'a> {
                 }
             }
             Type::Database => {
-                self.check_database_method(method_str, args, symbols, errors, span)
+                let ty = self.check_database_method(method_str, args, symbols, errors, span);
+                *sqlite_query = method_str == "fetch" && matches!(ty, Type::Table(_));
+                ty
             }
             Type::DatabaseOperation(kind, cols) => {
                 self.check_database_operation_method(kind, &cols, method_str, args, symbols, errors, span)
@@ -254,8 +260,11 @@ impl<'a> Checker<'a> {
                 }
             }
             Type::String => {
-                if self.is_table_lambda {
-                    errors.push(TypeError { kind: TypeErrorKind::Other("Rule DB-005b: String methods are not allowed inside .where() predicates".to_string()), span: span.clone() });
+                if self.table_predicate == Some(TablePredicate::Sqlite) {
+                    errors.push(TypeError {
+                        kind: TypeErrorKind::SqliteStringPredicateMethod(method_str.to_owned()),
+                        span: span.clone(),
+                    });
                 }
                 match method_str {
                     "length" | "indexOf" | "lastIndexOf" => {
