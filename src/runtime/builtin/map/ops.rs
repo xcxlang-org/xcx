@@ -5,7 +5,7 @@ use crate::vm::core::executor::Executor;
 use crate::vm::opcode::MethodKind;
 use crate::vm::value::{Value, TAG_STR, TAG_MAP, TAG_TBL};
 use crate::vm::object::{MapObj, ArrayObj, JsonObj, StringObj};
-use crate::vm::utils::{get_path_value_xcx, set_path_value_xcx};
+use crate::vm::utils::get_path_value_xcx;
 use crate::vm::utils::json::value_to_json;
 
 impl Executor {
@@ -29,39 +29,15 @@ impl Executor {
                     unsafe { locals[dst as usize].dec_ref(); }
                     locals[dst as usize] = *v;
                 } else {
-                    if key.is_string() {
-                        let path = key.to_string();
-                        if path.starts_with('/') || path.contains('[') || path.contains('.') {
-                            drop(map);
-                            let v = get_path_value_xcx(Value::from_map(map_rc.clone()), &path).unwrap_or(Value::from_bool(false));
-                            unsafe { locals[dst as usize].dec_ref(); }
-                            locals[dst as usize] = v;
-                        } else {
-                            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                            return OpResult::Halt;
-                        }
-                    } else {
-                        self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        return OpResult::Halt;
-                    }
+                    return self.raise_runtime_error("Map key not found in .get()".to_string(), ip);
                 }
             }
             MethodKind::Set | MethodKind::Insert => {
-                let key = args[0]; 
+                let key = args[0];
                 let val = args[1];
-                if key.is_string() {
-                    let path = key.to_string();
-                    if path.starts_with('/') || path.contains('[') || path.contains('.') {
-                        set_path_value_xcx(Value::from_map(map_rc.clone()), &path, val);
-                        let res = Value::from_bool(true);
-                        unsafe { locals[dst as usize].dec_ref(); }
-                        locals[dst as usize] = res;
-                        return OpResult::Continue;
-                    }
-                }
                 let mut map = map_rc.write();
                 unsafe { key.inc_ref(); val.inc_ref(); }
-                if let Some(e) = (*map).iter_mut().find(|(k, _)| *k == key) { 
+                if let Some(e) = (*map).iter_mut().find(|(k, _)| *k == key) {
                     let old_k = e.0;
                     let old_v = e.1;
                     e.0 = key;
@@ -74,23 +50,7 @@ impl Executor {
             }
             MethodKind::Exists => {
                 let key = &args[0];
-                let found = if key.is_string() {
-                    let path = key.to_string();
-                    if path.starts_with('/') {
-                        let ok = if let Some(v) = get_path_value_xcx(Value::from_map(map_rc.clone()), &path) {
-                            let exists = v.is_ptr() || v.is_bool() || v.is_int() || v.is_float();
-                            unsafe { v.dec_ref(); }
-                            exists && !v.is_bool_false()
-                        } else {
-                            false
-                        };
-                        ok
-                    } else {
-                        map_rc.read().iter().any(|(k, _)| k == key)
-                    }
-                } else {
-                    map_rc.read().iter().any(|(k, _)| k == key)
-                };
+                let found = map_rc.read().iter().any(|(k, _)| k == key);
                 let res = Value::from_bool(found);
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = res;
@@ -201,9 +161,7 @@ impl Executor {
                 locals[dst as usize] = res;
             }
             _ => {
-                eprintln!("Method {:?} not supported for Map{}", kind, self.current_span_info(ip));
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                return OpResult::Halt;
+                return self.raise_runtime_error(format!("Method {:?} not supported for Map", kind), ip);
             }
         }
         OpResult::Continue
