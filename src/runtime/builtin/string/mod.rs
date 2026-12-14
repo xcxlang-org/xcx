@@ -1,7 +1,7 @@
 pub mod format;
 pub mod search;
 pub mod convert;
-pub mod concat;
+pub mod slice_split;
 
 use std::sync::Arc;
 
@@ -39,7 +39,7 @@ impl Executor {
                 self.handle_string_convert(dst, s, kind, ip, locals)
             }
             MethodKind::Slice | MethodKind::Split => {
-                self.handle_string_concat(dst, s, kind, args, ip, locals)
+                self.handle_string_slice_split(dst, s, kind, args, ip, locals)
             }
             MethodKind::ToStr => {
                 let res = Value::from_string(Arc::new(crate::vm::object::StringObj::new(s.to_vec())));
