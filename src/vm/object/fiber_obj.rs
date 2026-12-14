@@ -8,7 +8,6 @@ pub enum FiberStatus {
     Error,
 }
 
-// Fiber object representation.
 #[derive(Debug, Clone)]
 pub struct FiberObj {
     pub func_id: usize,
@@ -18,12 +17,16 @@ pub struct FiberObj {
     pub is_done: bool,
     pub yielded_value: Option<Value>,
     pub trace_revision: u64,
+    pub saved_halt: Option<(u8, String, bool)>,
 }
 
 impl Drop for FiberObj {
     fn drop(&mut self) {
         for val in self.locals.iter() {
             unsafe { val.dec_ref(); }
+        }
+        if let Some(value) = self.yielded_value {
+            unsafe { value.dec_ref(); }
         }
     }
 }
