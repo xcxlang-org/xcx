@@ -1,26 +1,31 @@
-use crate::frontend::ast::{Program, Stmt, StmtKind, Expr, ExprKind};
+use crate::frontend::ast::{Program, Stmt, StmtKind, Expr, ExprKind, MatchArm, MatchPattern};
+use crate::frontend::ast::visit_mut::{VisitorMut, walk_expr, walk_match_arm, walk_stmt};
 use crate::intern::{Interner, StringId};
 use crate::frontend::lexer::Lexer;
 use crate::frontend::parser::Parser;
+use crate::frontend::source_loader::{ApprovedSource, IncludeEdge, SourceError, SourceFile, SourceLoader};
+use crate::error::{DiagnosticCollector, Span};
 use std::path::{Path, PathBuf};
 use std::collections::{HashSet, HashMap};
 
-// Handles file inclusion and alias prefixing for XCX.
 pub struct Expander<'a> {
     interner: &'a mut Interner,
     visiting_files: HashSet<PathBuf>,
     included_files: HashSet<PathBuf>,
     aliases: HashMap<StringId, String>,
-    // Aliased includes in encounter order, each with the module's
-    // unprefixed top-level names. Drives the bare math-constant rewrite:
-    // it is only valid towards an alias whose module actually declares
-    // the symbol (encounter order disambiguates multiple candidates).
     alias_exports: Vec<(StringId, HashSet<StringId>)>,
     include_paths: Vec<PathBuf>,
+    next_file_id: usize,
+    pub file_sources: Vec<(String, String)>,
+    pub file_paths: Vec<PathBuf>,
+    pub(crate) source_error: Option<SourceError>,
+    pub(crate) failure_span: Span,
+    loader: SourceLoader,
+    diagnostics: Option<DiagnosticCollector>,
+    source_stack: Vec<usize>,
 }
 
 impl<'a> Expander<'a> {
-    // Creates a new expander with a shared interner.
     pub fn new(interner: &'a mut Interner) -> Self {
         Self {
             interner,
@@ -29,10 +34,37 @@ impl<'a> Expander<'a> {
             aliases: HashMap::new(),
             alias_exports: Vec::new(),
             include_paths: Vec::new(),
+            next_file_id: 1,
+            file_sources: Vec::new(),
+            file_paths: vec![PathBuf::new()],
+            source_error: None,
+            failure_span: Span::default(),
+            loader: SourceLoader::unrestricted(),
+            diagnostics: None,
+            source_stack: Vec::new(),
         }
     }
 
-    // Registers a base path for looking up included files.
+    pub(crate) fn collecting(interner: &'a mut Interner, loader: SourceLoader, entry: &SourceFile, diagnostics: DiagnosticCollector) -> Self {
+        let mut expander = Self::new(interner);
+        expander.visiting_files.insert(entry.path.clone());
+        expander.file_paths[0] = entry.path.clone();
+        expander.source_stack.push(entry.id);
+        expander.loader = loader;
+        expander.diagnostics = Some(diagnostics);
+        expander
+    }
+
+    pub(crate) fn into_source_loader(self) -> SourceLoader { self.loader }
+
+    fn probe_candidate(&mut self, path: &Path) -> Result<Option<ApprovedSource>, String> {
+        self.loader.probe(path).map_err(|error| {
+            let message = error.to_string();
+            self.source_error = Some(error);
+            message
+        })
+    }
+
     pub fn add_include_path(&mut self, path: PathBuf) {
         self.include_paths.push(path);
     }
@@ -42,63 +74,52 @@ impl<'a> Expander<'a> {
         for stmt in program.stmts {
             match stmt.kind {
                 StmtKind::Include { path, alias } => {
+                    self.failure_span = stmt.span;
                     let path_str = self.interner.lookup(path).to_string();
+                    self.loader.begin_include(self.source_stack.len(), Path::new(&path_str)).map_err(|error| {
+                        let message = error.to_string();
+                        self.source_error = Some(error);
+                        message
+                    })?;
                     
                     let mut resolved_path = None;
                     
                     let full_path = current_dir.join(&path_str);
-                    let mut candidates = vec![full_path.clone()];
-                    if path_str == "math.xcx" || path_str.ends_with("/math.xcx") || path_str.ends_with("\\math.xcx") {
-                        let redirected = path_str.replace("math.xcx", "mathlib/src/math.xcx");
-                        candidates.push(current_dir.join(&redirected));
-                    }
-                    if path_str == "pax.xcx" || path_str.ends_with("/pax.xcx") || path_str.ends_with("\\pax.xcx") {
-                        let redirected = path_str.replace("pax.xcx", "pax/src/pax.xcx");
-                        candidates.push(current_dir.join(&redirected));
-                    }
-                    if path_str == "doc.xcx" || path_str.ends_with("/doc.xcx") || path_str.ends_with("\\doc.xcx") {
-                        let redirected = path_str.replace("doc.xcx", "doc/doc.xcx");
-                        candidates.push(current_dir.join(&redirected));
-                    }
-
-                    for cand in &candidates {
-                        if let Ok(cp) = cand.canonicalize() {
-                            resolved_path = Some(cp);
+                    for cand in include_candidates(&path_str, current_dir, &self.include_paths) {
+                        if let Some(approved) = self.probe_candidate(&cand)? {
+                            resolved_path = Some(approved);
                             break;
                         }
                     }
                     
-                    if resolved_path.is_none() && !Path::new(&path_str).is_absolute() {
-                        let mut redirected_paths = vec![path_str.clone()];
-                        if path_str == "math.xcx" {
-                            redirected_paths.push("mathlib/src/math.xcx".to_string());
+                    let approved = resolved_path.ok_or_else(|| {
+                        if self.loader.is_scoped() {
+                            self.source_error = Some(SourceError::new(
+                                crate::frontend::source_loader::SourceErrorKind::Missing, &full_path,
+                            ));
                         }
-                        if path_str == "pax.xcx" {
-                            redirected_paths.push("pax/src/pax.xcx".to_string());
-                        }
-                        if path_str == "doc.xcx" {
-                            redirected_paths.push("doc/doc.xcx".to_string());
-                        }
-
-                        'outer: for include_path in &self.include_paths {
-                            for r_path in &redirected_paths {
-                                let trial = include_path.join(r_path);
-                                if let Ok(cp) = trial.canonicalize() {
-                                    resolved_path = Some(cp);
-                                    break 'outer;
-                                }
-                            }
-                        }
-                    }
-
-                    let canonical_path = resolved_path.ok_or_else(|| {
                         format!("File not found: {} (tried: {} and library paths)", path_str, full_path.display())
                     })?;
+                    let canonical_path = approved.path.clone();
 
                     if self.visiting_files.contains(&canonical_path) {
                         return Err(format!("Circular dependency detected: {}", path_str));
                     }
 
+                    if alias.is_none() && self.included_files.contains(&canonical_path) && !self.loader.is_scoped() {
+                        continue;
+                    }
+
+                    let loaded = self.loader.read_source(approved).map_err(|error| {
+                        self.source_error = Some(error);
+                        format!("Could not read file: {}", path_str)
+                    })?;
+                    if let Some(&from) = self.source_stack.last() {
+                        self.loader.record_include(IncludeEdge {
+                            from, to: loaded.id, spelling: path_str.clone(),
+                            resolved_path: loaded.path.clone(), origin: loaded.origin, span: stmt.span,
+                        });
+                    }
                     if alias.is_none() && self.included_files.contains(&canonical_path) {
                         continue;
                     }
@@ -109,11 +130,32 @@ impl<'a> Expander<'a> {
 
                     self.visiting_files.insert(canonical_path.clone());
 
-                    let source = std::fs::read_to_string(&canonical_path).map_err(|_| format!("Could not read file: {}", path_str))?;
-                    let lexer = Lexer::new(&source);
-                    let mut parser = Parser::new_with_interner(&source, lexer, (*self.interner).clone());
+                    self.loader.charge_parse(&loaded).map_err(|error| {
+                        let message = error.to_string();
+                        self.source_error = Some(error);
+                        message
+                    })?;
+                    let source = loaded.text;
+                    let file_id = self.next_file_id;
+                    self.next_file_id += 1;
+                    self.file_paths.push(canonical_path.clone());
+                    if self.diagnostics.is_none() {
+                        self.file_sources.push((path_str.clone(), source.to_string()));
+                    }
+                    let lexer = Lexer::new_in_file(&source, file_id);
+                    let mut parser = if let Some(diagnostics) = &self.diagnostics {
+                        Parser::new_collecting(&source, lexer, (*self.interner).clone(), diagnostics.clone())
+                    } else {
+                        Parser::new_with_interner(&source, lexer, (*self.interner).clone())
+                    };
                     let sub_program = parser.parse_program();
+                    let has_error = parser.has_error;
                     *self.interner = parser.into_interner();
+                    if has_error {
+                        return Err(format!("Included source validation failed: {path_str}"));
+                    }
+
+                    self.source_stack.push(loaded.id);
 
                     let new_current_dir = canonical_path.parent().unwrap_or(Path::new("."));
                     
@@ -129,358 +171,147 @@ impl<'a> Expander<'a> {
                         stmts.extend(expanded_sub.stmts);
                     }
 
+                    self.source_stack.pop();
+
                     self.visiting_files.remove(&canonical_path);
                 }
                 _ => {
-                    stmts.push(self.expand_stmt(stmt, current_dir)?);
+                    let mut stmt = stmt;
+                    self.visit_stmt(&mut stmt);
+                    stmts.push(stmt);
                 }
             }
         }
         Ok(Program { stmts })
     }
 
-    fn expand_stmt(&mut self, mut stmt: Stmt, _current_dir: &Path) -> Result<Stmt, String> {
-        self.expand_stmt_inplace(&mut stmt);
-        Ok(stmt)
-    }
-
-    fn expand_stmt_inplace(&mut self, stmt: &mut Stmt) {
-        match &mut stmt.kind {
-            StmtKind::VarDecl { value, .. } => { if let Some(v) = value { self.expand_expr_inplace(v); } }
-            StmtKind::Assign { value, .. } => self.expand_expr_inplace(value),
-            StmtKind::FunctionDef { body, .. } => { for s in body.iter_mut() { self.expand_stmt_inplace(s); } }
-            StmtKind::FiberDef { body, .. } => { for s in body.iter_mut() { self.expand_stmt_inplace(s); } }
-            StmtKind::Print(e) | StmtKind::TerminalWrite(e) | StmtKind::ExprStmt(e) | StmtKind::Return(Some(e)) | StmtKind::Yield { value: e, .. } => self.expand_expr_inplace(e),
-            StmtKind::FiberDecl { args, .. } => {
-                for a in args.iter_mut() { self.expand_expr_inplace(a.expr_mut()); }
-            }
-            StmtKind::YieldFrom(e) => self.expand_expr_inplace(e),
-            StmtKind::If { condition, then_branch, else_ifs, else_branch } => {
-                self.expand_expr_inplace(condition);
-                for s in then_branch.iter_mut() { self.expand_stmt_inplace(s); }
-                for (c, b) in else_ifs.iter_mut() { self.expand_expr_inplace(c); for s in b.iter_mut() { self.expand_stmt_inplace(s); } }
-                if let Some(b) = else_branch { for s in b.iter_mut() { self.expand_stmt_inplace(s); } }
-            }
-            StmtKind::While { condition, body } => { self.expand_expr_inplace(condition); for s in body.iter_mut() { self.expand_stmt_inplace(s); } }
-            StmtKind::For { start, end, step, body, .. } => {
-               self.expand_expr_inplace(start); self.expand_expr_inplace(end);
-               if let Some(s) = step { self.expand_expr_inplace(s); }
-               for s in body.iter_mut() { self.expand_stmt_inplace(s); }
-            }
-            StmtKind::FunctionCallStmt { args, .. } => { for a in args.iter_mut() { self.expand_expr_inplace(a.expr_mut()); } }
-            StmtKind::JsonBind { json, path, .. } => { self.expand_expr_inplace(json); self.expand_expr_inplace(path); }
-            StmtKind::JsonInject { json, mapping, .. } => { self.expand_expr_inplace(json); self.expand_expr_inplace(mapping); }
-            StmtKind::NetRequestStmt { method, url, headers, body, timeout, .. } => {
-                self.expand_expr_inplace(method); self.expand_expr_inplace(url);
-                if let Some(h) = headers { self.expand_expr_inplace(h); }
-                if let Some(b) = body { self.expand_expr_inplace(b); }
-                if let Some(t) = timeout { self.expand_expr_inplace(t); }
-            }
-            StmtKind::Serve { port, host, workers, routes, .. } => {
-                self.expand_expr_inplace(port); 
-                if let Some(h) = host { self.expand_expr_inplace(h); }
-                if let Some(w) = workers { self.expand_expr_inplace(w); }
-                self.expand_expr_inplace(routes);
-            }
-            StmtKind::Wait(e) | StmtKind::Halt { message: e, .. } => self.expand_expr_inplace(e.as_mut()),
-            _ => {}
+    fn prefix_program(&mut self, program: &mut Program, prefix: &str) {
+        let mut qualifier = ModuleQualifier {
+            interner: self.interner,
+            prefix,
+            names: collect_top_level_names(program),
+        };
+        for stmt in &mut program.stmts {
+            qualifier.visit_stmt(stmt);
         }
     }
+}
 
-    fn expand_expr_inplace(&mut self, expr: &mut Expr) {
+impl VisitorMut for Expander<'_> {
+    fn visit_expr(&mut self, expr: &mut Expr) {
+        walk_expr(self, expr);
         match &mut expr.kind {
-            ExprKind::Binary { left, right, .. } => { self.expand_expr_inplace(left); self.expand_expr_inplace(right); }
-            ExprKind::Unary { right, .. } => self.expand_expr_inplace(right),
-            ExprKind::FunctionCall { args, .. } => { for a in args.iter_mut() { self.expand_expr_inplace(a.expr_mut()); } }
-            ExprKind::MethodCall { receiver, method, args, wait_after: _ } => {
-                self.expand_expr_inplace(receiver);
-                for a in args.iter_mut() { self.expand_expr_inplace(a.expr_mut()); }
-                
-                let mut rewrite = None;
-                if let ExprKind::Identifier(id) = &receiver.kind {
-                    let id_str = self.interner.lookup(*id).to_string();
-                    let member_name = self.interner.lookup(*method).to_string();
-                    
-                    if let Some(prefix) = self.aliases.get(id) {
-                        let new_id = self.interner.intern(&format!("{}.{}", prefix, member_name));
-                        rewrite = Some(new_id);
-                    } else if !id_str.contains('.') {
-                        for prefix in self.aliases.values() {
-                            if id_str == *prefix {
-                                let new_id = self.interner.intern(&format!("{}.{}", prefix, member_name));
-                                rewrite = Some(new_id);
-                                break;
-                            }
-                        }
-                    }
-                }
-                if let Some(new_id) = rewrite {
-                    expr.kind = ExprKind::FunctionCall { name: new_id, args: std::mem::take(args) };
+            ExprKind::MethodCall { receiver, method, args, .. } => {
+                if let ExprKind::Identifier(id) = receiver.kind
+                    && let Some(prefix) = self.aliases.get(&id)
+                {
+                    let member = self.interner.lookup(*method);
+                    let name = self.interner.intern(&format!("{prefix}.{member}"));
+                    expr.kind = ExprKind::FunctionCall { name, args: std::mem::take(args) };
                 }
             }
             ExprKind::Identifier(id) => {
-                let id_str = self.interner.lookup(*id).to_string();
-                if !id_str.contains('.') && is_math_constant_name(&id_str) {
-                    // Rewrite a bare math constant only towards an aliased
-                    // include whose module actually declares that symbol.
-                    // Rewriting unconditionally hijacked unrelated variables
-                    // named PI/E/TAU/... into unresolvable `<alias>.X`
-                    // references whenever any aliased include was present.
-                    for (alias_id, exports) in &self.alias_exports {
-                        if exports.contains(id) {
-                            let prefix = &self.aliases[alias_id];
-                            let new_id_str = format!("{}.{}", prefix, id_str);
-                            *id = self.interner.intern(&new_id_str);
-                            break;
-                        }
-                    }
+                let name = self.interner.lookup(*id);
+                if is_math_constant_name(name)
+                    && let Some((alias, _)) = self.alias_exports.iter().find(|(_, names)| names.contains(id))
+                {
+                    let prefix = &self.aliases[alias];
+                    *id = self.interner.intern(&format!("{prefix}.{name}"));
                 }
             }
             ExprKind::MemberAccess { receiver, member } => {
-                self.expand_expr_inplace(receiver);
-                
-                let mut rewrite = None;
-                if let ExprKind::Identifier(id) = &receiver.kind {
-                    let id_str = self.interner.lookup(*id).to_string();
-                    let member_name = self.interner.lookup(*member).to_string();
-                    
-                    let mut should_prefix = self.aliases.contains_key(id);
-                    if !should_prefix {
-                        for prefix in self.aliases.values() {
-                            if id_str == *prefix || id_str.starts_with(&format!("{}.", prefix)) {
-                                should_prefix = true;
-                                break;
-                            }
-                        }
-                    }
-                    
-                    if id_str == "math" {
-                        should_prefix = true;
-                    }
-
-                    if should_prefix {
-                        let new_id = self.interner.intern(&format!("{}.{}", id_str, member_name));
-                        rewrite = Some(new_id);
+                if let ExprKind::Identifier(id) = receiver.kind {
+                    let name = self.interner.lookup(id);
+                    let belongs_to_alias = self.aliases.contains_key(&id) || self.aliases.values().any(|prefix| {
+                        name.strip_prefix(prefix).is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('.'))
+                    });
+                    if belongs_to_alias || name == "math" {
+                        let member = self.interner.lookup(*member);
+                        expr.kind = ExprKind::Identifier(self.interner.intern(&format!("{name}.{member}")));
                     }
                 }
-                if let Some(new_id) = rewrite {
-                    expr.kind = ExprKind::Identifier(new_id);
-                }
-            }
-            ExprKind::Index { receiver, index } => { self.expand_expr_inplace(receiver); self.expand_expr_inplace(index); }
-            ExprKind::ArrayLiteral { elements } | ExprKind::SetLiteral { elements, .. } | ExprKind::Tuple(elements) | ExprKind::ArrayOrSetLiteral { elements } => {
-                for e in elements.iter_mut() { self.expand_expr_inplace(e); }
-            }
-            ExprKind::Lambda { body, .. } => self.expand_expr_inplace(body),
-            ExprKind::TerminalCommand(_, args) => {
-                for a in args { self.expand_expr_inplace(a); }
-            }
-            ExprKind::ModuleCall { args, .. } => {
-                for a in args.iter_mut() { self.expand_expr_inplace(a.expr_mut()); }
             }
             _ => {}
         }
     }
+}
 
-    fn prefix_program(&mut self, program: &mut Program, prefix: &str) {
-        let top_level_names = collect_top_level_names(program);
+struct ModuleQualifier<'a> {
+    interner: &'a mut Interner,
+    prefix: &'a str,
+    names: HashSet<StringId>,
+}
 
-        for stmt in &mut program.stmts {
-            self.prefix_stmt(stmt, prefix, &top_level_names);
+impl ModuleQualifier<'_> {
+    fn qualify(&mut self, id: &mut StringId) {
+        if !self.names.contains(id) {
+            return;
         }
+        let name = self.interner.lookup(*id);
+        if matches!(name,
+            "json" | "date" | "store" | "halt" | "terminal" | "net" | "env" | "crypto" | "EMPTY"
+            | "math" | "random" | "i" | "f" | "s" | "b" | "from" | "main"
+        ) || name.strip_prefix(self.prefix).is_some_and(|suffix| suffix.starts_with('.')) {
+            return;
+        }
+        *id = self.interner.intern(&format!("{}.{name}", self.prefix));
     }
+}
 
-    fn prefix_stmt(&mut self, stmt: &mut Stmt, prefix: &str, top_level_names: &HashSet<StringId>) {
-        self.prefix_stmt_impl(stmt, prefix, top_level_names);
-    }
-
-    fn prefix_stmt_impl(&mut self, stmt: &mut Stmt, prefix: &str, top_level_names: &HashSet<StringId>) {
+impl VisitorMut for ModuleQualifier<'_> {
+    fn visit_stmt(&mut self, stmt: &mut Stmt) {
         match &mut stmt.kind {
-            StmtKind::VarDecl { name, value, .. } => {
-                if top_level_names.contains(name) {
-                    *name = self.prefix_id(*name, prefix);
-                }
-                if let Some(val) = value {
-                    self.prefix_expr_impl(val, prefix, top_level_names);
-                }
-            }
-            StmtKind::Assign { name, value } => {
-                if top_level_names.contains(name) {
-                    *name = self.prefix_id(*name, prefix);
-                }
-                self.prefix_expr_impl(value, prefix, top_level_names);
-            }
-            StmtKind::FunctionDef { name, params: _, body, .. } => {
-                if top_level_names.contains(name) {
-                    *name = self.prefix_id(*name, prefix);
-                }
-                for s in body {
-                    self.prefix_stmt_impl(s, prefix, top_level_names);
-                }
-            }
-            StmtKind::FiberDef { name, params: _, body, .. } => {
-                if top_level_names.contains(name) {
-                    *name = self.prefix_id(*name, prefix);
-                }
-                for s in body {
-                    self.prefix_stmt_impl(s, prefix, top_level_names);
-                }
-            }
-            StmtKind::FiberDecl { fiber_name, args, .. } => {
-                if top_level_names.contains(fiber_name) {
-                    *fiber_name = self.prefix_id(*fiber_name, prefix);
-                }
-                for arg in args.iter_mut() {
-                    self.prefix_expr_impl(arg.expr_mut(), prefix, top_level_names);
-                }
-            }
-            StmtKind::YieldFrom(expr) => {
-                self.prefix_expr_impl(expr, prefix, top_level_names);
-            }
-            StmtKind::Print(expr) | StmtKind::TerminalWrite(expr) | StmtKind::ExprStmt(expr) | StmtKind::Return(Some(expr)) | StmtKind::Yield { value: expr, .. } => {
-                self.prefix_expr_impl(expr, prefix, top_level_names);
-            }
-            StmtKind::If { condition, then_branch, else_ifs, else_branch } => {
-                self.prefix_expr_impl(condition, prefix, top_level_names);
-                for s in then_branch { self.prefix_stmt_impl(s, prefix, top_level_names); }
-                for (cond, branch) in else_ifs {
-                    self.prefix_expr_impl(cond, prefix, top_level_names);
-                    for s in branch { self.prefix_stmt_impl(s, prefix, top_level_names); }
-                }
-                if let Some(branch) = else_branch {
-                    for s in branch { self.prefix_stmt_impl(s, prefix, top_level_names); }
-                }
-            }
-            StmtKind::While { condition, body } => {
-                self.prefix_expr_impl(condition, prefix, top_level_names);
-                for s in body { self.prefix_stmt_impl(s, prefix, top_level_names); }
-            }
-            StmtKind::For { var_name, start, end, step, body, .. } => {
-                if top_level_names.contains(var_name) {
-                    *var_name = self.prefix_id(*var_name, prefix);
-                }
-                self.prefix_expr_impl(start, prefix, top_level_names);
-                self.prefix_expr_impl(end, prefix, top_level_names);
-                if let Some(s) = step { self.prefix_expr_impl(s, prefix, top_level_names); }
-                for s in body { self.prefix_stmt_impl(s, prefix, top_level_names); }
-            }
-            StmtKind::FunctionCallStmt { name, args } => {
-                if top_level_names.contains(name) {
-                    *name = self.prefix_id(*name, prefix);
-                }
-                for arg in args { self.prefix_expr_impl(arg.expr_mut(), prefix, top_level_names); }
-            }
-            StmtKind::Halt { message, .. } => {
-                self.prefix_expr_impl(message, prefix, top_level_names);
-            }
-            StmtKind::Input(id, _) => {
-                if top_level_names.contains(id) {
-                    *id = self.prefix_id(*id, prefix);
-                }
-            }
-            StmtKind::JsonBind { json, path, .. } => {
-                self.prefix_expr_impl(json, prefix, top_level_names);
-                self.prefix_expr_impl(path, prefix, top_level_names);
-            }
-            StmtKind::JsonInject { json, mapping, table } => {
-                self.prefix_expr_impl(json, prefix, top_level_names);
-                self.prefix_expr_impl(mapping, prefix, top_level_names);
-                if top_level_names.contains(table) {
-                    *table = self.prefix_id(*table, prefix);
-                }
-            }
-            StmtKind::NetRequestStmt { method, url, headers, body, timeout, target } => {
-                self.prefix_expr_impl(method, prefix, top_level_names);
-                self.prefix_expr_impl(url, prefix, top_level_names);
-                if let Some(h) = headers { self.prefix_expr_impl(h, prefix, top_level_names); }
-                if let Some(b) = body { self.prefix_expr_impl(b, prefix, top_level_names); }
-                if let Some(t) = timeout { self.prefix_expr_impl(t, prefix, top_level_names); }
-                if top_level_names.contains(target) {
-                    *target = self.prefix_id(*target, prefix);
-                }
-            }
-            StmtKind::Serve { port, host, workers, routes, .. } => {
-                self.prefix_expr_impl(port, prefix, top_level_names);
-                if let Some(h) = host { self.prefix_expr_impl(h, prefix, top_level_names); }
-                if let Some(w) = workers { self.prefix_expr_impl(w, prefix, top_level_names); }
-                self.prefix_expr_impl(routes, prefix, top_level_names);
-            }
-            StmtKind::Wait(expr) => self.prefix_expr_impl(expr.as_mut(), prefix, top_level_names),
+            StmtKind::VarDecl { name, .. } | StmtKind::Assign { name, .. } | StmtKind::Input(name, _)
+            | StmtKind::FunctionDef { name, .. } | StmtKind::FiberDef { name, .. }
+            | StmtKind::FunctionCallStmt { name, .. } | StmtKind::FiberDecl { fiber_name: name, .. }
+            | StmtKind::For { var_name: name, .. } | StmtKind::JsonInject { table: name, .. }
+            | StmtKind::NetRequestStmt { target: name, .. } => self.qualify(name),
             _ => {}
         }
+        walk_stmt(self, stmt);
     }
 
-
-    fn prefix_expr_impl(&mut self, expr: &mut Expr, prefix: &str, top_level_names: &HashSet<StringId>) {
+    fn visit_expr(&mut self, expr: &mut Expr) {
         match &mut expr.kind {
-            ExprKind::Identifier(id) => {
-                if top_level_names.contains(id) {
-                    *id = self.prefix_id(*id, prefix);
-                }
-            }
-            ExprKind::Binary { left, right, .. } => {
-                self.prefix_expr_impl(left, prefix, top_level_names);
-                self.prefix_expr_impl(right, prefix, top_level_names);
-            }
-            ExprKind::Unary { right, .. } => {
-                self.prefix_expr_impl(right, prefix, top_level_names);
-            }
-            ExprKind::FunctionCall { name, args } => {
-                if top_level_names.contains(name) {
-                    *name = self.prefix_id(*name, prefix);
-                }
-                for arg in args { self.prefix_expr_impl(arg.expr_mut(), prefix, top_level_names); }
-            }
-            ExprKind::MethodCall { receiver, args, .. } => {
-                self.prefix_expr_impl(receiver, prefix, top_level_names);
-                for arg in args { self.prefix_expr_impl(arg.expr_mut(), prefix, top_level_names); }
-            }
-            ExprKind::MemberAccess { receiver, .. } => {
-                self.prefix_expr_impl(receiver, prefix, top_level_names);
-            }
-            ExprKind::Index { receiver, index } => {
-                self.prefix_expr_impl(receiver, prefix, top_level_names);
-                self.prefix_expr_impl(index, prefix, top_level_names);
-            }
-            ExprKind::Lambda { body, .. } => {
-                self.prefix_expr_impl(body, prefix, top_level_names);
-            }
-            ExprKind::Tuple(elements) => {
-                for e in elements { self.prefix_expr_impl(e, prefix, top_level_names); }
-            }
-            ExprKind::ArrayLiteral { elements } | ExprKind::SetLiteral { elements, .. } => {
-                for elem in elements { self.prefix_expr_impl(elem, prefix, top_level_names); }
-            }
-            ExprKind::RandomChoice { set } => {
-                self.prefix_expr_impl(set, prefix, top_level_names);
-            }
-            ExprKind::TerminalCommand(_, args) => {
-                for a in args { self.prefix_expr_impl(a, prefix, top_level_names); }
-            }
+            ExprKind::Identifier(name) | ExprKind::FunctionCall { name, .. } => self.qualify(name),
             _ => {}
         }
+        walk_expr(self, expr);
     }
 
-    fn prefix_id(&mut self, id: StringId, prefix: &str) -> StringId {
-        let name = self.interner.lookup(id).to_string();
-
-        match name.as_str() {
-            "json" | "date" | "store" | "halt" | "terminal" | "net" | "env" | "crypto" | "EMPTY" | "math" | "random" => return id,
-            _ => {}
+    fn visit_match_arm(&mut self, arm: &mut MatchArm) {
+        let hidden = match arm.pattern {
+            MatchPattern::Alias(name) if self.names.remove(&name) => Some(name),
+            _ => None,
+        };
+        walk_match_arm(self, arm);
+        if let Some(name) = hidden {
+            self.names.insert(name);
         }
-        match name.as_str() {
-            "i" | "f" | "s" | "b" | "from" | "main" => return id,
-            _ => {}
-        }
-
-        let prefix_with_dot = format!("{}.", prefix);
-        if name.starts_with(&prefix_with_dot) {
-            return id;
-        }
-
-        let prefixed = format!("{}.{}", prefix, name);
-        self.interner.intern(&prefixed)
     }
+}
+
+pub(crate) fn include_candidates(spelling: &str, current_dir: &Path, include_paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut candidates = vec![current_dir.join(spelling)];
+    let redirects = [
+        ("math.xcx", "mathlib/src/math.xcx"),
+        ("pax.xcx", "pax/src/pax.xcx"),
+        ("doc.xcx", "doc/doc.xcx"),
+    ];
+    for (name, destination) in redirects {
+        if spelling == name || spelling.ends_with(&format!("/{name}")) || spelling.ends_with(&format!("\\{name}")) {
+            candidates.push(current_dir.join(spelling.replace(name, destination)));
+        }
+    }
+    if !Path::new(spelling).is_absolute() {
+        for root in include_paths {
+            candidates.push(root.join(spelling));
+            for (name, destination) in redirects {
+                if spelling == name { candidates.push(root.join(destination)); }
+            }
+        }
+    }
+    candidates
 }
 
 fn collect_top_level_names(program: &Program) -> HashSet<StringId> {
@@ -496,10 +327,6 @@ fn collect_top_level_names(program: &Program) -> HashSet<StringId> {
     names
 }
 
-// Bare identifiers with these names are rewritten to the exporting aliased
-// module's prefixed symbol (PI -> m.PI) — the math-constant convenience
-// inherited from the math library module. Names outside this set are never
-// rewritten.
 fn is_math_constant_name(name: &str) -> bool {
     matches!(
         name,
