@@ -14,6 +14,7 @@ impl<'a> Checker<'a> {
         symbols: &mut SymbolTable<'_>,
         errors: &mut Vec<TypeError>,
         span: &Span,
+        sqlite_query: &mut bool,
     ) -> Type {
         let rec_ty = self.check_expr(receiver, symbols, errors);
         let member_str = self.interner.lookup(member).trim();
@@ -64,6 +65,7 @@ impl<'a> Checker<'a> {
             }
             Type::Database => {
                 if let Some(Type::Table(cols)) = symbols.lookup(member_str) {
+                    *sqlite_query = true;
                     Type::Table(cols.clone())
                 } else {
                     errors.push(TypeError { kind: TypeErrorKind::UndefinedVariable(format!("Table {} not found for database", member_str)), span: span.clone() });
@@ -78,7 +80,7 @@ impl<'a> Checker<'a> {
                         "status" | "code" => Type::Int,
                         "ok" => Type::Bool,
                         "body" | "json" | "headers" => Type::Json,
-                        "method" | "path" | "query" | "url" | "text" => Type::String,
+                        "method" | "path" | "url" | "text" => Type::String,
                         _ => Type::Json,
                     }
                 } else {
@@ -91,7 +93,6 @@ impl<'a> Checker<'a> {
             }
             Type::Unknown => Type::Unknown,
             _ => {
-                 // Try looking up namespaced functions e.g. Math.sqrt
                  if let crate::frontend::ast::ExprKind::Identifier(rec_id) = &receiver.kind {
                      let rec_str = self.interner.lookup(*rec_id).trim();
                      let namespaced_name = format!("{}.{}", rec_str, member_str);
