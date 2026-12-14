@@ -70,6 +70,7 @@ pub(crate) fn map_method_kind(name: &str) -> Option<MethodKind> {
         "exec" => Some(MethodKind::Exec),
         "isOpen" => Some(MethodKind::IsOpen),
         "ready" => Some(MethodKind::Ready),
+        "type" => Some(MethodKind::Type),
         _ => None,
     };
     res
