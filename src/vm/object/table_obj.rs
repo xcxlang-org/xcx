@@ -15,28 +15,63 @@ pub struct VMColumn {
     pub is_auto: bool,
     pub is_pk: bool,
     pub is_unique: bool,
-    /// Ready-to-emit SQLite literal of the column's `@default(v)` value
-    /// (e.g. `0`, `1.0`, `'user'`), or None when the column has no default.
-    /// CREATE TABLE must carry it so omitted insert columns receive the
-    /// declared default instead of SQL NULL.
     pub default_sql: Option<String>,
-    /// Declared `@default(v)` constant for numeric/bool columns, used to
-    /// fill omitted cells of in-memory rows (mirrors default_sql).
     pub default_const: Option<crate::frontend::ast::DefaultConst>,
-    /// Rendered string value of the column's `@default("…")` (strings are
-    /// interned at compile time and cannot be resolved at runtime), used
-    /// together with default_const by the in-memory insert path.
     pub default_str: Option<String>,
+    pub foreign_key: Option<(String, String)>,
 }
 
-// Relational table object representation.
+impl VMColumn {
+    pub(crate) fn untyped(name: String) -> Self {
+        Self {
+            name,
+            ty: crate::frontend::ast::Type::Unknown,
+            is_auto: false,
+            is_pk: false,
+            is_unique: false,
+            default_sql: None,
+            default_const: None,
+            default_str: None,
+            foreign_key: None,
+        }
+    }
+
+    pub(crate) fn from_definition(
+        column: &crate::frontend::ast::table::ColumnDef,
+        interner: &crate::intern::Interner,
+    ) -> Self {
+        use crate::frontend::ast::{DefaultConst, table::ColumnAttribute};
+        let default = column.default_const();
+        Self {
+            name: interner.lookup(column.name).to_owned(),
+            ty: column.ty.clone(),
+            is_auto: column.is_auto(),
+            is_pk: column.is_pk(),
+            is_unique: column.is_unique(),
+            default_sql: default.as_ref().map(|value| value.to_sql_literal(|id| interner.lookup(id).to_owned())),
+            default_str: match &default {
+                Some(DefaultConst::Str(id)) => Some(interner.lookup(*id).to_owned()),
+                _ => None,
+            },
+            default_const: default.filter(|value| !matches!(value, DefaultConst::Str(_))),
+            foreign_key: column.attributes.iter().find_map(|attr| match attr {
+                ColumnAttribute::ForeignKey(table, field) => Some((
+                    interner.lookup(*table).to_owned(),
+                    interner.lookup(*field).to_owned(),
+                )),
+                _ => None,
+            }),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct TableObj {
     pub table_name: String,
     pub columns: Vec<VMColumn>,
     pub rows: Vec<Value>,
     pub sql_binding: Option<SqlBinding>,
-    pub sql_where: Option<String>,
+    pub sql_where: Option<super::sql_filter::SqlFilter>,
     pub pending_op: Option<MethodKind>,
 }
 
@@ -58,7 +93,7 @@ impl Clone for TableObj {
 
 #[derive(Clone)]
 pub struct SqlBinding {
-    pub db_conn: std::sync::Arc<parking_lot::Mutex<Option<rusqlite::Connection>>>,
+    pub db_conn: std::sync::Arc<super::database_obj::DatabaseConnection>,
     pub table_name: String,
 }
 
@@ -79,7 +114,7 @@ impl TableObj {
     pub fn to_json(&self) -> crate::vm::object::JsonVal {
         let col_keys: Vec<std::sync::Arc<String>> = self.columns
             .iter()
-            .map(|c| crate::vm::object::intern_key(c.name.clone()))
+            .map(|c| crate::vm::object::intern_key(&c.name))
             .collect();
         let num_cols = self.columns.len();
         let num_rows = self.len();
