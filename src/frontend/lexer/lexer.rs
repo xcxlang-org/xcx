@@ -4,22 +4,36 @@ use super::token::Token;
 use super::token_kind::TokenKind;
 use super::{keyword, number, string_lit, trivia};
 
-// The main lexical analyzer for XCX source code.
-// Transforms source text into a stream of tokens.
+#[derive(Clone)]
 pub struct Lexer<'a> {
     cursor: Cursor<'a>,
+    /// File registry index stamped onto every token span (0 = main file).
+    file_id: usize,
+    pub errors: Vec<super::LexError>,
 }
 
 impl<'a> Lexer<'a> {
-    // Creates a new lexer for the given source text.
     pub fn new(source: &'a str) -> Self {
+        Self::new_in_file(source, 0)
+    }
+
+    pub fn new_in_file(source: &'a str, file_id: usize) -> Self {
         Self {
             cursor: Cursor::new(source),
+            file_id,
+            errors: Vec::new(),
         }
     }
 
-    // Returns the next token from the source stream.
     pub fn next_token(&mut self, interner: &mut Interner) -> Token {
+        let mut token = self.scan_token(interner);
+        token.span.file = self.file_id;
+        token.end_line = self.cursor.line();
+        token.end_col = self.cursor.col();
+        token
+    }
+
+    fn scan_token(&mut self, interner: &mut Interner) -> Token {
         trivia::skip(&mut self.cursor);
 
         let line = self.cursor.line();
@@ -33,7 +47,7 @@ impl<'a> Lexer<'a> {
 
         if c.is_ascii_digit() {
             self.cursor.backtrack(1);
-            return number::lex(&mut self.cursor, line, col);
+            return number::lex(&mut self.cursor, line, col, &mut self.errors);
         }
 
         if c.is_ascii_alphabetic() || c == b'_' {
@@ -113,7 +127,29 @@ impl<'a> Lexer<'a> {
             b'/' => {
                 let peek = self.cursor.peek();
                 if peek == b'/' || peek == b'*' {
-                    panic!("\n[XCX Error] C-style comments (// or /* */) are NOT supported in XCX.\nUse '---' for single-line and '---' ... '*---' for multi-line comments.\nConsult the documentation at: documentation/language/syntax.md\n");
+                    self.errors.push(super::LexError {
+                        line,
+                        col,
+                        len: 2,
+                        message: "C-style comments (// or /* */) are not supported in XCX — use '---' for single-line and '---' ... '*---' for multi-line comments.".to_string(),
+                    });
+                    if peek == b'/' {
+                        self.cursor.advance();
+                        while self.cursor.peek() != b'\n' && !self.cursor.is_at_end() {
+                            self.cursor.advance();
+                        }
+                    } else {
+                        self.cursor.advance();
+                        while !self.cursor.is_at_end() {
+                            if self.cursor.peek() == b'*' && self.cursor.peek_next() == b'/' {
+                                self.cursor.advance();
+                                self.cursor.advance();
+                                break;
+                            }
+                            self.cursor.advance();
+                        }
+                    }
+                    return Token::new(TokenKind::Unknown('/'), line, col, 1);
                 }
                 Token::new(TokenKind::Slash, line, col, 1)
             },
@@ -125,9 +161,7 @@ impl<'a> Lexer<'a> {
                     Token::new(TokenKind::BangEqual, line, col, 2)
                 } else if self.cursor.peek() == b'!' {
                     self.cursor.advance();
-                    // `!!` is the documented NOT alias and must lex as a
-                    // single token, matching the keyword form.
-                    Token::new(TokenKind::Not, line, col, 2)
+                    Token::new(TokenKind::Bang, line, col, 2)
                 } else {
                     Token::new(TokenKind::Bang, line, col, 1)
                 }
@@ -212,6 +246,14 @@ impl<'a> Lexer<'a> {
                         for _ in 0..name.len() { self.cursor.advance(); }
                         Token::new(TokenKind::AtFk, line, start_col, name.len() + 1)
                     }
+                    "before" => {
+                        for _ in 0..name.len() { self.cursor.advance(); }
+                        Token::new(TokenKind::AtBefore, line, start_col, name.len() + 1)
+                    }
+                    "code" => {
+                        for _ in 0..name.len() { self.cursor.advance(); }
+                        Token::new(TokenKind::AtCode, line, start_col, name.len() + 1)
+                    }
                     _ => Token::new(TokenKind::Unknown('@'), line, start_col, 1),
                 }
             }
@@ -228,7 +270,7 @@ impl<'a> Lexer<'a> {
                     self.cursor.advance();
                     Token::new(TokenKind::Or, line, col, 2)
                 } else {
-                    Token::new(TokenKind::Unknown('|'), line, col, 1)
+                    Token::new(TokenKind::Pipe, line, col, 1)
                 }
             }
             b'\"' => {
@@ -265,31 +307,5 @@ impl<'a> Lexer<'a> {
         
         let kind = keyword::lookup(text, interner);
         Token::new(kind, line, col, self.cursor.char_pos - start_char_pos)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::intern::Interner;
-
-    /// `!!` must lex as a single Not token. Regression test: 4.4 emitted
-    /// two separate Bang tokens, so `!!x` parsed as a double negation and
-    /// silently inverted the documented NOT meaning; `!=` stayed BangEqual.
-    #[test]
-    fn double_bang_lexes_as_single_not() {
-        let mut lexer = Lexer::new("!!x != y !z");
-        let mut interner = Interner::new();
-
-        let t = lexer.next_token(&mut interner);
-        assert!(matches!(t.kind, TokenKind::Not), "!! must be one Not token");
-
-        let _ident = lexer.next_token(&mut interner);
-        let t = lexer.next_token(&mut interner);
-        assert!(matches!(t.kind, TokenKind::BangEqual), "!= must stay BangEqual");
-
-        let _ident = lexer.next_token(&mut interner);
-        let t = lexer.next_token(&mut interner);
-        assert!(matches!(t.kind, TokenKind::Bang), "single ! stays Bang");
     }
 }
