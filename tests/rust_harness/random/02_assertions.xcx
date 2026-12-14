@@ -3,7 +3,7 @@
 i: iters = 100;
 i: cnt = 0;
 
-while (cnt < iters) do;
+while (cnt < iters) do
     --- 1. random.int with normal bounds
     i: r1 = random.int(5, 15);
     assert(r1 >= 5 AND r1 <= 15);
@@ -38,12 +38,12 @@ while (cnt < iters) do;
     f: steps_f = (f3 - 0.0) / 0.2;
     i: steps_i = i(steps_f + 0.1); --- Round to nearest integer to avoid float precision issues
     f: diff_f = (f3 - 0.0) - f(steps_i) * 0.2;
-    if (diff_f < 0.0) then;
+    if (diff_f < 0.0) then
         diff_f = -diff_f;
-    end;
+    end
     assert(diff_f < 0.0001);
 
     cnt = cnt + 1;
-end;
+end
 
 >! "=== random.int and random.float: ALL assertions PASSED ===";

@@ -1,0 +1,76 @@
+--- TEST: SUITE-80
+--- Area: Applications
+--- Priority: high
+--- Name: JSON document validation (cargo-test twin of programs/80_json_schema.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: JSON document validation — a validator fiber walks required
+--- fields and types, signals the first violation with halt.error, and
+--- the caller's recovery arm reports it; valid documents pass through.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+s: violation = "";
+
+--- Requires: name (string, non-empty), age (int 0..150), tags (array).
+fiber validate(json: doc) {
+    if (doc.exists("name") == false) then
+        halt.error >! "missing field: name";
+    end
+    s: name;
+    doc.bind("name", name);
+    if (name == "") then
+        halt.error >! "empty field: name";
+    end
+    if (doc.exists("age") == false) then
+        halt.error >! "missing field: age";
+    end
+    i: age;
+    doc.bind("age", age);
+    if (age < 0 OR age > 150) then
+        halt.error >! "age out of range";
+    end
+    if (doc.exists("tags") == false) then
+        halt.error >! "missing field: tags";
+    end
+    json: tags = doc.get("tags");
+    if (tags.size() < 1) then
+        halt.error >! "tags empty";
+    end
+on halt.error as e;
+    violation = e;
+end
+}
+
+fiber: good = validate(<<< {"name": "alice", "age": 30, "tags": ["admin"]} >>>);
+good.run();
+expect("valid document passes", violation == "");
+
+fiber: bad1 = validate(<<< {"name": "", "age": 30, "tags": ["x"]} >>>);
+bad1.run();
+expect("empty name caught", violation == "empty field: name");
+
+fiber: bad2 = validate(<<< {"name": "bob", "age": 300, "tags": ["x"]} >>>);
+bad2.run();
+expect("range caught", violation == "age out of range");
+
+fiber: bad3 = validate(<<< {"age": 30} >>>);
+bad3.run();
+expect("missing name caught", violation == "missing field: name");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-80 failed";
+end

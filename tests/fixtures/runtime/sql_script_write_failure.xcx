@@ -1,0 +1,7 @@
+database: script_db { engine = "sqlite", path = "script-write.db" }
+script_db.exec("CREATE TABLE IF NOT EXISTS entries (id INTEGER PRIMARY KEY)");
+script_db.begin();
+script_db.exec("INSERT INTO entries VALUES (1)");
+script_db.exec("INSERT INTO entries VALUES (1)");
+>! "UNEXPECTED_SCRIPT_CONTINUATION";
+script_db.commit();

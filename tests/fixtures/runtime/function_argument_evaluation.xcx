@@ -1,0 +1,14 @@
+i: evaluations = 0;
+func argument_value(-> i) {
+    evaluations = evaluations + 1;
+    return 7;
+}
+func preserve_value(i: candidate -> i) {
+    return candidate;
+}
+func evaluate_argument(-> i) {
+    return preserve_value(argument_value());
+}
+>! evaluate_argument();
+>! evaluations;
+>! "COMPLETE";

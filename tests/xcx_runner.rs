@@ -8,9 +8,16 @@ use xcx::compiler::Compiler as XCXCompiler;
 use xcx::vm::{VM, SharedContext};
 use std::sync::Arc;
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Helpers
-// ─────────────────────────────────────────────────────────────────────────────
+#[path = "common/http_client_peer.rs"]
+mod http_client_peer;
+#[path = "common/artifacts.rs"]
+mod artifacts;
+#[path = "xcx_runner/fixture_process.rs"]
+mod fixture_process;
+#[path = "xcx_runner/http_server.rs"]
+mod http_server;
+#[path = "common/http_server_fixture.rs"]
+mod http_server_fixture;
 
 fn test_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests").join("rust_harness").join("edge_cases")
@@ -63,10 +70,8 @@ fn run_source_with_dir(source: &str, dir: Option<PathBuf>) -> Arc<VM> {
 }
 
 fn run_source_with_dir_opts(source: &str, dir: Option<PathBuf>, disable_jit: bool) -> Arc<VM> {
-    unsafe { std::env::set_var("XCX_IN_TEST_HARNESS", "1"); }
-
     let source_with_assert = format!(
-        "func assert(b: condition) {{ if (!condition) then; halt.error >! \"Assertion failed\"; end; }};\n{}",
+        "func assert(b: condition) {{ if (!condition) then halt.error >! \"Assertion failed\"; end }}\n{}",
         source
     );
 
@@ -180,31 +185,28 @@ fn run_smoke_file(filename: &str) -> Arc<VM> {
     run_source_with_dir(&source, Some(smoke_dir()))
 }
 
-fn run_sql_file(filename: &str) -> Arc<VM> {
-    let dir = sql_dir();
-    let path = dir.join(filename);
-    let source = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("Cannot read {}: {}", path.display(), e));
-    
-    {
-        let _vm = run_source_with_dir(&source, Some(dir.clone()));
-    }
-    
-    Arc::new(VM::new()) 
+fn run_sql_file(filename: &str) {
+    let path = sql_dir().join(filename);
+    let artifacts = artifacts::ArtifactDirectory::new("sql_fixture");
+    let output = fixture_process::FixtureProcess::spawn(fixture_process::xcx(&path), &artifacts, "sql").wait();
+    let name = path.file_stem().unwrap().to_str().unwrap();
+    let expected = format!("=== {name}: ALL TESTS PASSED ===");
+    assert!(output.status.success() && output.stderr.is_empty(), "{filename}: {output:?}");
+    assert!(!output.stdout.lines().any(|line| line.starts_with("FAIL:")), "{filename}: {output:?}");
+    assert_eq!(output.stdout.lines().last(), Some(expected.as_str()), "{filename}: {output:?}");
+    artifacts.complete();
 }
 
-fn expect_type_error(source: &str) {
+fn expect_type_error(source: &str, diagnostic: &str) {
     let mut parser = Parser::new(source);
     let mut program = parser.parse_program();
+    assert!(!parser.has_error, "Expected valid syntax before semantic checking:\n{source}");
     let interner = parser.into_interner();
     let mut checker = Checker::new(&interner);
     let mut symbols = SymbolTable::new();
     let errors = checker.check(&mut program, &mut symbols);
-    assert!(
-        !errors.is_empty(),
-        "Expected type error but checker accepted:\n{}",
-        source
-    );
+    assert!(errors.iter().any(|error| error.kind.to_diagnostic_message().starts_with(diagnostic)),
+        "Expected {diagnostic}, got {errors:?} for:\n{source}");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -238,17 +240,17 @@ fn multiple_var_declarations() {
 
 #[test]
 fn type_error_string_assigned_to_int() {
-    expect_type_error(r#"i: x = "hello";"#);
+    expect_type_error(r#"i: x = "hello";"#, "[S103] Type mismatch: expected int, got str");
 }
 
 #[test]
 fn type_error_int_plus_string() {
-    expect_type_error(r#"i: a = 5; s: b = "abc"; i: c = a + b;"#);
+    expect_type_error(r#"i: a = 5; s: b = "abc"; i: c = a + b;"#, "[S103] Type mismatch: expected int, got str");
 }
 
 #[test]
 fn type_error_bool_from_int() {
-    expect_type_error("b: flag = 10;");
+    expect_type_error("b: flag = 10;", "[S103] Type mismatch: expected bool, got int");
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -287,7 +289,7 @@ fn overflow_file() {
 #[test]
 fn collections_array_in_bounds() {
     run_source(r#"
-        array:i: nums {10, 20, 30};
+        array:i: nums {10, 20, 30}
         i: v = nums.get(2);
         >! v;
     "#);
@@ -296,7 +298,7 @@ fn collections_array_in_bounds() {
 #[test]
 fn collections_array_size() {
     run_source(r#"
-        array:s: words {"apple", "banana", "cherry"};
+        array:s: words {"apple", "banana", "cherry"}
         i: sz = words.size();
         >! sz;
     "#);
@@ -305,7 +307,7 @@ fn collections_array_size() {
 #[test]
 fn collections_array_contains() {
     run_source(r#"
-        array:i: vals {1, 2, 3};
+        array:i: vals {1, 2, 3}
         b: yes = vals.contains(2);
         b: no = vals.contains(99);
         >! yes;
@@ -316,7 +318,7 @@ fn collections_array_contains() {
 #[test]
 fn collections_set_contains() {
     run_source(r#"
-        set:N: primes {2, 3, 5, 7, 11};
+        set:N: primes {2, 3, 5, 7, 11}
         b: has5 = primes.contains(5);
         b: has4 = primes.contains(4);
         >! has5;
@@ -330,7 +332,7 @@ fn collections_map_get_existing() {
         map: ages {
             schema = [s <-> i]
             data = ["alice" :: 30, "bob" :: 25]
-        };
+        }
         i: a = ages.get("alice");
         >! a;
     "#);
@@ -342,7 +344,7 @@ fn collections_map_contains() {
         map: ages {
             schema = [s <-> i]
             data = ["alice" :: 30]
-        };
+        }
         b: yes = ages.contains("alice");
         b: no = ages.contains("charlie");
         >! yes;
@@ -365,7 +367,7 @@ fn map_update_overwrites_existing_key() {
         map: ages {
             schema = [s <-> i]
             data = ["alice" :: 30]
-        };
+        }
         ages.insert("alice", 35);
         i: result = ages.get("alice");
         >! result;
@@ -402,7 +404,7 @@ fn map_update_adds_new_key() {
         map: ages {
             schema = [s <-> i]
             data = ["alice" :: 30]
-        };
+        }
         ages.insert("carol", 22);
         b: has = ages.contains("carol");
         >! has;
@@ -415,7 +417,7 @@ fn map_update_size_after_insert() {
         map: ages {
             schema = [s <-> i]
             data = ["alice" :: 30, "bob" :: 25]
-        };
+        }
         ages.insert("carol", 22);
         i: sz = ages.size();
         >! sz;
@@ -434,11 +436,11 @@ fn map_update_file() {
 fn fib_source(n: u32) -> String {
     format!(r#"
         func fib(i: n -> i) {{
-            if (n <= 1) then;
+            if (n <= 1) then
                 return n;
-            end;
+            end
             return fib(n - 1) + fib(n - 2);
-        }};
+        }}
         i: result = fib({n});
     "#, n = n)
 }
@@ -546,11 +548,11 @@ fn recursion_depth_100() {
         .spawn(|| {
             run_source(r#"
                 func countdown(i: n -> i) {
-                    if (n <= 0) then;
+                    if (n <= 0) then
                         return 0;
-                    end;
+                    end
                     return countdown(n - 1);
-                };
+                }
                 i: result = countdown(100);
                 >! result;
             "#);
@@ -567,11 +569,11 @@ fn recursion_depth_500() {
         .spawn(|| {
             run_source(r#"
                 func countdown(i: n -> i) {
-                    if (n <= 0) then;
+                    if (n <= 0) then
                         return 0;
-                    end;
+                    end
                     return countdown(n - 1);
-                };
+                }
                 i: result = countdown(500);
                 >! result;
             "#);
@@ -642,30 +644,34 @@ fn arithmetic_edge_file() {
 
 #[test]
 fn edge_div_zero() {
-    expect_runtime_error_file("div_zero_halt.xcx");
+    expect_runtime_error_file(&test_dir().join("div_zero_halt.xcx"), "ERROR halt: division by zero", None);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 9. FIBERS
 // ─────────────────────────────────────────────────────────────────────────────
 
-fn expect_type_error_file(filename: &str) {
+fn expect_type_error_file(filename: &str, diagnostic: &str) {
     let path = test_dir().join(filename);
     let source = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("Cannot read {}: {}", path.display(), e));
-    expect_type_error(&source);
+    expect_type_error(&source, diagnostic);
 }
 
-fn expect_runtime_error_file(filename: &str) {
-    let path = test_dir().join(filename);
-    let source = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("Cannot read {}: {}", path.display(), e));
-
-    let result = std::panic::catch_unwind(|| {
-        run_source(&source);
-    });
-
-    assert!(result.is_err(), "Expected {} to produce a runtime error or panic, but it succeeded.", filename);
+fn expect_runtime_error_file(path: &std::path::Path, diagnostic: &str, forbidden_output: Option<&str>) {
+    for mode in ["--threshold=1", "--no-jit"] {
+        let artifacts = artifacts::ArtifactDirectory::new("runtime_error_fixture");
+        let mut command = fixture_process::xcx(path);
+        command.arg(mode);
+        let output = fixture_process::FixtureProcess::spawn(command, &artifacts, "runtime-error").wait();
+        assert_eq!(output.status.code(), Some(1), "{path:?}, {mode}: {output:?}");
+        assert!(output.stderr.lines().any(|line| line.starts_with(diagnostic)), "{path:?}, {mode}: expected {diagnostic}, got {output:?}");
+        assert_eq!(output.stderr.lines().last(), Some("[XCX] Process failed with 1 errors."), "{path:?}, {mode}: {output:?}");
+        if let Some(forbidden) = forbidden_output {
+            assert!(!output.stdout.contains(forbidden), "{path:?}, {mode}: {output:?}");
+        }
+        artifacts.complete();
+    }
 }
 
 #[test] fn fiber_basic() { run_file("fiber_basic.xcx"); }
@@ -673,20 +679,37 @@ fn expect_runtime_error_file(filename: &str) {
 #[test] fn fiber_return() { run_file("fiber_return.xcx"); }
 #[test] fn fiber_for() { run_file("fiber_for.xcx"); }
 #[test] fn fiber_nested() { run_file("fiber_nested.xcx"); }
-#[test] fn fiber_halt() { expect_runtime_error_file("fiber_halt.xcx"); }
+#[test]
+fn fiber_halt() {
+    expect_runtime_error_file(
+        &test_dir().join("fiber_halt.xcx"), "XCX Error: HALTING FROM FIBER", Some("This won't happen"),
+    );
+}
 #[test] fn fiber_edges() { run_file("fiber_edges.xcx"); }
 #[test] fn fiber_pass() { run_file("fiber_pass.xcx"); }
 #[test] fn fiber_complex_types() { run_file("fiber_complex_types.xcx"); }
 #[test] fn fiber_yield_fiber() { run_file("fiber_yield_fiber.xcx"); }
 #[test] fn fiber_mutation() { run_file("fiber_mutation.xcx"); }
 
-#[test] fn fiber_err_s208() { expect_type_error_file("fiber_err_s208.xcx"); }
-#[test] fn fiber_err_s209() { expect_type_error_file("fiber_err_s209.xcx"); }
-#[test] fn fiber_err_s210() { expect_type_error_file("fiber_err_s210.xcx"); }
+#[test] fn fiber_err_s208() { expect_type_error_file("fiber_err_s208.xcx", "[S208]"); }
+#[test] fn fiber_err_s209() { expect_type_error_file("fiber_err_s209.xcx", "[S209]"); }
+#[test] fn fiber_err_s210() { expect_type_error_file("fiber_err_s210.xcx", "[S210]"); }
 
 #[test]
 fn fiber_err_r306() {
-    let _ = std::panic::catch_unwind(|| { run_file("fiber_err_r306.xcx"); });
+    let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/cli_tests/error_suite/RUN-003_r306_invalid_fiber_run.xcx");
+    for mode in ["--no-jit", "--threshold=1"] {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_xcx"))
+            .arg(mode)
+            .arg(&fixture)
+            .env_remove("XCX_IN_TEST_HARNESS")
+            .output()
+            .expect("run exhausted fiber fixture");
+        let stderr = String::from_utf8(output.stderr).expect("UTF-8 diagnostic");
+        assert_eq!(output.status.code(), Some(1), "{mode}: {stderr}");
+        assert!(stderr.contains("R306: Calling .next()/.run() on finished fiber"), "{mode}: {stderr}");
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -872,10 +895,60 @@ mod feature_suite {
     #[test] fn feat_operators() { run_feature_file("test_operators.xcx"); }
     #[test] fn feat_std_lib() { run_feature_file("test_std_lib.xcx"); }
     #[test] fn feat_io() { run_feature_file("test_io.xcx"); }
-    #[test] #[serial] fn feat_json_http() { run_feature_file("test_json_http.xcx"); }
+    #[test] #[serial] fn feat_json_http() {
+        let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", server.server_addr().to_ip().unwrap());
+        unsafe { std::env::set_var("XCX_TEST_HTTP_ORIGIN", &origin); }
+        let worker = std::thread::spawn(move || {
+            let json_header = tiny_http::Header::from_bytes("Content-Type", "application/json").unwrap();
+
+            let request = server.recv_timeout(std::time::Duration::from_secs(10)).unwrap().unwrap();
+            assert!(request.url().starts_with("/get") && request.url().contains("msg=hello"));
+            request.respond(tiny_http::Response::from_string(
+                r#"{"args": {"msg": "hello"}, "headers": {}}"#,
+            ).with_header(json_header.clone())).unwrap();
+
+            let mut request = server.recv_timeout(std::time::Duration::from_secs(10)).unwrap().unwrap();
+            assert_eq!(request.url(), "/post");
+            let mut body = Vec::new();
+            request.as_reader().read_to_end(&mut body).unwrap();
+            assert!(!body.is_empty());
+            request.respond(tiny_http::Response::from_string(
+                r#"{"args": {}, "headers": {}}"#,
+            ).with_header(json_header.clone())).unwrap();
+
+            let request = server.recv_timeout(std::time::Duration::from_secs(10)).unwrap().unwrap();
+            assert_eq!(request.url(), "/headers");
+            let mut custom = None;
+            for header in request.headers() {
+                if header.field.equiv("X-Test") { custom = Some(header.value.as_str().to_string()); }
+            }
+            assert_eq!(custom.as_deref(), Some("Value"));
+            let payload = serde_json::json!({ "args": {}, "headers": { "X-Test": custom } }).to_string();
+            request.respond(tiny_http::Response::from_string(payload).with_header(json_header)).unwrap();
+
+            assert!(server.recv_timeout(std::time::Duration::from_millis(50)).unwrap().is_none());
+        });
+        run_feature_file("test_json_http.xcx");
+        worker.join().unwrap();
+        unsafe { std::env::remove_var("XCX_TEST_HTTP_ORIGIN"); }
+    }
     #[test] fn feat_fibers() { run_feature_file("test_fibers.xcx"); }
     #[test] fn feat_fiber_global_mutation() { run_feature_file("fiber_test.xcx"); }
-    #[test] #[serial] fn feat_all_elements() { run_feature_file("test_all_elements.xcx"); }
+    #[test]
+    #[serial]
+    fn feat_all_elements() {
+        let artifacts = artifacts::ArtifactDirectory::new("feat_all_elements");
+        let peer = http_client_peer::HttpClientPeer::start();
+        let mut command = fixture_process::xcx(&feature_dir().join("test_all_elements.xcx"));
+        command.env("XCX_HTTP_ALL_ELEMENTS_ORIGIN", &peer.base);
+        let result = fixture_process::FixtureProcess::spawn(command, &artifacts, "feature").wait();
+
+        assert!(result.status.success(), "{result:?}");
+        assert!(!result.stdout.contains("FAIL:") && !result.stderr.contains("FAIL:"), "{result:?}");
+        assert!(result.stdout.lines().any(|line| line.trim() == "ALL ELEMENT TESTS PASSED"), "{result:?}");
+        artifacts.complete();
+    }
     #[test] fn feat_settest() { run_feature_file("settest.xcx"); }
     #[test] fn feat_map_to_json() { run_feature_file("test_map_to_json.xcx"); }
     #[test] fn feat_random_array() { run_feature_file("test_random_array.xcx"); }
@@ -904,14 +977,20 @@ mod smoke_suite {
     #[test] fn collections_smoke() { run_smoke_file("collections_smoke.xcx"); }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 14. HTTP TESTS
-// ─────────────────────────────────────────────────────────────────────────────
-
 #[test]
 #[serial]
 fn http_client_basic() {
-    run_file("23_http_client.xcx");
+    let artifacts = artifacts::ArtifactDirectory::new("http_client_basic");
+    for (mode, flag) in [("jit", "--threshold=1"), ("interpreter", "--no-jit")] {
+        let peer = http_client_peer::HttpClientPeer::start();
+        let mut command = fixture_process::xcx(&test_dir().join("23_http_client.xcx"));
+        command.arg(flag).env("XCX_HTTP_BASIC_ORIGIN", &peer.base);
+        let result = fixture_process::FixtureProcess::spawn(command, &artifacts, mode).wait();
+        assert!(result.status.success(), "{mode}: {result:?}");
+        assert!(result.stderr.is_empty(), "{mode}: {result:?}");
+        assert_eq!(result.stdout.trim(), "HTTP client checks passed", "{mode}");
+    }
+    artifacts.complete();
 }
 
 #[test]
@@ -933,49 +1012,22 @@ fn http_server_syntax() {
 #[test]
 #[serial]
 fn http_client_suite() {
-    run_file("http_client_suite.xcx");
+    let path = test_dir().join("http_client_suite.xcx");
+    let fixture = std::fs::read_to_string(path).unwrap();
+    for disable_jit in [false, true] {
+        let peer = http_client_peer::HttpClientPeer::start();
+        let source = format!("s: http_suite_base = {}; s: http_disconnected_base = {}; s: http_disconnected_localhost = {};\n{}",
+            serde_json::to_string(&peer.base).unwrap(),
+            serde_json::to_string(&peer.disconnected).unwrap(),
+            serde_json::to_string(&peer.disconnected_localhost).unwrap(), fixture);
+        run_source_with_dir_opts(&source, None, disable_jit);
+        peer.assert_received_requests();
+    }
 }
 
 #[test]
 fn http_server_suite() {
-    use std::time::Duration;
-    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-
-    eprintln!("[http_server_suite] Starting server test — please wait up to 5 seconds for stability check...");
-
-    let completed = Arc::new(AtomicBool::new(false));
-    let completed_clone = completed.clone();
-
-    let handle = std::thread::Builder::new()
-        .stack_size(8 * 1024 * 1024)
-        .spawn(move || {
-            let result = std::panic::catch_unwind(|| {
-                run_file("http_server_suite.xcx");
-            });
-            completed_clone.store(true, Ordering::SeqCst);
-            result
-        })
-        .unwrap();
-
-    let start = std::time::Instant::now();
-    loop {
-        if completed.load(Ordering::SeqCst) {
-            match handle.join().unwrap() {
-                Ok(_) => {
-                    eprintln!("[http_server_suite] ✓ Server exited cleanly before timeout.");
-                    return;
-                }
-                Err(_) => panic!("[http_server_suite] ✗ Server panicked during execution."),
-            }
-        }
-
-        if start.elapsed() >= Duration::from_secs(5) {
-            eprintln!("[http_server_suite] ✓ Server ran for 5 seconds without errors — OK.");
-            return;
-        }
-
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    http_server::exercise(&test_dir());
 }
 
 #[test] fn edge_cases() { run_file("edge_cases.xcx"); }
@@ -1003,365 +1055,7 @@ mod sql_suite {
     #[test] fn sql_save() { run_sql_file("sql_save.xcx"); }
     #[test]
     fn sql_save_missing_pk_error() {
-        run_sql_file("sql_save_no_pk.xcx");
+        expect_runtime_error_file(&sql_dir().join("sql_save_no_pk.xcx"), "R410: Save (upsert) requires a primary key", None);
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// 17. STABILITY SUITE (Py runner migration)
-// ─────────────────────────────────────────────────────────────────────────────
-
-mod stability_suite {
-    use std::path::{Path, PathBuf};
-    use std::process::Command;
-
-    fn force_remove_file(path: &Path) {
-        const MAX_ATTEMPTS: u32 = 10;
-        const RETRY_DELAY: std::time::Duration = std::time::Duration::from_millis(150);
-
-        if !path.exists() {
-            return;
-        }
-
-        for attempt in 1..=MAX_ATTEMPTS {
-            if let Ok(metadata) = std::fs::metadata(path) {
-                let mut perms = metadata.permissions();
-                if perms.readonly() {
-                    perms.set_readonly(false);
-                    let _ = std::fs::set_permissions(path, perms);
-                }
-            }
-
-            match std::fs::remove_file(path) {
-                Ok(_) => return,
-                Err(e) => {
-                    if attempt == MAX_ATTEMPTS {
-                        eprintln!(
-                            "force_remove_file failed for {} after {} attempts: {}",
-                            path.display(),
-                            MAX_ATTEMPTS,
-                            e
-                        );
-                    } else {
-                        std::thread::sleep(RETRY_DELAY);
-                    }
-                }
-            }
-        }
-    }
-
-    fn collect_db_files(dir: &Path, out: &mut Vec<PathBuf>) {
-        if let Some(name) = dir.file_name().and_then(|n| n.to_str()) {
-            if name == "target" || name == ".git" || name == ".github" || name == "Linux" || name == "MacOS" || name == "Windows" || name == "linux" || name == "macOS" {
-                return;
-            }
-        }
-        let entries = match std::fs::read_dir(dir) {
-            Ok(e) => e,
-            Err(_) => return,
-        };
-        for entry in entries.flatten() {
-            let p = entry.path();
-            if p.is_dir() {
-                collect_db_files(&p, out);
-            } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
-                if ext == "db" || ext == "db-journal" || ext == "db-wal" || ext == "db-shm" {
-                    out.push(p);
-                }
-            }
-        }
-    }
-
-    fn cleanup_db_files(dir: &Path) {
-        let mut files = Vec::new();
-        collect_db_files(dir, &mut files);
-        for f in files {
-            force_remove_file(&f);
-        }
-    }
-
-    struct TestMeta {
-        id: String,
-        area: String,
-        priority: String,
-        name: String,
-        expect_compile_error: bool,
-        expect_fatal_exit: bool,
-        expect_regression: bool,
-        is_server_test: bool,
-        disable_jit: bool,
-    }
-
-    fn parse_meta(path: &Path) -> TestMeta {
-        let mut meta = TestMeta {
-            id: String::new(),
-            area: String::new(),
-            priority: String::new(),
-            name: String::new(),
-            expect_compile_error: false,
-            expect_fatal_exit: false,
-            expect_regression: false,
-            is_server_test: false,
-            disable_jit: false,
-        };
-
-        let text = std::fs::read_to_string(path).ok().unwrap_or_default();
-        
-        for line in text.lines() {
-            let line = line.trim();
-            if line.starts_with("--- TEST:") { meta.id = line[9..].trim().to_string(); }
-            if line.starts_with("--- Area:") { meta.area = line[9..].trim().to_string(); }
-            if line.starts_with("--- Priority:") { meta.priority = line[13..].trim().to_string(); }
-            if line.starts_with("--- Name:") { meta.name = line[9..].trim().to_string(); }
-        }
-
-        let l_text = text.to_lowercase();
-        meta.expect_compile_error = l_text.contains("expect_compile_error") || l_text.contains("nie powinien się skompilować");
-        meta.expect_fatal_exit = l_text.contains("expect_fatal_exit") || 
-            (l_text.contains("halt.fatal") && l_text.contains("nie powinna się wykonać") && !meta.expect_compile_error);
-        meta.expect_regression = meta.priority.to_lowercase() == "regression";
-        meta.disable_jit = l_text.contains("disable_jit = true");
-        
-        let mut has_serve = false;
-        for line in text.lines() {
-            let t = line.trim();
-            if t.starts_with("serve:") || t.starts_with("serve :") {
-                has_serve = true;
-                break;
-            }
-        }
-        meta.is_server_test = has_serve;
-
-        if meta.id.is_empty() {
-            meta.id = path.file_stem().unwrap().to_string_lossy().to_string().to_uppercase();
-        }
-
-        meta
-    }
-
-    fn looks_like_compile_error(rc: i32, stderr: &str, stdout: &str) -> bool {
-        if rc == 0 { return false; }
-        if stderr.contains("Compiled successfully") || stdout.contains("Compiled successfully") ||
-           stderr.contains("Compiled") || stdout.contains("Compiled") { return false; }
-        
-        let has_err = |s: &str| {
-            s.contains("[S") || s.contains("[D") || s.contains("Semantic analysis failed") || 
-            s.contains("Compilation failed") || s.contains("Syntax error") || s.contains("Parse error") ||
-            s.contains("ERROR: Rule ")
-        };
-        has_err(stderr) || has_err(stdout)
-    }
-
-    fn looks_like_runtime_success(_rc: i32, stderr: &str, stdout: &str) -> bool {
-        stderr.contains("Compiled successfully") || stdout.contains("Compiled successfully") ||
-        stderr.contains("Compiled") || stdout.contains("Compiled")
-    }
-
-    #[test]
-    #[serial_test::serial]
-    fn run_xcx_stability_suite() {
-        let project_root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        cleanup_db_files(&project_root);
-        let mut base_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        base_dir.push("tests");
-        base_dir.push("cli_tests");
-
-        if !base_dir.exists() {
-            eprintln!("Stability tests dir not found: {}", base_dir.display());
-            return;
-        }
-
-        let mut xcx_bin = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        xcx_bin.push("target");
-        xcx_bin.push("release");
-        xcx_bin.push("xcx.exe");
-
-        if !xcx_bin.exists() {
-            xcx_bin.set_extension("");
-            if !xcx_bin.exists() {
-                eprintln!("XCX Binary not found at {}. Run `cargo build --release` first.", xcx_bin.display());
-            }
-        }
-
-        let temp_dir = std::env::temp_dir().join(format!("xcx_v3_runner_{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&temp_dir);
-        let _ = std::fs::create_dir_all(temp_dir.join("tests_tmp"));
-
-        let mut tests = Vec::new();
-        let mut stack = vec![base_dir.clone()];
-        while let Some(dir) = stack.pop() {
-            if let Ok(entries) = std::fs::read_dir(dir) {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.is_dir() { stack.push(path); }
-                    else if path.extension().and_then(|e| e.to_str()) == Some("xcx") {
-                        tests.push(path);
-                    }
-                }
-            }
-        }
-
-        let mut passed = 0;
-        let mut failed = 0;
-        let mut skipped = 0;
-
-        for path in &tests {
-            let meta = parse_meta(path);
-            
-            if meta.is_server_test {
-                skipped += 1;
-                continue;
-            }
-
-            let mut cmd = Command::new(&xcx_bin);
-            
-            if meta.disable_jit {
-                cmd.arg("--no-jit");
-            }
-
-            let output = cmd
-                .arg(path.to_str().unwrap())
-                .current_dir(&temp_dir)
-                .env_remove("XCX_IN_TEST_HARNESS")
-                .output()
-                .expect("Failed to execute process");
-
-            let rc = output.status.code().unwrap_or(1);
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            let stderr = String::from_utf8_lossy(&output.stderr);
-
-            let pass_count = stdout.lines().filter(|l| l.contains("] PASS")).count();
-            let fail_count = stdout.lines()
-                .filter(|l| l.contains("] FAIL") && !l.contains("FAIL — found 0 sessions"))
-                .count();
-
-            let mut is_ok = false;
-            let mut reason = String::new();
-
-            if meta.expect_compile_error {
-                if looks_like_compile_error(rc, &stderr, &stdout) {
-                    is_ok = true;
-                } else if rc != 0 && !looks_like_runtime_success(rc, &stderr, &stdout) {
-                    is_ok = true;
-                } else {
-                    reason = format!("Expected compile error but it didn't look like one.");
-                }
-            } else if meta.expect_fatal_exit {
-                if rc != 0 && fail_count == 0 {
-                    is_ok = true;
-                } else {
-                    reason = format!("Expected fatal exit but failed or didn't exit cleanly.");
-                }
-            } else if meta.expect_regression && fail_count > 0 {
-                is_ok = true;
-            } else if fail_count > 0 {
-                is_ok = false;
-                reason = format!("{} asserts failed.", fail_count);
-            } else if pass_count > 0 {
-                is_ok = true;
-            } else if rc != 0 {
-                is_ok = false;
-                reason = format!("Exit {} without passes.", rc);
-            } else {
-                is_ok = true;
-            }
-
-            if is_ok {
-                passed += 1;
-            } else {
-                failed += 1;
-                eprintln!("FAIL: {} ({})\nReason: {}\nSTDOUT:\n{}\nSTDERR:\n{}", meta.name, meta.id, reason, stdout, stderr);
-            }
-        }
-        cleanup_db_files(&project_root);
-        cleanup_db_files(&temp_dir);
-
-        #[cfg(target_os = "windows")]
-        {
-            let script = format!(
-                "Start-Sleep -Seconds 3; Remove-Item -Path '{}' -Recurse -Force -ErrorAction SilentlyContinue; Get-ChildItem -Path '{}' -Recurse -Include *.db,*.db-journal,*.db-wal,*.db-shm | Remove-Item -Force -ErrorAction SilentlyContinue; Get-ChildItem -Path '{}' -Recurse -Include *.db,*.db-journal,*.db-wal,*.db-shm | Remove-Item -Force -ErrorAction SilentlyContinue",
-                project_root.join("test_output").display(),
-                project_root.display(),
-                temp_dir.display()
-            );
-            let _ = std::process::Command::new("powershell")
-                .args(&["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", &script])
-                .spawn();
-        }
-
-        println!("Stability tests summary: {} passed, {} failed, {} skipped", passed, failed, skipped);
-        assert_eq!(failed, 0, "Some stability tests failed");
-    }
-}
-
-
-// ─────────────────────────────────────────────────────────────────────────────
-// env.get regression tests (SYN-009)
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// Compiles and runs `source`, returning the VM plus the global slot of
-/// `probe_var` (declared at top level). Unlike `run_source`, runtime halts
-/// are tolerated: the caller inspects `vm.error_count`.
-fn run_env_probe(source: &str, probe_var: &str, disable_jit: bool) -> (Arc<VM>, usize) {
-    let mut parser = Parser::new(source);
-    let program = parser.parse_program();
-    assert!(!parser.has_error, "Syntax errors during parsing");
-    let mut interner = parser.into_interner();
-    let probe_id = interner.intern(probe_var);
-
-    let mut expander = Expander::new(&mut interner);
-    let mut program = expander
-        .expand(program, &std::env::current_dir().unwrap())
-        .expect("Expansion failed");
-
-    let mut checker = Checker::new(&interner);
-    let mut symbols = SymbolTable::new();
-    let errors = checker.check(&mut program, &mut symbols);
-    assert!(errors.is_empty(), "Type-check errors:\n{:#?}", errors);
-
-    let mut compiler = XCXCompiler::new();
-    let (main_chunk, constants, functions) = compiler.compile(&program, &mut interner);
-    let probe_idx = *compiler.globals.get(&probe_id).expect("probe var not global");
-
-    let vm = Arc::new(VM::new());
-    vm.disable_jit.store(disable_jit, std::sync::atomic::Ordering::Release);
-    let ctx = SharedContext { constants, functions, http_req: None };
-    let vm_for_thread = vm.clone();
-    let handle = std::thread::Builder::new()
-        .name("xcx-env-probe".to_string())
-        .stack_size(64 * 1024 * 1024)
-        .spawn(move || vm_for_thread.run(Arc::new(main_chunk), ctx, &[]))
-        .expect("Failed to spawn probe VM thread");
-    handle.join().expect("Probe VM thread panicked");
-    (vm, probe_idx)
-}
-
-/// Regression test for SYN-009: `env.get` of an unset variable must raise
-/// the documented halt.error (4.4 silently returned "" in the interpreter
-/// and 0 under the JIT); a set variable must read back its exact value in
-/// both execution modes.
-#[test]
-fn env_get_halt_and_value_semantics() {
-    unsafe { std::env::set_var("XCX_TEST_ENV_GET_PRESENT", "hello_env"); }
-
-    for disable_jit in [false, true] {
-        let src_set = r#"s: v = env.get("XCX_TEST_ENV_GET_PRESENT");"#;
-        let (vm, idx) = run_env_probe(src_set, "v", disable_jit);
-        assert_eq!(
-            vm.error_count.load(std::sync::atomic::Ordering::SeqCst),
-            0,
-            "set variable must not halt (jit={})", disable_jit
-        );
-        let v = vm.get_global(idx);
-        assert!(v.is_string(), "expected string value (jit={})", disable_jit);
-        assert_eq!(v.as_string_lossy(), "hello_env", "wrong value (jit={})", disable_jit);
-
-        let src_unset = r#"s: v = env.get("XCX_DEFINITELY_UNSET_4RC1_QQ");"#;
-        let (vm, _idx) = run_env_probe(src_unset, "v", disable_jit);
-        assert_eq!(
-            vm.error_count.load(std::sync::atomic::Ordering::SeqCst),
-            1,
-            "unset variable must raise exactly one halt.error (jit={})", disable_jit
-        );
-    }
-}

@@ -1,11 +1,13 @@
 --- TEST: JSON-002
+--- Runner: expect_passes = 3
+--- Runner: expect_diagnostic = R306:
 --- Area: JSON/HTTP
 --- Priority: high
 --- Name: json.push() on object → halt.error; on array → OK
 --- Expect:
 ---   push() on JSON object → halt.error.
 ---   push() on JSON array → OK.
----   VM remains alive after halt.error.
+---   Explicit recovery handles invalid pushes.
 
 json: arr_container <<< {"items": []} >>>;
 json: elem <<< {"id": 1, "val": "test"} >>>;
@@ -14,11 +16,11 @@ json: elem <<< {"id": 1, "val": "test"} >>>;
 arr_container.get("items").push(elem);
 i: size_after = arr_container.get("items").size();
 
-if (size_after == 1) then;
+if (size_after == 1) then
     >! "[JSON-002-1] PASS — push() on JSON array works, size = 1";
-else;
+else
     >! "[JSON-002-1] FAIL — push() on JSON array, size = " + s(size_after);
-end;
+end
 
 --- ── Subtest 2: push() on JSON object → halt.error ─────────────────────
 func try_push_on_object(-> b) {
@@ -27,17 +29,31 @@ func try_push_on_object(-> b) {
     obj.push(item);   --- must → halt.error
     >! "[JSON-002-2] FAIL — push() on JSON object did not trigger halt.error";
     return false;
-};
+}
 
-try_push_on_object();
->! "[JSON-002-2] PASS — push() on JSON object triggered halt.error, VM alive";
+fiber check_object_push() {
+    try_push_on_object();
+on halt.error as push_message;
+    if (NOT (push_message HAS "R306:")) then halt.error >! push_message; end
+    >! "[JSON-002-2] PASS — push() on JSON object triggered halt.error, VM alive";
+end
+}
+fiber: object_push_case = check_object_push();
+object_push_case.run();
 
 --- ── Subtest 3: push() on container itself (object) → halt.error ────────
 func try_push_on_container(-> b) {
     arr_container.push(elem);
     >! "[JSON-002-3] FAIL — push() on container-object did not trigger halt.error";
     return false;
-};
+}
 
-try_push_on_container();
->! "[JSON-002-3] PASS — push() on arr_container object triggered halt.error";
+fiber check_container_push() {
+    try_push_on_container();
+on halt.error as push_message;
+    if (NOT (push_message HAS "R306:")) then halt.error >! push_message; end
+    >! "[JSON-002-3] PASS — push() on arr_container object triggered halt.error";
+end
+}
+fiber: container_push_case = check_container_push();
+container_push_case.run();

@@ -6,6 +6,7 @@
 ---   i(bool) → type error (compile or runtime).
 ---   bool + int → type error.
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = [S103] Type mismatch: expected int, got bool
 
 b: flag = true;
 

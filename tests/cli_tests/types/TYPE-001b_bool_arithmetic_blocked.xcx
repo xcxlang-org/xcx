@@ -7,6 +7,7 @@
 ---   flag + 5 → compile error.
 --- .
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = [S104]
 
 b: flag = true;
 

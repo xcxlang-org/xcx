@@ -1,0 +1,13 @@
+--- TEST: MIN-28
+--- Area: Smoke
+--- Priority: high
+--- Name: match block keywords take no semicolon (S112) — match/when join the bare block style
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S112]
+--- 'match x;' must be rejected; match is a block keyword like then/do/else/end since its introduction
+
+i: x = 1;
+match x;
+    when 1
+        >! "one";
+    end

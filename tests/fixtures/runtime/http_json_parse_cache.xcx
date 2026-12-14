@@ -1,0 +1,56 @@
+i: cache_test_port = env.get("XCX_TEST_PORT").toInt();
+i: cache_test_workers = env.get("XCX_TEST_WORKERS").toInt();
+s: cache_test_instance = env.get("XCX_TEST_INSTANCE");
+
+func parse_cached_document(s: source -> json) {
+    return json.parse(source);
+}
+
+fiber cache_health(json: request -> json) {
+    yield net.respond(200, cache_test_instance);
+    return <<< {} >>>;
+}
+
+fiber invalid_direct(json: request -> json) {
+    json: document = json.parse("{ definitely not json");
+    yield net.respond(200, "unreachable");
+    return <<< {} >>>;
+}
+
+fiber invalid_function(json: request -> json) {
+    json: document = parse_cached_document("[1,]");
+    yield net.respond(200, "unreachable");
+    return <<< {} >>>;
+}
+
+fiber valid_false(json: request -> json) {
+    json: document = parse_cached_document("false");
+    yield net.respond(200, document);
+    return <<< {} >>>;
+}
+
+fiber valid_object(json: request -> json) {
+    json: document = parse_cached_document("{\"items\":[1,2]}");
+    yield net.respond(200, document);
+    return <<< {} >>>;
+}
+
+fiber valid_relaxed(json: request -> json) {
+    json: document = parse_cached_document("{1,2}");
+    yield net.respond(200, document);
+    return <<< {} >>>;
+}
+
+serve: cache_contract {
+    host = "127.0.0.1",
+    port = cache_test_port,
+    workers = cache_test_workers,
+    routes = [
+        "GET /health" :: cache_health,
+        "GET /invalid-direct" :: invalid_direct,
+        "GET /invalid-function" :: invalid_function,
+        "GET /false" :: valid_false,
+        "GET /object" :: valid_object,
+        "GET /relaxed" :: valid_relaxed
+    ]
+}

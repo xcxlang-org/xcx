@@ -1,0 +1,25 @@
+mail: relay {
+    host = "localhost",
+    port = 2525,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    dry_run = true
+}
+
+mail: alias_relay = relay;
+json: outside_domain = alias_relay.send { to = ["recipient@denied.example"], subject = "Subject", text = "Body" };
+json: missing_body = relay.send { to = ["recipient@example.com"], subject = "Subject" };
+json: missing_subject = relay.send { to = ["recipient@example.com"], text = "Body" };
+json: empty_recipients = relay.send { to = [], subject = "Subject", text = "Body" };
+json: duplicate_field = relay.send { to = ["recipient@example.com"], subject = "Subject", text = "One", text = "Two" };
+json: unknown_field = relay.send { to = ["recipient@example.com"], subject = "Subject", text = "Body", extra = "Extra" };
+json: wrong_type = relay.send { to = "recipient@example.com", subject = "Subject", text = "Body" };
+
+fiber missing_yield() {
+    json: direct_send = relay.send { to = ["recipient@example.com"], subject = "Subject", text = "Body" };
+}
+
+func invalid_yield(-> json) {
+    yield relay.send { to = ["recipient@example.com"], subject = "Subject", text = "Body" } as yielded_receipt;
+    return yielded_receipt;
+}

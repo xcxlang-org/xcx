@@ -1,0 +1,76 @@
+--- TEST: SUITE-56
+--- Area: Applications
+--- Priority: high
+--- Name: ASCII hex codec (cargo-test twin of programs/56_hex_codec.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: ASCII hex codec — text to hex bytes and back through a
+--- printable-ASCII alphabet string: character codes come from
+--- indexOf(position), nibbles from division/modulo, decode via
+--- alphabet slicing. Roundtrip over punctuation, digits and letters.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+--- Printable ASCII 32..126 as one alphabet string; indexOf gives the
+--- code point offset.
+s: ascii = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+s: hexd = "0123456789abcdef";
+
+func to_hex(s: text -> s) {
+    s: out = "";
+    i: p = 0;
+    while (p < text.length) do
+        i: code = 32 + ascii.indexOf(text.slice(p, p + 1));
+        i: hi = code / 16;
+        i: lo = code % 16;
+        out = out + hexd.slice(hi, hi + 1) + hexd.slice(lo, lo + 1);
+        p = p + 1;
+    end
+    return out;
+}
+
+func from_hex(s: h -> s) {
+    s: out = "";
+    i: p = 0;
+    while (p < h.length) do
+        i: hi = hexd.indexOf(h.slice(p, p + 1));
+        i: lo = hexd.indexOf(h.slice(p + 1, p + 2));
+        if (hi < 0 OR lo < 0) then
+            return "";
+        end
+        i: code = hi * 16 + lo;
+        out = out + ascii.slice(code - 32, code - 31);
+        p = p + 2;
+    end
+    return out;
+}
+
+expect("hello", to_hex("Hello") == "48656c6c6f");
+expect("decode hello", from_hex("48656c6c6f") == "Hello");
+expect("digits", to_hex("0123") == "30313233");
+expect("punctuation", to_hex("!?") == "213f");
+expect("space", to_hex(" ") == "20");
+
+s: msg = "XCX 5.0a rocks!";
+s: encoded = to_hex(msg);
+s: decoded = from_hex(encoded);
+expect("roundtrip", decoded == msg);
+expect("even length", encoded.length % 2 == 0);
+expect("bad hex rejected", from_hex("zz") == "");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-56 failed";
+end

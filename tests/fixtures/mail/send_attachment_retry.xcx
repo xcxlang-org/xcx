@@ -1,0 +1,19 @@
+mail: relay {
+    host = "127.0.0.1",
+    port = env.get("XCX_M4_SMTP_PORT").toInt(),
+    allow_plaintext = true,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    retries = 1
+}
+
+func send_attachment(-> json) {
+    return relay.send {
+        to = ["recipient@example.com"],
+        subject = "Attachment snapshot",
+        text = "See the attachment.",
+        attachments = ["report.bin"]
+    };
+}
+
+>! send_attachment();

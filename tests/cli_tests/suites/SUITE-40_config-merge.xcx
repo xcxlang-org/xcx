@@ -8,13 +8,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 json: defaults <<< {
     "host": "localhost",
@@ -33,15 +33,15 @@ array:s: okeys = overrides.keys();
 array:s: unknown_keys;
 i: applied = 0;
 i: conflicts = 0;
-for k in okeys do;
-    if (defaults.exists(k)) then;
+for k in okeys do
+    if (defaults.exists(k)) then
         defaults.set(k, overrides.get(k));
         applied = applied + 1;
-    else;
+    else
         unknown_keys.push(k);
         conflicts = conflicts + 1;
-    end;
-end;
+    end
+end
 
 expect("all 3 override keys known", applied == 3 && conflicts == 0 && unknown_keys.size() == 0);
 expect("merged port", defaults.get("port").toStr() == "9090");
@@ -70,14 +70,14 @@ expect("typed on", ro);
 
 array:s: absent;
 s: probe = "no_such_key_here";
-if (!typed.exists(probe)) then;
+if (!typed.exists(probe)) then
     absent.push(probe);
-end;
+end
 expect("unknown key absent", absent.size() == 1);
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "SUITE-40 failed";
-end;
+end

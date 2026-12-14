@@ -1,0 +1,62 @@
+--- TEST: JSON-006
+--- Runner: expect_passes = 4
+--- Runner: expect_diagnostic = R308:
+--- Area: JSON/HTTP
+--- Priority: high
+--- Name: keys()/size() on a json scalar raises the documented R308
+--- Expect:
+---   keys() on an object and size() on an array/object work.
+---   keys()/size() on a json scalar (true/false/number/string) raise
+---   R308 (halt.error) is handled by explicit recovery arms.
+
+json: obj <<< {"tls": true, "port": 443} >>>;
+json: arr <<< [1, 2, 3] >>>;
+
+--- ── Subtest 1: keys() on an object works ───────────────────────────
+array:s: ks = obj.keys();
+if (ks.size() == 2) then
+    >! "[JSON-006-1] PASS — keys() on an object returns 2 keys";
+else
+    >! "[JSON-006-1] FAIL — keys() returned " + s(ks.size()) + " keys";
+end
+
+--- ── Subtest 2: size() on an array works ────────────────────────────
+i: n = arr.size();
+if (n == 3) then
+    >! "[JSON-006-2] PASS — size() on an array returns 3";
+else
+    >! "[JSON-006-2] FAIL — size() returned " + s(n);
+end
+
+--- ── Subtest 3: keys() on a json scalar raises R308 ─────────────────
+json: scalar = obj.get("tls");
+func try_keys_on_scalar(-> b) {
+    array:s: bad = scalar.keys();
+    >! "[JSON-006-3] FAIL — keys() on a scalar did not raise";
+    return false;
+}
+fiber check_scalar_keys() {
+    try_keys_on_scalar();
+on halt.error as scalar_message;
+    if (NOT (scalar_message HAS "R308:")) then halt.error >! scalar_message; end
+    >! "[JSON-006-3] PASS — keys() on a scalar raised R308, VM alive";
+end
+}
+fiber: scalar_keys_case = check_scalar_keys();
+scalar_keys_case.run();
+
+--- ── Subtest 4: size() on a json scalar raises R308 ─────────────────
+func try_size_on_scalar(-> b) {
+    i: bad = scalar.size();
+    >! "[JSON-006-4] FAIL — size() on a scalar did not raise";
+    return false;
+}
+fiber check_scalar_size() {
+    try_size_on_scalar();
+on halt.error as scalar_message;
+    if (NOT (scalar_message HAS "R308:")) then halt.error >! scalar_message; end
+    >! "[JSON-006-4] PASS — size() on a scalar raised R308, VM alive";
+end
+}
+fiber: scalar_size_case = check_scalar_size();
+scalar_size_case.run();

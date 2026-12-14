@@ -1,0 +1,5 @@
+s: base_url = env.get("XCX_HTTP_SHAPES_URL");
+for case_index in 0 to 8 do
+    json: reply = net.get(base_url + "/" + s(case_index));
+    >! reply.toStr();
+end

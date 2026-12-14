@@ -1,0 +1,9 @@
+if (true) then
+    s: mail = "branch";
+    >! "BRANCH=" + mail.upper();
+end
+>! "AFTER_BRANCH=" + mail.escape("<");
+for mail in 1 to 1 do
+    >! "INDEX=" + mail.toStr();
+end
+>! "AFTER_LOOP=" + mail.escape("&");

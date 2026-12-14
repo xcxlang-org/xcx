@@ -1,0 +1,12 @@
+net.request {
+    method = "post",
+    url = env.get("XCX_HTTP_CONTRACT_URL"),
+    headers = ["X-Request-Contract" :: "owned"],
+    body = <<< {"id": 7} >>>,
+    timeout = 5000
+} as response;
+>! response.status;
+>! response.body;
+json: invalid_response = net.get("missing-scheme");
+>! invalid_response.status;
+>! invalid_response.ok;

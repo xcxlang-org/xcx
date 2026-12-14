@@ -1,0 +1,38 @@
+database: db { engine = "sqlite", path = "parameter_collections.sqlite" }
+table: entries {
+    columns = [id :: i @pk, label :: s]
+    rows = [EMPTY]
+}
+yield db.sync(entries);
+json: parameters <<< [7, "O'Reilly", null, false, 1.25] >>>;
+json: row = yield db.queryRaw("SELECT ? AS id, ? AS label, ? AS empty, ? AS enabled, ? AS ratio", parameters).first();
+>! "JSON=" + row.toStr();
+json: empty = parameters.get(2);
+array:json: native;
+native.push(7);
+native.push("O'Reilly");
+native.push(empty);
+native.push(false);
+native.push(1.25);
+json: native_row = yield db.queryRaw("SELECT ? AS id, ? AS label, ? AS empty, ? AS enabled, ? AS ratio", native).first();
+>! "NATIVE=" + native_row.toStr();
+json: insert_parameters <<< [7, "O'Reilly"] >>>;
+yield db.exec("INSERT INTO entries (id, label) VALUES (?, ?)", insert_parameters);
+json: lookup <<< [7] >>>;
+table: selected = yield db.query(entries, "SELECT id, label FROM entries WHERE id = ?", lookup);
+for item in selected do
+    >! "TYPED=" + s(item.id) + ":" + item.label;
+end
+fiber use_parameters(array:json: items) {
+    json: found = yield db.queryRaw("SELECT ? AS id, ? AS label, ? AS empty, ? AS enabled, ? AS ratio", items).first();
+    >! "FIBER=" + found.toStr();
+}
+fiber: native_task = use_parameters(native);
+while (NOT native_task.isDone()) do
+    native_task.run();
+end
+fiber: json_task = use_parameters(parameters);
+while (NOT json_task.isDone()) do
+    json_task.run();
+end
+db.close();

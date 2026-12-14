@@ -1,0 +1,52 @@
+--- TEST: SUITE-97
+--- Area: Applications
+--- Priority: high
+--- Name: String accumulation across nested loops (cargo-test twin of programs/97_nested_loop_string_concat.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: string accumulation across nested loops whose parts come from
+--- a string-returning call. Pins JIT/interpreter parity for the shape
+--- family where a concat destination register crosses call safepoints
+--- and loop back edges; a dropped register spill before the call made
+--- the JIT read the frame's initial false and later freed buffers here.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func decorate(s: r -> str) {
+    return r + "!";
+}
+
+str: acc = "";
+int: i = 0;
+while (i < 3) do
+    str: inner = "";
+    int: j = 0;
+    while (j < 2) do
+        str: part = decorate("x");
+        inner = inner + part;
+        j = j + 1;
+    end
+    acc = acc + inner + "|";
+    i = i + 1;
+end
+
+expect("nested loop concat shape", acc == "x!x!|x!x!|x!x!|");
+expect("decorate suffix", decorate("q") == "q!");
+expect("rebuild by append", acc + acc == "x!x!|x!x!|x!x!|x!x!|x!x!|x!x!|");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-97 failed";
+end

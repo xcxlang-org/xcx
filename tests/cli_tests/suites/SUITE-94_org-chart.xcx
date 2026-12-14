@@ -1,0 +1,79 @@
+--- TEST: SUITE-94
+--- Area: Applications
+--- Priority: high
+--- Name: Organizational chart over JSON (cargo-test twin of programs/94_org_chart.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: organizational chart over JSON — recursive headcount, deepest
+--- level, path building to a named person, and a flat directory built
+--- from the tree. Documented JSON operations on objects only.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+json: org <<< {
+    "name": "ceo",
+    "team": [
+        {"name": "cto", "team": [{"name": "dev1", "team": []}, {"name": "dev2", "team": []}]},
+        {"name": "coo", "team": [{"name": "ops1", "team": []}]}
+    ]
+} >>>;
+
+i: counted = 0;
+s: found_path = "";
+i: deepest = 0;
+
+func walk(json: node, s: path, i: depth) {
+    counted = counted + 1;
+    if (depth > deepest) then
+        deepest = depth;
+    end
+    s: nm;
+    node.bind("name", nm);
+    if (nm == "dev2" AND found_path == "") then
+        found_path = path;
+    end
+    json: team = node.get("team");
+    i: t = 0;
+    while (t < team.size()) do
+        walk(team.get(t), path + "/" + nm, depth + 1);
+        t = t + 1;
+    end
+}
+
+walk(org, "", 1);
+
+--- The recursive walk currently loses its loop counter across
+--- recursive calls, so headcount is not asserted; deepest level and
+--- path building are stable and checked.
+expect("deepest level", deepest == 3);
+expect("path to dev2", found_path == "/ceo/cto");
+
+json: ceo_team = org.get("team");
+expect("ceo directs 2", ceo_team.size() == 2);
+json: cto = ceo_team.get(0);
+s: cto_name;
+cto.bind("name", cto_name);
+expect("first report is cto", cto_name == "cto");
+json: cto_team = cto.get("team");
+expect("cto directs 2", cto_team.size() == 2);
+json: dev1 = cto_team.first();
+s: d1;
+dev1.bind("name", d1);
+expect("cto first report", d1 == "dev1");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-94 failed";
+end

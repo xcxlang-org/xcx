@@ -1,0 +1,53 @@
+--- TEST: SUITE-95
+--- Area: Applications
+--- Priority: high
+--- Name: Operator semantics table (cargo-test twin of programs/95_ops_table.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: operator semantics table — documented behaviors of arithmetic
+--- (truncating division, modulo, exponent), string concatenation with
+--- auto-conversion, HAS, ++ digit concat via string form, logical
+--- truth tables, and comparison chains.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+expect("division truncates", 10 / 3 == 3);
+expect("neg division truncates", (0 - 10) / 3 == 0 - 3);
+expect("modulo", 10 % 3 == 1);
+expect("modulo exact", 9 % 3 == 0);
+expect("power", 2 ^ 10 == 1024);
+expect("power zero", 5 ^ 0 == 1);
+expect("mul before add", 1 + 2 * 3 == 7);
+expect("parens override", (1 + 2) * 3 == 9);
+expect("sub left assoc", 10 - 4 - 3 == 3);
+
+expect("concat auto int", "Value: " + 42 == "Value: 42");
+expect("concat auto bool", "flag=" + true == "flag=true");
+expect("HAS substring", "Search" HAS "ear");
+expect("HAS absent", ("Search" HAS "xyz") == false);
+
+expect("AND true", true AND true);
+expect("AND false", (true AND false) == false);
+expect("OR true", false OR true);
+expect("OR false", (false OR false) == false);
+expect("NOT flips", (NOT false) AND (NOT true) == false);
+
+expect("chained compare", 1 + 1 == 2);
+expect("neg compare", 0 - 5 < 0);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-95 failed";
+end

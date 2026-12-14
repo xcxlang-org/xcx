@@ -6,6 +6,7 @@
 ---   Request to 169.254.x.x → halt.fatal, VM terminates.
 ---   Line after invocation will NOT execute.
 --- Runner: expect_fatal_exit = true
+--- Runner: expect_diagnostic = SSRF - Link-local addresses are forbidden
 
 >! "[JSON-005] Attempting connection to link-local SSRF address...";
 json: r = net.get("http://169.254.169.254/latest/meta-data/");

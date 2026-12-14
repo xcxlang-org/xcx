@@ -1,0 +1,13 @@
+--- TEST: MIN-31
+--- Area: Smoke
+--- Priority: high
+--- Name: match — string pattern against an int matchee is rejected (S103 type compatibility)
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S103] Type mismatch: expected int, got str
+--- Pattern literals must be type-compatible with the matched value
+
+i: x = 1;
+match x
+    when "one"   >! "bad";
+    else         >! "other";
+end

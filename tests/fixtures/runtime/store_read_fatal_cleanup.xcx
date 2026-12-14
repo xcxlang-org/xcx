@@ -1,0 +1,16 @@
+func read_file(s: path -> s) {
+    return store.read(path);
+}
+
+fiber probe(-> i) {
+    s: contents = read_file("input.bin");
+    >! "Unexpected read: " + contents;
+    return 1;
+on halt.error as message;
+    >! "Cleanup: " + message;
+end
+}
+
+fiber:i: reader = probe();
+i: result = reader.next();
+>! "Recovery complete";

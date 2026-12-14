@@ -9,31 +9,31 @@
 i: x = 10;
 i: y = 5;
 
-if (true) then;
+if (true) then
     x = 20;      --- reassignment — OK
     y = y + 1;
-end;
+end
 
-if (x == 20) then;
+if (x == 20) then
     >! "[CTL-001b] PASS — reassignment x = 20 visible after block";
-else;
+else
     >! "[CTL-001b] FAIL — x = " + s(x) + " (expected 20)";
-end;
+end
 
-if (y == 6) then;
+if (y == 6) then
     >! "[CTL-001b] PASS — reassignment y = 6 visible after block";
-else;
+else
     >! "[CTL-001b] FAIL — y = " + s(y) + " (expected 6)";
-end;
+end
 
 --- Nested blocks
 i: counter = 0;
-for i in 1 to 5 do;
+for i in 1 to 5 do
     counter = counter + i;
-end;
+end
 
-if (counter == 15) then;
+if (counter == 15) then
     >! "[CTL-001b] PASS — counter after for = 15";
-else;
+else
     >! "[CTL-001b] FAIL — counter = " + s(counter);
-end;
+end

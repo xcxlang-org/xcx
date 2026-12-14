@@ -1,0 +1,4 @@
+func included_fetch(s: target_url -> i) {
+    json: included_reply = net.get(target_url);
+    return included_reply.body.id;
+}

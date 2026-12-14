@@ -1,0 +1,79 @@
+i: http_port = env.get("XCX_M4_HTTP_PORT").toInt();
+i: smtp_port = env.get("XCX_M4_SMTP_PORT").toInt();
+s: instance = env.get("XCX_M4_INSTANCE");
+
+mail: primary_relay {
+    host = "127.0.0.1",
+    port = smtp_port,
+    allow_plaintext = true,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    rate = 2,
+    retries = 3
+}
+
+mail: primary_copy = primary_relay;
+
+mail: secondary_relay {
+    host = "127.0.0.1",
+    port = smtp_port,
+    allow_plaintext = true,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    retries = 3
+}
+
+func submit_message(mail: relay, s: recipient, s: message_subject -> json) {
+    return relay.send { to = [recipient], subject = message_subject, text = "Worker message" };
+}
+
+fiber health(json: req -> json) {
+    yield net.respond(200, instance);
+    return <<< {} >>>;
+}
+
+fiber send_primary(json: req -> json) {
+    json: first_receipt = submit_message(primary_relay, "recipient@example.com", "Primary");
+    yield net.respond(200, first_receipt);
+    return <<< {} >>>;
+on halt.error as primary_error;
+    yield net.respond(422, primary_error);
+end
+}
+
+fiber send_copy(json: req -> json) {
+    json: copied_receipt = submit_message(primary_copy, "recipient@example.com", "Copy");
+    yield net.respond(200, copied_receipt);
+    return <<< {} >>>;
+on halt.error as copy_error;
+    yield net.respond(422, copy_error);
+end
+}
+
+fiber send_secondary(json: req -> json) {
+    json: second_receipt = submit_message(secondary_relay, "recipient@example.com", "Secondary");
+    yield net.respond(200, second_receipt);
+    return <<< {} >>>;
+on halt.error as secondary_error;
+    yield net.respond(422, secondary_error);
+end
+}
+
+fiber send_unhandled(json: req -> json) {
+    json: unexpected = submit_message(secondary_relay, "private@denied.example", "Invalid");
+    yield net.respond(200, unexpected);
+    return <<< {} >>>;
+}
+
+serve: application {
+    host = "127.0.0.1",
+    port = http_port,
+    workers = 4,
+    routes = [
+        "GET /health" :: health,
+        "GET /primary" :: send_primary,
+        "GET /copy" :: send_copy,
+        "GET /secondary" :: send_secondary,
+        "GET /unhandled" :: send_unhandled
+    ]
+}

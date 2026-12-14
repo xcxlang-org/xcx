@@ -1,0 +1,15 @@
+func answer(-> i) {
+    return 7;
+}
+fiber text_value() {
+    yield "hello";
+}
+fiber assigned_value() {
+    i: value = yield 7;
+}
+fiber json_value() {
+    yield <<< {} >>>;
+}
+fiber call_value() {
+    yield answer();
+}

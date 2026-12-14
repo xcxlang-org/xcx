@@ -5,25 +5,27 @@
 --- Expect:
 ---   Failure of .where() logic with name collision or incorrect number of arguments.
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = [S301]
+--- Runner: expect_diagnostic = Rule D401: remove() requires .where() filter
+--- Runner: expect_diagnostic = Missing value for required column 'age'
 
-database: app { engine = "sqlite", path = "dummy.db" };
+database: app { engine = "sqlite", path = "dummy.db" }
 
 table: users {
     columns = [ id :: i @auto @pk, name :: s, age :: i ]
     rows = [EMPTY]
-};
+}
 
 --- S301
 func verify(s: name) {
-    db_users = users.where(name == name); --- Name collision between variable and column
-};
+    table: db_users = users.where(name == name);
+}
 
 --- D401
-func wrong_remove() {
-    yield app.remove(users); --- Missing .where() -> D401
-};
+fiber wrong_remove() {
+    yield app.remove(users);
+}
 
---- S302
-users.insert("Bob"); --- Schema requires 2 (name, age), gets 1 -> S302
+users.insert("Bob");
 
 >! "If this compiles, the test failed!";

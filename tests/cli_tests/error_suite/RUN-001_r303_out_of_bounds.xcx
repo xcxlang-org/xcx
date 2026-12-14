@@ -5,8 +5,9 @@
 --- Expect:
 ---   File returns 1 and exits with an error, runner treats it as success.
 --- Runner: expect_fatal_exit = true
+--- Runner: expect_diagnostic = R303:
 --- Runner: disable_jit = true
 
-array:i: nums { 1, 2, 3 };
+array:i: nums { 1, 2, 3 }
 i: idx = 5;
 >! nums[idx]; --- Halt (R303)

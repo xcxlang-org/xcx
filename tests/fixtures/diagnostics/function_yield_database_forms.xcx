@@ -1,0 +1,16 @@
+database: db { engine = "sqlite", path = ":memory:" }
+func declaration_form(-> json) {
+    json: value = yield db.queryRaw("SELECT 1 AS value");
+    return value;
+}
+func assignment_form(-> json) {
+    json: value <<< [] >>>;
+    value = yield db.queryRaw("SELECT 1 AS value");
+    return value;
+}
+func statement_form() {
+    yield db.exec("CREATE TABLE entries (id INTEGER)");
+}
+func return_form(-> json) {
+    return yield db.queryRaw("SELECT 1 AS value");
+}

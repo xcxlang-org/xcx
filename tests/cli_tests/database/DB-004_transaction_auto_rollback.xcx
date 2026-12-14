@@ -6,28 +6,40 @@
 ---   Auto-rollback occurs after unique constraint violation in transaction.
 ---   Table remains empty - no rows are saved.
 
-database: app { engine = "sqlite", path = "tests_tmp/db004.db" };
+database: app { engine = "sqlite", path = "tests_tmp/db004.db" }
 
 table: users {
     columns = [ id :: i @auto @pk, name :: s @unique, age :: i ]
     rows = [EMPTY]
-};
+}
 
 yield app.sync(users);
 
 yield app.truncate(users);
 
-app.begin();
-yield app.insert(users, "Alice", 25);
-yield app.insert(users, "Alice", 30);
-app.commit();
+fiber attempt_transaction(-> i) {
+    app.begin();
+    yield app.insert(users, "Alice", 25);
+    yield app.insert(users, "Alice", 30);
+    app.commit();
+    return 1;
+on halt.error as failure;
+    if (NOT (failure HAS "UNIQUE constraint failed")) then
+        halt.fatal >! failure;
+    end
+end
+}
+fiber:i: transaction_attempt = attempt_transaction();
+while (NOT transaction_attempt.isDone()) do
+    transaction_attempt.next();
+end
 
 table: result = yield app.fetch(users);
 
-if (result.count() == 0) then;
+if (result.count() == 0) then
     >! "[DB-004] PASS - rollback works, table empty";
-else;
+else
     >! "[DB-004] FAIL - table has " + s(result.count()) + " rows (expected 0 after rollback)";
-end;
+end
 
 app.close();

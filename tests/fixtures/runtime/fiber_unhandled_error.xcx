@@ -1,0 +1,9 @@
+fiber stopper() {
+    yield;
+    halt.error >! "unhandled fiber failure";
+}
+fiber: operation = stopper();
+operation.run();
+>! "RESUMED";
+operation.run();
+>! "UNREACHABLE";

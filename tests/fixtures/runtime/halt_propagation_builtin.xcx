@@ -1,0 +1,5 @@
+include "halt_propagation_functions.xcx";
+
+>! "BEFORE";
+>! s(forward_halt_value(2));
+>! "AFTER";

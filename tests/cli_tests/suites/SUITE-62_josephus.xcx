@@ -1,0 +1,50 @@
+--- TEST: SUITE-62
+--- Area: Applications
+--- Priority: high
+--- Name: Josephus circle (cargo-test twin of programs/62_josephus.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: Josephus circle — elimination by counting k around a living
+--- ring stored in an array, survivor for the classic n=41 k=3 case,
+--- invariants for k=1 and n=1.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func josephus(i: n, i: k -> i) {
+    array:i: alive {}
+    i: p = 0;
+    while (p < n) do
+        alive.push(p + 1);
+        p = p + 1;
+    end
+    i: pos = 0;
+    while (alive.size() > 1) do
+        pos = (pos + k - 1) % alive.size();
+        alive.delete(pos);
+    end
+    return alive.get(0);
+}
+
+expect("classic 41,3", josephus(41, 3) == 31);
+expect("n 5 k 2", josephus(5, 2) == 3);
+expect("n 6 k 3", josephus(6, 3) == 1);
+expect("k 1 keeps last standing", josephus(7, 1) == 7);
+expect("n 1", josephus(1, 5) == 1);
+expect("n 2 k 2", josephus(2, 2) == 1);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-62 failed";
+end

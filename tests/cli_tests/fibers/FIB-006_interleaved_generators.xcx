@@ -1,0 +1,57 @@
+--- TEST: FIB-006
+--- Area: Fibers
+--- Priority: medium
+--- Name: two generators advanced alternately keep independent state
+--- Expect:
+---   Round-robin .next() over two fiber instances interleaves their
+---   yields without cross-talk: each keeps its own counter, both reach
+---   isDone() independently, and exhausting them in turn yields each
+---   fiber's return value as its last item.
+
+fiber:i: count_to(i: n -> i) {
+    i: k = 0;
+    while (k < n) do
+        yield k;
+        k = k + 1;
+    end
+    return -1;
+}
+
+fiber:i: a = count_to(3);
+fiber:i: b = count_to(3);
+array:i: order {}
+
+order.push(a.next());
+order.push(b.next());
+order.push(a.next());
+order.push(b.next());
+order.push(a.next());
+order.push(b.next());
+
+if (order.size() == 6 AND order.get(0) == 0 AND order.get(1) == 0 AND order.get(2) == 1 AND order.get(3) == 1 AND order.get(4) == 2 AND order.get(5) == 2) then
+    >! "[FIB-006-1] PASS — interleaved yields alternate 0,0,1,1,2,2";
+else
+    >! "[FIB-006-1] FAIL — interleaved yields are " + s(order.get(0)) + s(order.get(1)) + s(order.get(2)) + s(order.get(3)) + s(order.get(4)) + s(order.get(5));
+end
+
+if (a.isDone() == false AND b.isDone() == false) then
+    >! "[FIB-006-2] PASS — fibers still running after the last yield";
+else
+    >! "[FIB-006-2] FAIL — fibers done before their return surfaced";
+end
+
+--- After the yields are spent, the final next() runs the fiber body's
+--- return value through: a and b return -1 independently.
+i: tail_a = a.next();
+i: tail_b = b.next();
+if (tail_a == -1 AND tail_b == -1) then
+    >! "[FIB-006-3] PASS — each fiber's return value surfaces on its own tail next()";
+else
+    >! "[FIB-006-3] FAIL — tail values differ: " + s(tail_a) + " vs " + s(tail_b);
+end
+
+if (a.isDone() == true AND b.isDone() == true) then
+    >! "[FIB-006-4] PASS — both fibers done after the tail next()";
+else
+    >! "[FIB-006-4] FAIL — isDone mismatch";
+end

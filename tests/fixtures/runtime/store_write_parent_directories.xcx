@@ -1,0 +1,9 @@
+func write_file(s: path, s: contents -> b) {
+    return store.write(path, contents);
+}
+
+>! store.write("nested/top/record.bin", "original");
+>! write_file("nested/function/record.bin", "original");
+>! write_file("nested/function/record.bin", crypto.hash("iVBORwD//g==", "base64_decode"));
+>! write_file("blocked/record.bin", "unwritten");
+>! store.write("local.txt", "local");

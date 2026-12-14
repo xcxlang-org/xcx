@@ -1,0 +1,7 @@
+include "../../../lib/pax/src/demo/demo.xcx";
+
+uiSetColor(false);
+array:s: menu_rows {"PAX package manager", "Installed packages", "Search registry"}
+array:s: installed_rows {"No packages installed"}
+.terminal !write tuiFrame(menu_rows, "Enter to select");
+.terminal !write tuiFrame(installed_rows, "Esc to go back");

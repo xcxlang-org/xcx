@@ -1,0 +1,58 @@
+database: db { engine = "sqlite", path = "http_writes.sqlite" }
+db.exec("CREATE TABLE entries (name TEXT UNIQUE)");
+db.exec("INSERT INTO entries (name) VALUES ('seed')");
+i: port = env.get("XCX_TEST_PORT").toInt();
+i: workers = env.get("XCX_TEST_WORKERS").toInt();
+s: instance = env.get("XCX_TEST_INSTANCE");
+
+fiber health(json: req -> json) {
+    yield net.respond(200, instance);
+    return <<< {} >>>;
+}
+
+fiber failed_write(json: req -> json) {
+    yield db.exec("INSERT INTO absent_table (value) VALUES (1)");
+    yield net.respond(200, "UNREACHABLE_WRITE");
+    return <<< {} >>>;
+}
+
+fiber recover_write(json: req -> json) {
+    yield db.exec("INSERT INTO absent_table (value) VALUES (1)");
+    yield net.respond(200, "UNREACHABLE_WRITE");
+    return <<< {} >>>;
+on halt.error as message;
+    yield net.respond(409, "write:" + message);
+end
+}
+
+fiber recover_transaction(json: req -> json) {
+    db.begin();
+    yield db.exec("INSERT INTO entries (name) VALUES ('pending')");
+    yield db.exec("INSERT INTO entries (name) VALUES ('seed')");
+    db.commit();
+    yield net.respond(200, "UNREACHABLE_TRANSACTION");
+    return <<< {} >>>;
+on halt.error as message;
+    json: result = yield db.queryRaw("SELECT COUNT(*) AS total FROM entries").first();
+    yield net.respond(409, "rollback=" + s(result.get("total")) + ":" + message);
+end
+}
+
+fiber count_entries(json: req -> json) {
+    json: result = yield db.queryRaw("SELECT COUNT(*) AS total FROM entries").first();
+    yield net.respond(200, "count=" + s(result.get("total")));
+    return <<< {} >>>;
+}
+
+serve: api {
+    host = "127.0.0.1",
+    port = port,
+    workers = workers,
+    routes = [
+        "GET /health" :: health,
+        "GET /write" :: failed_write,
+        "GET /write-caught" :: recover_write,
+        "GET /transaction" :: recover_transaction,
+        "GET /count" :: count_entries
+    ]
+}

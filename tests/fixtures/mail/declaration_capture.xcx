@@ -1,0 +1,34 @@
+func captured_mail_count(mail: captured_handle -> i) {
+    table: source_rows {
+        columns = [item_id :: i]
+        rows = [(1), (2)]
+    }
+    table: selected_rows = source_rows.where(record -> captured_handle.type() == "mail" AND record.item_id > 0);
+    return selected_rows.size();
+}
+mail: original_handle {
+    host = "localhost",
+    port = 2525,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    dry_run = true
+}
+i: retained_count = 0;
+for capture_index in 1 to 200 do
+    retained_count = captured_mail_count(original_handle);
+end
+>! "CAPTURE=" + s(retained_count);
+array:mail: handle_array;
+handle_array.push(original_handle);
+mail: array_handle = handle_array.get(0);
+>! "ARRAY=" + s(array_handle == original_handle);
+fiber yield_mail_handle(mail: incoming_handle -> mail) {
+    yield incoming_handle;
+    return incoming_handle;
+}
+fiber:mail: producing_handle = yield_mail_handle(original_handle);
+mail: yielded_handle = producing_handle.next();
+>! "YIELD=" + s(yielded_handle == original_handle);
+mail: returned_handle = producing_handle.next();
+>! "RETURN=" + s(returned_handle == original_handle);
+>! "COMPLETE";

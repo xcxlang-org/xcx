@@ -8,11 +8,11 @@
 
 --- ── Typed fiber ──────────────────────────────────────────────────────
 fiber:i counter(i: max -> i) {
-    for val in 1 to max do;
+    for val in 1 to max do
         yield val;
-    end;
+    end
     return 0;
-};
+}
 
 fiber:i: cf = counter(3);
 i: v1 = cf.next();
@@ -20,31 +20,31 @@ i: v2 = cf.next();
 i: v3 = cf.next();
 i: vend = cf.next();
 
-if (v1 == 1 AND v2 == 2 AND v3 == 3) then;
+if (v1 == 1 AND v2 == 2 AND v3 == 3) then
     >! "[FIB-001c] PASS — typed fiber yielded 1, 2, 3";
-else;
+else
     >! "[FIB-001c] FAIL — typed fiber yielded " + s(v1) + ", " + s(v2) + ", " + s(v3);
-end;
+end
 
-if (vend == 0) then;
+if (vend == 0) then
     >! "[FIB-001c] PASS — typed fiber return value = 0";
-else;
+else
     >! "[FIB-001c] FAIL — return value = " + s(vend);
-end;
+end
 
-if (cf.isDone()) then;
+if (cf.isDone()) then
     >! "[FIB-001c] PASS — isDone() = true after exhaustion";
-else;
+else
     >! "[FIB-001c] FAIL — isDone() = false after exhaustion";
-end;
+end
 
 --- ── Void fiber with early return ──────────────────────────────────────
 fiber void_early(s: msg) {
-    if (msg == "") then;
+    if (msg == "") then
         return;
-    end;
+    end
     >! "[FIB-001c] PASS — void fiber printed: " + msg;
-};
+}
 
 fiber: vf1 = void_early("hello");
 vf1.run();

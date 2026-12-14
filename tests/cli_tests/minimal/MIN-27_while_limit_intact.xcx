@@ -1,0 +1,78 @@
+--- TEST: MIN-27
+--- Area: Smoke
+--- Priority: regression
+--- Name: while-limit variable stays intact (B1 while-limit clobber regression)
+---
+--- A `while (d < n)` / `while (d > n)` inside a function rewrites the
+--- comparison in the prologue; the rewrite must operate on a private copy
+--- of the limit, never on the user-visible variable itself.
+
+func count_to_limit(i: n -> i) {
+    i: d = 1;
+    i: steps = 0;
+    while (d < n) do
+        d = d + 1;
+        steps = steps + 1;
+    end
+    --- after the loop d == n and n kept its original value
+    if (d != n) then
+        halt.error >! "limit variable was modified";
+    end
+    return steps;
+}
+
+i: r1 = count_to_limit(7);
+if (r1 != 6) then
+    halt.error >! "count_to_limit(7) wrong step count";
+end
+>! "PASS: limit intact, steps=" + s(r1);
+
+--- the loop body must read the ORIGINAL limit
+func divsum(i: n -> i) {
+    i: total = 0;
+    i: d = 1;
+    while (d < n) do
+        if (n % d == 0) then
+            total = total + d;
+        end
+        d = d + 1;
+    end
+    return total;
+}
+
+i: r2 = divsum(12);
+if (r2 != 16) then
+    halt.error >! "divsum(12) wrong result";
+end
+>! "PASS: divsum body reads original limit";
+
+--- downward variant: `while (d > n)` must not increment n
+func count_down(i: n -> i) {
+    i: d = 5;
+    while (d > n) do
+        d = d - 1;
+    end
+    if (n != 2) then
+        halt.error >! "downward limit variable was modified";
+    end
+    return d;
+}
+
+i: r3 = count_down(2);
+if (r3 != 2) then
+    halt.error >! "count_down wrong final d";
+end
+>! "PASS: downward limit intact";
+
+--- top-level control
+i: n = 10;
+i: d = 1;
+while (d < n) do
+    d = d + 1;
+end
+if (d != n) then
+    halt.error >! "toplevel limit modified";
+end
+>! "PASS: toplevel while intact";
+
+>! "SUITE RESULT: PASS (4 checks)";

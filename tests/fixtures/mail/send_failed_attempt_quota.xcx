@@ -1,0 +1,41 @@
+mail: first_relay {
+    host = "127.0.0.1",
+    port = env.get("XCX_M3C_SMTP_PORT").toInt(),
+    from = "sender@example.com",
+    allow = ["example.com"],
+    allow_plaintext = true,
+    retries = 3
+}
+
+mail: second_relay {
+    host = "127.0.0.1",
+    port = env.get("XCX_M3C_SMTP_PORT").toInt(),
+    from = "sender@example.com",
+    allow = ["example.com"],
+    allow_plaintext = true,
+    retries = 3
+}
+
+func submit_to(mail: selected_relay, s: recipient -> json) {
+    return selected_relay.send {
+        to = [recipient],
+        subject = "One reservation",
+        text = "Acceptance boundary"
+    };
+}
+
+fiber report_failure(mail: selected_mailer, s: address) {
+    json: unexpected = submit_to(selected_mailer, address);
+    >! "UNREACHABLE=" + s(unexpected);
+on halt.error as delivery_error;
+    >! "CAUGHT=" + delivery_error;
+end
+}
+
+fiber: invalid_message = report_failure(first_relay, "recipient@denied.example");
+invalid_message.run();
+fiber: attempted_delivery = report_failure(first_relay, "recipient@example.com");
+attempted_delivery.run();
+fiber: exhausted_quota = report_failure(second_relay, "recipient@example.com");
+exhausted_quota.run();
+>! "COMPLETE";

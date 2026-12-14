@@ -1,0 +1,57 @@
+--- TEST: SUITE-76
+--- Area: Applications
+--- Priority: high
+--- Name: Delegation tree with yield from (cargo-test twin of programs/76_yield_tree.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+fiber:i: leaf(-> i) {
+    yield 1;
+    yield 2;
+    return 99;
+}
+
+fiber:i: middle(-> i) {
+    fiber:i: sub = leaf();
+    yield from sub;
+    yield 100;
+    return 0;
+}
+
+fiber:i: root = middle();
+array:i: collected {}
+for val in root do
+    collected.push(val);
+end
+
+expect("delegated yields only", collected.size() == 3);
+expect("order 1,2,100", collected.get(0) == 1 AND collected.get(1) == 2 AND collected.get(2) == 100);
+expect("leaf return skipped by yield from", collected.contains(99) == false);
+expect("root return skipped", collected.contains(0) == false);
+
+fiber:i: direct = leaf();
+array:i: via_for {}
+for v2 in direct do
+    via_for.push(v2);
+end
+expect("direct for skips return", via_for.contains(99) == false);
+expect("direct for size", via_for.size() == 2);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-76 failed";
+end

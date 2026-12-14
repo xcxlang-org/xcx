@@ -8,24 +8,24 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 store.delete("prog42_kanban.db");
 database: kanban {
     engine = "sqlite",
     path = "prog42_kanban.db"
-};
+}
 
 table: boards {
     columns = [ id :: i @auto @pk, name :: s @unique ]
     rows = [EMPTY]
-};
+}
 table: tasks {
     columns = [
         id :: i @auto @pk,
@@ -34,7 +34,7 @@ table: tasks {
         board :: i @default(1)
     ]
     rows = [EMPTY]
-};
+}
 
 yield kanban.sync(boards);
 yield kanban.sync(tasks);
@@ -68,9 +68,9 @@ kanban.close();
 expect("closed", !kanban.isOpen());
 expect("file removed", store.delete("prog42_kanban.db"));
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "SUITE-42 failed";
-end;
+end

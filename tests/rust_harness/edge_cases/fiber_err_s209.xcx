@@ -2,7 +2,7 @@
 
 fiber void_fiber() {
     yield "hello";
-};
+}
 
 fiber: f = void_fiber();
 f.run();

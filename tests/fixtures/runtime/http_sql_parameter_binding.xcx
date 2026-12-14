@@ -1,0 +1,89 @@
+database: db { engine = "sqlite", path = "parameters.sqlite" }
+yield db.exec("CREATE TABLE entries (id INTEGER PRIMARY KEY, name TEXT)");
+yield db.exec("INSERT INTO entries (id, name) VALUES (1, 'ala')");
+i: port = env.get("XCX_TEST_PORT").toInt();
+i: workers = env.get("XCX_TEST_WORKERS").toInt();
+s: instance = env.get("XCX_TEST_INSTANCE");
+
+func query_parameters(json: parameters -> json) {
+    return db.queryRaw("SELECT id, name FROM entries WHERE id = ? AND name = ?", parameters);
+}
+
+fiber health(json: req -> json) {
+    yield net.respond(200, instance);
+    return <<< {} >>>;
+}
+
+fiber dynamic_parameters(json: req -> json) {
+    json: parameters <<< [] >>>;
+    parameters.push(1);
+    parameters.push("ala");
+    json: selected = yield db.queryRaw("SELECT id, name FROM entries WHERE id = ? AND name = ?", parameters);
+    yield net.respond(200, selected);
+    return <<< {} >>>;
+}
+
+fiber native_parameters(json: req -> json) {
+    array:json: parameters;
+    parameters.push(1);
+    parameters.push("ala");
+    json: selected = yield db.queryRaw("SELECT id, name FROM entries WHERE id = ? AND name = ?", parameters);
+    yield net.respond(200, selected);
+    return <<< {} >>>;
+}
+
+fiber function_parameters(json: req -> json) {
+    json: parameters <<< [] >>>;
+    parameters.push(1);
+    parameters.push("ala");
+    json: selected <<< [] >>>;
+    for index in 1 to 60 do
+        selected = query_parameters(parameters);
+    end
+    yield net.respond(200, selected);
+    return <<< {} >>>;
+}
+
+fiber missing_parameter(json: req -> json) {
+    json: parameters <<< [] >>>;
+    parameters.push(1);
+    json: selected = yield db.queryRaw("SELECT id, name FROM entries WHERE id = ? AND name = ?", parameters);
+    >! "UNREACHABLE_DIRECT";
+    yield net.respond(200, "UNREACHABLE_DIRECT");
+    return <<< {} >>>;
+}
+
+fiber missing_function_parameter(json: req -> json) {
+    json: parameters <<< [] >>>;
+    parameters.push(1);
+    json: selected = query_parameters(parameters);
+    >! "UNREACHABLE_FUNCTION";
+    yield net.respond(200, "UNREACHABLE_FUNCTION");
+    return <<< {} >>>;
+}
+
+fiber recover_parameter(json: req -> json) {
+    json: parameters <<< [] >>>;
+    json: selected = yield db.queryRaw("SELECT id, name FROM entries WHERE id = ? AND name = ?", parameters);
+    >! "UNREACHABLE_RECOVERY";
+    yield net.respond(200, "UNREACHABLE_RECOVERY");
+    return <<< {} >>>;
+on halt.error as message;
+    yield net.respond(409, message);
+end
+}
+
+serve: api {
+    host = "127.0.0.1",
+    port = port,
+    workers = workers,
+    routes = [
+        "GET /health" :: health,
+        "GET /dynamic" :: dynamic_parameters,
+        "GET /native" :: native_parameters,
+        "GET /function" :: function_parameters,
+        "GET /missing" :: missing_parameter,
+        "GET /function-missing" :: missing_function_parameter,
+        "GET /recover" :: recover_parameter
+    ]
+}

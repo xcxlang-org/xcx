@@ -5,12 +5,13 @@
 --- Expect:
 ---   File returns 1 and exits with an error, runner treats it as success.
 --- Runner: expect_fatal_exit = true
+--- Runner: expect_diagnostic = R410: Save (upsert) requires a primary key
 
-database: app { engine = "sqlite", path = "dummy.db" };
+database: app { engine = "sqlite", path = "dummy.db" }
 
 table: logs {
     columns = [ msg :: s ] --- NOTE: Missing @pk
     rows = [EMPTY]
-};
+}
 
 yield app.save(logs); --- Halt (R410)

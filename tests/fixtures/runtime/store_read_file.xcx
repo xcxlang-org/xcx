@@ -1,0 +1,2 @@
+s: contents = store.read("input.bin");
+>! crypto.hash(contents, "base64_encode");

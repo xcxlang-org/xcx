@@ -1,0 +1,16 @@
+json: configuration = json.parse(env.get("XCX_MAIL_DECLARATION"));
+mail: configured_mail {
+    host = configuration.get("host"),
+    port = configuration.get("port"),
+    tls = configuration.get("tls"),
+    user = env.get(configuration.get("user_key")),
+    pass = env.get(configuration.get("pass_key")),
+    from = configuration.get("from"),
+    allow = configuration.get("allow"),
+    rate = configuration.get("rate"),
+    retries = configuration.get("retries"),
+    allow_plaintext = configuration.get("allow_plaintext"),
+    dry_run = configuration.get("dry_run")
+}
+>! configured_mail.type();
+>! "COMPLETE";

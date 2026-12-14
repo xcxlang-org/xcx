@@ -9,39 +9,39 @@
 
 fiber:i: inf_gen(-> i) {
     i: n = 0;
-    while (true) do;
+    while (true) do
         yield n;
         n = n + 1;
-    end;
+    end
     return -1;
-};
+}
 
 fiber:i: fg = inf_gen();
-array:i: collected {};
+array:i: collected {}
 
-for val in fg do;
+for val in fg do
     collected.push(val);
-    if (val == 4) then;
+    if (val == 4) then
         break;
-    end;
-end;
+    end
+end
 
 --- ── Subtest 1: values before break ───────────────────────────────────
-if (collected.size() == 5) then;
+if (collected.size() == 5) then
     >! "[FIB-003-1] PASS — collected 5 values (0..4)";
-else;
+else
     >! "[FIB-003-1] FAIL — collected " + s(collected.size()) + " values (expected 5)";
-end;
+end
 
-if (collected.get(0) == 0 AND collected.get(4) == 4) then;
+if (collected.get(0) == 0 AND collected.get(4) == 4) then
     >! "[FIB-003-1] PASS — values: 0..4 correct";
-else;
+else
     >! "[FIB-003-1] FAIL — first=" + s(collected.get(0)) + " last=" + s(collected.get(4));
-end;
+end
 
 --- ── Subtest 2: isDone() after break ──────────────────────────────────────
-if (fg.isDone()) then;
+if (fg.isDone()) then
     >! "[FIB-003-2] PASS — isDone() = true after break (auto .close() triggered)";
-else;
+else
     >! "[FIB-003-2] FAIL — isDone() = false — .close() was not triggered";
-end;
+end

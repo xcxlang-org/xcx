@@ -1,0 +1,11 @@
+--- TEST: MIN-31
+--- Area: Smoke
+--- Priority: high
+--- Name: match — float literal patterns use numeric equality against an int
+
+i: x = 1;
+match x
+    when 1.5   halt.error >! "fractional value matched an integer";
+    when 1.0   >! "[MIN-31] PASS — mixed numeric pattern";
+    else       halt.error >! "equal numeric value did not match";
+end

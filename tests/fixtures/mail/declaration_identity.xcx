@@ -1,0 +1,28 @@
+func create_identity_mail(i: chosen_port -> mail) {
+    mail: constructed_mail {
+        host = "localhost",
+        port = chosen_port,
+        from = "sender@example.com",
+        allow = ["example.com"],
+        dry_run = true
+    }
+    return constructed_mail;
+}
+func forward_identity_mail(i: forwarded_port -> mail) {
+    return create_identity_mail(forwarded_port);
+}
+mail: first_mail = create_identity_mail(465);
+mail: second_mail = create_identity_mail(587);
+mail: forwarded_mail = forward_identity_mail(2465);
+mail: copied_mail = first_mail;
+mail: distinct_mail {
+    host = "localhost",
+    port = 587,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    dry_run = true
+}
+mail: latest_mail = first_mail;
+for creation_index in 1 to 2000 do
+    latest_mail = forward_identity_mail(2525);
+end

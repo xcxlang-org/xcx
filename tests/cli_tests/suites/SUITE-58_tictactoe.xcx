@@ -1,0 +1,115 @@
+--- TEST: SUITE-58
+--- Area: Applications
+--- Priority: high
+--- Name: Tic-tac-toe arbitration (cargo-test twin of programs/58_tictactoe.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: tic-tac-toe arbitration — board on an array:s grid, all eight
+--- win lines checked by one scanner, draw detection, illegal-move
+--- rejection. Exercises match/when over scanned symbols.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+array:s: board {}
+i: fill = 0;
+while (fill < 9) do
+    board.push(".");
+    fill = fill + 1;
+end
+
+func place(i: row, i: col, s: who -> b) {
+    i: idx = row * 3 + col;
+    if (board.get(idx) != ".") then
+        return false;
+    end
+    board.update(idx, who);
+    return true;
+}
+
+func line_winner(s: a, s: b2, s: c -> s) {
+    match a
+        when "." return "";
+        else
+            if (a == b2 AND a == c) then
+                return a;
+            end
+            return "";
+    end
+}
+
+func winner(-> s) {
+    i: r = 0;
+    while (r < 3) do
+        s: w = line_winner(board.get(r * 3), board.get(r * 3 + 1), board.get(r * 3 + 2));
+        if (w != "") then
+            return w;
+        end
+        r = r + 1;
+    end
+    i: c = 0;
+    while (c < 3) do
+        s: w2 = line_winner(board.get(c), board.get(3 + c), board.get(6 + c));
+        if (w2 != "") then
+            return w2;
+        end
+        c = c + 1;
+    end
+    s: d1 = line_winner(board.get(0), board.get(4), board.get(8));
+    if (d1 != "") then
+        return d1;
+    end
+    return line_winner(board.get(2), board.get(4), board.get(6));
+}
+
+--- X wins the main diagonal.
+expect("empty move ok", place(0, 0, "X"));
+expect("o responds", place(1, 0, "O"));
+expect("x second", place(1, 1, "X"));
+expect("o responds 2", place(2, 0, "O"));
+expect("x diagonal wins", place(2, 2, "X"));
+expect("diagonal winner is X", winner() == "X");
+
+--- Illegal move onto an occupied cell.
+expect("occupied rejected", place(0, 0, "O") == false);
+
+--- Fresh board: O wins the top row.
+i: clear = 0;
+while (clear < 9) do
+    board.update(clear, ".");
+    clear = clear + 1;
+end
+place(0, 0, "O");
+place(1, 0, "X");
+place(0, 1, "O");
+place(1, 1, "X");
+place(0, 2, "O");
+expect("row winner is O", winner() == "O");
+
+--- Draw board: no winner.
+board.update(0, "X");
+board.update(1, "X");
+board.update(2, "O");
+board.update(3, "O");
+board.update(4, "O");
+board.update(5, "X");
+board.update(6, "X");
+board.update(7, "O");
+board.update(8, "X");
+expect("draw has no winner", winner() == "");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-58 failed";
+end

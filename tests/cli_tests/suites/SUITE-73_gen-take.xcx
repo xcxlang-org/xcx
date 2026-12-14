@@ -1,0 +1,61 @@
+--- TEST: SUITE-73
+--- Area: Applications
+--- Priority: high
+--- Name: Generator take/drop (cargo-test twin of programs/73_gen_take.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: generator combinators — a natural-numbers fiber consumed
+--- through take/drop loops, isDone() boundary discipline (no .next()
+--- after done), and yield-protocol invariants.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+fiber:i: naturals(i: limit -> i) {
+    i: k = 0;
+    while (k < limit) do
+        yield k;
+        k = k + 1;
+    end
+    return 0 - 1;
+}
+
+fiber:i: g = naturals(10);
+array:i: taken {}
+i: want = 4;
+while (taken.size() < want AND g.isDone() == false) do
+    taken.push(g.next());
+end
+expect("take 4", taken.size() == 4 AND taken.get(0) == 0 AND taken.get(3) == 3);
+expect("not done yet", g.isDone() == false);
+
+i: dropped = 3;
+i: skipped = 0;
+while (skipped < dropped AND g.isDone() == false) do
+    i: v = g.next();
+    skipped = skipped + 1;
+end
+expect("drop advanced", taken.size() + skipped == 7);
+
+array:i: rest {}
+while (g.isDone() == false) do
+    rest.push(g.next());
+end
+expect("rest collected incl sentinel", rest.size() == 4 AND rest.get(0) == 7 AND rest.get(2) == 9 AND rest.get(3) == 0 - 1);
+expect("done at end", g.isDone());
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-73 failed";
+end

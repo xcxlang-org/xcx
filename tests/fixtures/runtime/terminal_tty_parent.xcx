@@ -1,0 +1,15 @@
+func tty_child_output(-> s) {
+    return .terminal !run "terminal_input_child.xcx";
+}
+
+s: tty_captured = tty_child_output();
+if (tty_captured != "CHILD_READY\nCHILD_RECEIVED\n") then
+    halt.fatal @code 8 >! "Captured terminal child stdout changed";
+end
+>! "PARENT_INPUT_READY";
+s: tty_response;
+>? tty_response;
+if (tty_response != "parent-check") then
+    halt.fatal @code 9 >! "Parent did not regain terminal input";
+end
+>! "TERMINAL_RESTORED";

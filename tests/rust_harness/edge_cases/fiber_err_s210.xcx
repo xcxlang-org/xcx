@@ -2,7 +2,7 @@
 
 fiber typed_fiber(-> i) {
     return;
-};
+}
 
 fiber:i: f = typed_fiber();
 f.next();

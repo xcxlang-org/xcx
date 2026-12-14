@@ -1,0 +1,12 @@
+--- TEST: MIN-32
+--- Area: Smoke
+--- Priority: high
+--- Name: match — alias reusing the declaration target's name is rejected (S102)
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S102] Redefined variable: x
+--- The target becomes visible right after the match block; an alias of the same name would be a second live binding of one name in a single statement
+
+s: x = match 1
+    when x if (x < 2)   "a";
+    else                "b";
+end

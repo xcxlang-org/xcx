@@ -1,0 +1,20 @@
+s: exact_integer = match 9007199254740993
+    when 9007199254740992.0 "rounded";
+    else "exact";
+end
+s: mixed_float = match 7.0
+    when 7 "matched";
+    else "missed";
+end
+s: mixed_integer = match 7
+    when 7.0 "matched";
+    else "missed";
+end
+s: catch_all = match 9
+    when 1 "one";
+    when unmatched "other";
+end
+>! exact_integer;
+>! mixed_float;
+>! mixed_integer;
+>! catch_all;

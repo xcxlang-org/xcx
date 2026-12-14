@@ -1,45 +1,56 @@
 --- TEST: CTL-002
+--- Runner: expect_passes = 3
+--- Runner: expect_diagnostic = Recursion limit exceeded (800 frames)
 --- Area: Control Flow
 --- Priority: medium
 --- Name: Recursion — limit 800 frames → halt.error
 --- Expect:
 ---   Exceeding 800 recursion frames → halt.error (not halt.fatal, not crash).
----   VM continues after returning from frame.
+---   Explicit recovery handles the recursion failure.
 ---   Valid recursion (factorial 10) works.
 
 --- ── Subtest 1: deep recursion → halt.error ─────────────────────────
 func deep(i: n -> i) {
     return deep(n + 1);
-};
+}
 
 func try_deep(-> b) {
     i: result = deep(0);
     >! "[CTL-002-1] FAIL — recursion did not trigger halt.error after 800 frames";
     return false;
-};
+}
 
-try_deep();
->! "[CTL-002-1] PASS — halt.error after exceeding 800 frames, VM alive";
+fiber check_recursion_limit() {
+    try_deep();
+on halt.error as recursion_message;
+    if (NOT (recursion_message HAS "Recursion limit exceeded (800 frames)")) then
+        halt.error >! recursion_message;
+    end
+    >! "[CTL-002-1] PASS — halt.error after exceeding 800 frames, VM alive";
+end
+}
+fiber: recursion_case = check_recursion_limit();
+recursion_case.run();
 
 --- ── Subtest 2: valid recursion — factorial ─────────────────────────
 func factorial(i: n -> i) {
-    if (n <= 1) then;
+    if (n <= 1) then
         return 1;
-    else;
+    else
         return n * factorial(n - 1);
-    end;
-};
+    end
+}
 
 i: f5 = factorial(5);
-if (f5 == 120) then;
+if (f5 == 120) then
     >! "[CTL-002-2] PASS — factorial(5) = 120";
-else;
+else
     >! "[CTL-002-2] FAIL — factorial(5) = " + s(f5);
-end;
+end
 
 i: f10 = factorial(10);
-if (f10 == 3628800) then;
+if (f10 == 3628800) then
     >! "[CTL-002-2] PASS — factorial(10) = 3628800";
-else;
+else
     >! "[CTL-002-2] FAIL — factorial(10) = " + s(f10);
-end;
+end

@@ -1,0 +1,17 @@
+func count_pairs(s: label, i: limit -> s) {
+    i: total = 0;
+    i: outer = 0;
+    while (outer < limit) do
+        i: inner = 0;
+        while (inner < limit) do
+            total = total + 1;
+            inner = inner + 1;
+        end
+        outer = outer + 1;
+    end
+    return label + ":" + s(total);
+}
+s: retained = "retained";
+>! count_pairs(retained, 0);
+>! count_pairs(retained, 3);
+>! retained;

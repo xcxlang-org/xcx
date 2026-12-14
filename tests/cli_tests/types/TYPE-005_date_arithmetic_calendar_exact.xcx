@@ -1,0 +1,66 @@
+--- TEST: TYPE-005
+--- Area: Types
+--- Priority: high
+--- Name: date arithmetic is calendar-exact across DST transitions
+--- Expect:
+---   date - date counts exact calendar days (negative when reversed),
+---   including spans that cross DST transitions — never off by one.
+---   date + int / date - int move calendar days: local midnight stays
+---   midnight, and the operation round-trips exactly.
+
+--- ── Subtest 1: long span with many DST transitions ────────────────
+i: diff = date("2025-06-01") - date("2000-01-01");
+if (diff == 9283) then
+    >! "[TYPE-005-1] PASS — 2000-01-01 to 2025-06-01 is 9283 calendar days";
+else
+    >! "[TYPE-005-1] FAIL — diff = " + s(diff) + " (expected 9283)";
+end
+
+--- ── Subtest 2: reversed order is the exact negative ───────────────
+i: rev = date("2000-01-01") - date("2025-06-01");
+if (rev == -9283) then
+    >! "[TYPE-005-2] PASS — reversed span is -9283";
+else
+    >! "[TYPE-005-2] FAIL — rev = " + s(rev) + " (expected -9283)";
+end
+
+--- ── Subtest 3: spring-forward span (late March into April) ────────
+i: spring = date("2025-06-01") - date("2025-03-01");
+if (spring == 92) then
+    >! "[TYPE-005-3] PASS — 2025-03-01 to 2025-06-01 is 92 days";
+else
+    >! "[TYPE-005-3] FAIL — spring = " + s(spring) + " (expected 92)";
+end
+
+--- ── Subtest 4: day addition across a DST transition ───────────────
+date: a = date("2025-03-28");
+date: b = a + 7;
+if (b.year == 2025 AND b.month == 4 AND b.day == 4) then
+    >! "[TYPE-005-4] PASS — 2025-03-28 + 7 days lands on 2025-04-04";
+else
+    >! "[TYPE-005-4] FAIL — landed on " + s(b.year) + "/" + s(b.month) + "/" + s(b.day);
+end
+if (b.format() == "2025-04-04 00:00:00") then
+    >! "[TYPE-005-4b] PASS — midnight stays midnight across the transition";
+else
+    >! "[TYPE-005-4b] FAIL — time part drifted: " + b.format();
+end
+
+--- ── Subtest 5: add then subtract round-trips exactly ──────────────
+date: c = b - 7;
+if (c.format() == a.format()) then
+    >! "[TYPE-005-5] PASS — +7 then -7 restores the original date";
+else
+    >! "[TYPE-005-5] FAIL — round-trip drifted: " + c.format();
+end
+
+--- ── Subtest 6: expression-built dates, dynamic day counts ─────────
+func shift_days(date: base, i: n -> date) {
+    return base + n;
+}
+date: s1 = shift_days(date("2024-02-25"), 5);
+if (s1.month == 3 AND s1.day == 1) then
+    >! "[TYPE-005-6] PASS — dynamic shift crosses month boundary (leap year)";
+else
+    >! "[TYPE-005-6] FAIL — landed on " + s(s1.month) + "/" + s(s1.day);
+end

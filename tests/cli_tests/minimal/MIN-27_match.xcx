@@ -1,0 +1,157 @@
+--- TEST: MIN-27
+--- Area: Smoke
+--- Priority: high
+--- Name: match/when — values, OR, ranges, guards, aliases, expression form, nesting
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+--- statement form, string values
+i: hits = 0;
+match "DELETE"
+    when "GET" | "HEAD"   hits = hits + 1;
+    when "DELETE"         hits = hits + 10;
+    else                  hits = hits + 100;
+end
+expect("or arms route", hits == 10);
+
+--- else arm catches
+i: which = 0;
+match "PATCH"
+    when "GET"    which = 1;
+    when "POST"   which = 2;
+    else          which = 3;
+end
+expect("else catches", which == 3);
+
+--- integer values and inclusive ranges
+i: bucket = 0;
+match 300
+    when 200,,299   bucket = 1;
+    when 300,,399   bucket = 2;
+    when 400,,499   bucket = 3;
+end
+expect("range picks 300", bucket == 2);
+
+--- negative literals
+i: neg = 0;
+match -5
+    when -5   neg = 1;
+    else      neg = 2;
+end
+expect("negative literal", neg == 1);
+
+--- OR mixed with range
+i: mix = 0;
+match 304
+    when 200,,299 | 304   mix = 1;
+    else                  mix = 2;
+end
+expect("range or literal", mix == 1);
+
+--- bool match
+match true
+    when true    expect("bool true arm", true);
+    when false   expect("bool true arm", false);
+end
+
+--- guard with range, guard referencing outer variable
+i: score = 92;
+s: grade = "F";
+match score
+    when 90,,100 if (score != 99)   grade = "A";
+    when 75,,89                     grade = "B";
+    else                            grade = "F";
+end
+expect("range plus guard", grade == "A");
+
+--- alias binds the matched value
+i: seen = 0;
+match 41
+    when n   seen = n + 1;
+    else     seen = 0;
+end
+expect("alias binds value", seen == 42);
+
+--- alias guard uses the matched value
+i: slot = 0;
+match 15
+    when x if (x < 0)    slot = 1;
+    when x if (x < 18)   slot = 2;
+    else                 slot = 3;
+end
+expect("alias guard", slot == 2);
+
+--- first matching arm wins
+i: order = 0;
+match 7
+    when 7      order = 1;
+    when 5,,9   order = 2;
+end
+expect("first arm wins", order == 1);
+
+--- expression form (statement position RHS)
+s: label = match 404
+    when 200,,299   "ok";
+    when 404        "missing";
+    else            "error";
+end
+expect("expression form", label == "missing");
+
+i: partial = 5;
+match 700
+    when 200,,299   partial = 1;
+end
+expect("unmatched statement keeps existing state", partial == 5);
+
+--- nesting
+s: route = "";
+match "DELETE"
+    when "DELETE"
+        match "admin"
+            when "admin"   route = "allowed";
+            else           route = "forbidden";
+        end
+    else
+        route = "na";
+end
+expect("nested match", route == "allowed");
+
+--- match inside a function body (HIR compilation path)
+func classify(i: code -> s) {
+    s: out = match code
+        when 200,,299   "success";
+        when 404        "missing";
+        else            "unknown";
+    end
+    return out;
+}
+expect("match in function", classify(200) == "success" AND classify(404) == "missing" AND classify(500) == "unknown");
+
+--- match over a call expression evaluates it once
+i: calls = 0;
+func bump(-> i) {
+    calls = calls + 1;
+    return 7;
+}
+i: picked = 0;
+match bump()
+    when 7   picked = 1;
+    else     picked = 2;
+end
+expect("matchee evaluated once", calls == 1 AND picked == 1);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+end

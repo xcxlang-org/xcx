@@ -2,7 +2,7 @@
 
 fiber counter(-> i) {
     yield 1;
-};
+}
 
 fiber:i: f = counter();
 f.next(); --- returns 1, fiber finishes

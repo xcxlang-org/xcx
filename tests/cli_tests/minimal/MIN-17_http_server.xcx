@@ -7,7 +7,7 @@
 fiber handle_health(json: req -> json) {
     yield net.respond(200, <<< {"status": "ok"} >>>);
     return <<< {} >>>;
-};
+}
 
 serve: mini {
     port = 8199,
@@ -15,4 +15,4 @@ serve: mini {
     routes = [
         "GET /health" :: handle_health
     ]
-};
+}

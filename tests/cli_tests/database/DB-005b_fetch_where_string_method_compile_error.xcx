@@ -1,5 +1,6 @@
 --- TEST: DB-005b
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = String method '.lower()' is not supported in SQLite .where() predicates
 --- Area: Database
 --- Priority: high
 --- Name: db.fetch().where() - string method call -> compilation error
@@ -8,12 +9,12 @@
 ---   Compiler must reject string method (.lower()) usage in .where() for db.fetch().
 ---   If this file executes fully, it is a FAIL.
 
-database: app { engine = "sqlite", path = "tests_tmp/db005b.db" };
+database: app { engine = "sqlite", path = "tests_tmp/db005b.db" }
 
 table: users {
     columns = [ id :: i @auto @pk, name :: s, age :: i ]
     rows = [EMPTY]
-};
+}
 
 yield app.sync(users);
 

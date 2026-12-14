@@ -1,0 +1,11 @@
+--- TEST: MIN-31
+--- Area: Smoke
+--- Priority: high
+--- Name: match — const initialized from a match without else is rejected (S113: no definite value)
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S113]
+--- A missed match has no value; with const the arms must produce exactly one definite value
+
+const i: C = match 3
+    when 3   1;
+end

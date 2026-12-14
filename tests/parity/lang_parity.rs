@@ -40,36 +40,36 @@ array:s: parts = "a,b,c".split(",");
 /// control_flow.md: inclusive range for, `@step`, while, `continue`/`break`,
 /// if/elseif/else with aliases.
 const CONTROL: &str = r#"
-for i in 1 to 3 do;
+for i in 1 to 3 do
     >! i;
-end;
-for j in 0 to 6 @step 2 do;
+end
+for j in 0 to 6 @step 2 do
     >! j;
-end;
+end
 i: cnt = 0;
-while (cnt < 3) do;
+while (cnt < 3) do
     cnt = cnt + 1;
     >! cnt;
-end;
-for n in 1 to 5 do;
-    if (n % 2 == 0) then; continue; end;
-    if (n == 5) then; break; end;
+end
+for n in 1 to 5 do
+    if (n % 2 == 0) then continue; end
+    if (n == 5) then break; end
     >! n;
-end;
+end
 i: score = 75;
-if (score >= 90) then;
+if (score >= 90) then
     >! "A";
-elif (score >= 75) then;
+elif (score >= 75) then
     >! "B";
-else;
+else
     >! "F";
-end;
+end
 "#;
 
 /// collections.md: sort/reverse in-place, push/pop, insert/update/delete,
 /// find/contains/isEmpty, slice.
 const ARRAYS: &str = r#"
-array:i: nums {5, 2, 8, 1};
+array:i: nums {5, 2, 8, 1}
 nums.sort();
 nums.reverse();
 nums.push(99);
@@ -91,8 +91,8 @@ array:i: sl = nums.slice(0, 2);
 /// collections.md: set ranges, automatic deduplication, the four set
 /// operations (sizes only — iteration order is not documented).
 const SETS: &str = r#"
-set:N: setA {1,,5};
-set:N: setB {3,,7};
+set:N: setA {1,,5}
+set:N: setB {3,,7}
 set:N: u = setA UNION setB;
 set:N: i2 = setA INTERSECTION setB;
 set:N: d = setA DIFFERENCE setB;
@@ -103,9 +103,9 @@ set:N: sd = setA SYMMETRIC_DIFFERENCE setB;
 >! sd.size();
 >! setA.contains(3);
 >! setA.len();
-set:N: evens {0,,10 @step 2};
+set:N: evens {0,,10 @step 2}
 >! evens.size();
-set:S: words {"a", "b", "a"};
+set:S: words {"a", "b", "a"}
 >! words.size();
 "#;
 
@@ -115,7 +115,7 @@ const MAPS: &str = r#"
 map: ages {
     schema = [s <-> i]
     data = [ "alice" :: 30, "bob" :: 25 ]
-};
+}
 >! ages.get("alice");
 ages.insert("carol", 40);
 >! ages.size();
@@ -170,24 +170,24 @@ json: sz <<< {"k1": 1, "k2": 2, "k3": 3} >>>;
 const FIBERS: &str = r#"
 fiber count(i: max -> i) {
     i: x = 0;
-    while (x < max) do;
+    while (x < max) do
         yield x;
         x = x + 1;
-    end;
+    end
     return 0;
-};
+}
 
 fiber delegator(-> i) {
     fiber:i: sub = count(3);
     yield from sub;
     yield 100;
     return 0;
-};
+}
 
 fiber:i: d = delegator();
-for val in d do;
+for val in d do
     >! val;
-end;
+end
 >! d.isDone();
 "#;
 
@@ -195,17 +195,17 @@ end;
 const FUNCTIONS: &str = r#"
 func add(i: x, i: y -> i) {
     return x + y;
-};
+}
 func factorial(i: n -> i) {
-    if (n <= 1) then;
+    if (n <= 1) then
         return 1;
-    else;
+    else
         return n * factorial(n - 1);
-    end;
-};
+    end
+}
 func get_pi(-> f) {
     return 3.14159;
-};
+}
 >! add(3, 4);
 >! factorial(5);
 >! get_pi() == 3.14159;
@@ -286,12 +286,9 @@ fn parity_json() {
 
 #[test]
 fn parity_fibers() {
-    // The trailing `0` is the fiber's `return 0` value: per functions_fibers.md
-    // the for-loop is equivalent to `while (!isDone()) { next() }`, so the
-    // return value is delivered as the last element before isDone flips.
     assert_eq!(
         common::assert_parity("parity_fibers", FIBERS),
-        "0\n1\n2\n100\n0\ntrue"
+        "0\n1\n2\n100\ntrue"
     );
 }
 

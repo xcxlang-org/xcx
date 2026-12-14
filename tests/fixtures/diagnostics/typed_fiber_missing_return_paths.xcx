@@ -1,0 +1,47 @@
+fiber missing_else(b: flag -> i) {
+    if (flag) then
+        return 1;
+    end
+}
+
+fiber missing_match_arm(i: input -> i) {
+    match input
+        when item if (item == 0) return 1;
+    end
+}
+
+fiber incomplete_match(i: input -> i) {
+    match input
+        when 0 >! "without a return";
+        else return 1;
+    end
+}
+
+fiber loop_may_not_start(b: flag -> i) {
+    while (flag) do
+        return 1;
+    end
+}
+
+fiber loop_can_break(b: flag -> i) {
+    while (true) do
+        if (flag) then
+            break;
+        end
+        return 1;
+    end
+}
+
+fiber alert_is_not_a_return(-> i) {
+    halt.alert >! "continues";
+}
+
+fiber bare_return(b: flag -> i) {
+    if (flag) then
+        return;
+    else
+        return 1;
+    end
+}
+
+>! "ENTRY_EXECUTED";

@@ -1,0 +1,18 @@
+--- TEST: TYPE-008
+--- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = [S114]
+--- Area: Types
+--- Priority: high
+--- Name: function named i/f/s/b is rejected — the name binds to the cast
+--- Expect:
+---   This file SHOULD NOT compile.
+---   `func f(...)` collides with the documented f(x) float cast
+---   (types.md): the call site would bind to the cast and the function
+---   could never be reached. Rejected with [S114].
+--- Runner: expected non-zero compilation exit code,
+---         stderr contains "S114" or "reserved".
+
+func f(s: r -> i) {
+    return 1;
+}
+>! s(f("MCMXC"));

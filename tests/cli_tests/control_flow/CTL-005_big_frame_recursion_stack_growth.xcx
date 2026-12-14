@@ -1,0 +1,107 @@
+--- TEST: CTL-005
+--- Area: Control Flow
+--- Priority: high
+--- Name: deep recursion with large JIT frames — stack guard-page growth
+--- Expect:
+---   Recursive move-generation with many live locals (inlined array method
+---   bodies keep the compiled frame well above one 4 KB page) completes
+---   with the 2^n - 1 move invariant intact.
+---   Regression: JIT frames larger than a guard page must probe their
+---   stack adjustment; without probing, a recursive chain skips the
+---   guard page into uncommitted stack memory and the process segfaults.
+
+i: checks = 0;
+i: failures = 0;
+
+array:s: moves {}
+array:i: peg_a {}
+array:i: peg_b {}
+array:i: peg_c {}
+
+func peg_pop(s: name -> i) {
+    if (name == "A") then
+        i: v = peg_a.get(peg_a.size() - 1);
+        peg_a.delete(peg_a.size() - 1);
+        return v;
+    end
+    if (name == "B") then
+        i: vb = peg_b.get(peg_b.size() - 1);
+        peg_b.delete(peg_b.size() - 1);
+        return vb;
+    end
+    i: vc = peg_c.get(peg_c.size() - 1);
+    peg_c.delete(peg_c.size() - 1);
+    return vc;
+}
+
+func peg_push(s: name, i: disk, b: legal -> b) {
+    --- AND does not short-circuit: the size guard and the top-disk check
+    --- are nested so .get() never runs on an empty peg.
+    if (name == "A") then
+        if (peg_a.size() > 0) then
+            if (peg_a.get(peg_a.size() - 1) < disk) then
+                return false;
+            end
+        end
+        peg_a.push(disk);
+        return legal;
+    end
+    if (name == "B") then
+        if (peg_b.size() > 0) then
+            if (peg_b.get(peg_b.size() - 1) < disk) then
+                return false;
+            end
+        end
+        peg_b.push(disk);
+        return legal;
+    end
+    if (peg_c.size() > 0) then
+        if (peg_c.get(peg_c.size() - 1) < disk) then
+            return false;
+        end
+    end
+    peg_c.push(disk);
+    return legal;
+}
+
+func hanoi(i: n, s: from, s: to, s: via, b: legal -> b) {
+    if (n == 0) then
+        return legal;
+    end
+    legal = hanoi(n - 1, from, via, to, legal);
+    moves.push(from + "->" + to);
+    i: disk = peg_pop(from);
+    legal = peg_push(to, disk, legal);
+    legal = hanoi(n - 1, via, to, from, legal);
+    return legal;
+}
+
+i: n_disks = 6;
+i: d = n_disks;
+while (d >= 1) do
+    peg_a.push(d);
+    d = d - 1;
+end
+
+b: all_legal = hanoi(n_disks, "A", "C", "B", true);
+checks = checks + 1;
+if (all_legal AND moves.size() == 63) then
+    >! "[CTL-005] PASS - recursive chain completed, 63 legal moves";
+else
+    failures = failures + 1;
+    >! "[CTL-005] FAIL - moves = " + s(moves.size()) + " legal = " + s(all_legal);
+end
+
+checks = checks + 1;
+if (peg_c.size() == 6 AND peg_a.size() == 0 AND peg_b.size() == 0) then
+    >! "[CTL-005] PASS - tower rebuilt on target peg";
+else
+    failures = failures + 1;
+    >! "[CTL-005] FAIL - peg sizes a=" + s(peg_a.size()) + " b=" + s(peg_b.size()) + " c=" + s(peg_c.size());
+end
+
+if (failures == 0) then
+    >! "[CTL-005] PASS - all checks passed";
+else
+    >! "[CTL-005] FAIL - " + s(failures) + " of " + s(checks) + " checks failed";
+end

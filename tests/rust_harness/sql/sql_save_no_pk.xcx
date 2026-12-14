@@ -1,7 +1,7 @@
 database: db {
     engine = "sqlite",
     path   = "test_save_no_pk.db"
-};
+}
 
 table: users {
     columns = [
@@ -11,7 +11,7 @@ table: users {
     rows = [
         (1, "Alice")
     ]
-};
+}
 
 i: sentinel = 42;
 
@@ -23,11 +23,15 @@ fiber run(-> b) {
 
     sentinel = 99;
     return true;
-};
+}
 
 fiber:b: f = run();
-f.next();
+while (NOT f.isDone()) do
+    f.next();
+end
 
 --- If the VM did not halt, sentinel would be 99 and this assert would execute and fail the test.
 --- If the VM halted (correct), this assert is never reached, and the test succeeds.
-assert(sentinel == 42);
+if (sentinel != 42) then
+    halt.error >! "db.save() continued after the missing primary key error";
+end

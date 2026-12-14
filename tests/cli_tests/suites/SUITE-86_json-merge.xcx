@@ -1,0 +1,93 @@
+--- TEST: SUITE-86
+--- Area: Applications
+--- Priority: high
+--- Name: Recursive JSON merge (cargo-test twin of programs/86_json_merge.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: JSON merge — recursive override of nested objects: scalar and
+--- nested-object overrides, arrays replaced wholesale, untouched keys
+--- preserved. Deep path access via get/set/bind.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+json: base <<< {
+    "app": {"name": "svc", "port": 8000, "tls": {"enabled": false, "cert": ""}},
+    "workers": 4,
+    "hosts": ["a", "b"]
+} >>>;
+
+json: patch <<< {
+    "app": {"port": 9000, "tls": {"enabled": true}},
+    "hosts": ["z"]
+} >>>;
+
+--- Apply: for each patch key, arrays/scalars replace, objects merge.
+json: app_p = patch.get("app");
+array:s: app_keys = app_p.keys();
+i: k = 0;
+while (k < app_keys.size()) do
+    s: key = app_keys.get(k);
+    json: pv = app_p.get(key);
+    if (key == "tls") then
+        json: tls_base = base.get("app.tls");
+        json: tls_p = pv;
+        array:s: tk = tls_p.keys();
+        i: t = 0;
+        while (t < tk.size()) do
+            tls_base.set(tk.get(t), tls_p.get(tk.get(t)));
+            t = t + 1;
+        end
+    else
+        base.set("app." + key, pv);
+    end
+    k = k + 1;
+end
+
+--- workers is absent from the patch, so the merge preserves base's 4;
+--- the bind below reads it back.
+json: patch_hosts = patch.get("hosts");
+base.set("hosts", patch_hosts);
+
+i: port;
+base.bind("app.port", port);
+expect("port overridden", port == 9000);
+
+b: tls_on;
+base.bind("app.tls.enabled", tls_on);
+expect("deep tls merged", tls_on);
+
+s: cert;
+base.bind("app.tls.cert", cert);
+expect("deep cert preserved", cert == "");
+
+s: name;
+base.bind("app.name", name);
+expect("name preserved", name == "svc");
+
+i: workers;
+base.bind("workers", workers);
+expect("workers overridden", workers == 4);
+
+json: hosts = base.get("hosts");
+expect("hosts replaced wholesale", hosts.size() == 1);
+json: h0 = hosts.first();
+s: h0s;
+h0.bind("", h0s);
+expect("new host", h0s == "z");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-86 failed";
+end

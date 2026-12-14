@@ -1,0 +1,99 @@
+include "mathlib/src/math.xcx" as math;
+
+func fill_numeric_vector(json: source, array:f: target) {
+    i: index = 0;
+    while (index < source.size()) do
+        f: member;
+        source.bind("[" + s(index) + "]", member);
+        target.push(member);
+        index = index + 1;
+    end
+}
+
+func evaluate_complete_case(json: sample -> s) {
+    s: operation;
+    sample.bind("operation", operation);
+    if (operation == "catalan" OR operation == "digits_sum"
+        OR operation == "count_digits" OR operation == "reverse_int"
+        OR operation == "abs_i" OR operation == "gcd") then
+        i: whole;
+        sample.bind("integer", whole);
+        if (operation == "catalan") then return s(math.catalan(whole)); end
+        if (operation == "digits_sum") then return s(math.digits_sum(whole)); end
+        if (operation == "count_digits") then return s(math.count_digits(whole)); end
+        if (operation == "reverse_int") then return s(math.reverse_int(whole)); end
+        if (operation == "abs_i") then return s(math.abs_i(whole)); end
+        i: other;
+        sample.bind("other", other);
+        return s(math.gcd(whole, other));
+    end
+    if (operation == "weighted_mean" OR operation == "correlation") then
+        array:f: left_vector;
+        array:f: right_vector;
+        fill_numeric_vector(sample.get("left"), left_vector);
+        fill_numeric_vector(sample.get("right"), right_vector);
+        if (operation == "weighted_mean") then
+            return s(math.weighted_mean(left_vector, right_vector));
+        end
+        return s(math.correlation(left_vector, right_vector));
+    end
+    f: value;
+    if (sample.exists("special")) then
+        s: special;
+        sample.bind("special", special);
+        if (special == "infinity") then value = math.INF;
+        elseif (special == "negative_infinity") then value = -math.INF;
+        else value = math.INF - math.INF;
+        end
+    else
+        sample.bind("value", value);
+    end
+    if (operation == "native_sqrt") then return s(value ^ 0.5); end
+    if (operation == "sqrt") then return s(math.sqrt_f(value)); end
+    if (operation == "cbrt") then return s(math.cbrt_f(value)); end
+    if (operation == "sin") then return s(math.sin_f(value)); end
+    if (operation == "cos") then return s(math.cos_f(value)); end
+    if (operation == "tan") then return s(math.tan_f(value)); end
+    if (operation == "sinh") then return s(math.sinh_f(value)); end
+    if (operation == "cosh") then return s(math.cosh_f(value)); end
+    if (operation == "tanh") then return s(math.tanh_f(value)); end
+    if (operation == "pow") then
+        i: exponent;
+        sample.bind("exponent", exponent);
+        return s(math.pow_f(value, exponent));
+    end
+    f: other_value;
+    sample.bind("other", other_value);
+    if (operation == "hypot") then return s(math.hypot(value, other_value)); end
+    if (operation == "hypot3") then
+        f: third;
+        sample.bind("third", third);
+        return s(math.hypot3(value, other_value, third));
+    end
+    if (operation == "remap") then
+        f: upper;
+        f: target_lower;
+        f: target_upper;
+        sample.bind("upper", upper);
+        sample.bind("target_lower", target_lower);
+        sample.bind("target_upper", target_upper);
+        return s(math.remap(value, other_value, upper, target_lower, target_upper));
+    end
+    halt.error >! "Unknown complete mathlib test operation";
+    return "";
+}
+
+fiber evaluate_numeric_sample(json: sample) {
+    >! evaluate_complete_case(sample);
+on halt.error as diagnostic;
+    >! "ERROR:" + diagnostic;
+end
+}
+
+json: numeric_cases = json.parse(store.read("cases.json"));
+i: numeric_position = 0;
+while (numeric_position < numeric_cases.size()) do
+    fiber: numeric_operation = evaluate_numeric_sample(numeric_cases.get(numeric_position));
+    numeric_operation.run();
+    numeric_position = numeric_position + 1;
+end

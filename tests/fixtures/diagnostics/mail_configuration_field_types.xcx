@@ -1,0 +1,22 @@
+set:S: configured_domains {"example.com"}
+mail: fractional_port {
+    host = "localhost",
+    port = 1.5,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    dry_run = true
+}
+mail: calendar_port {
+    host = "localhost",
+    port = date.now(),
+    from = "sender@example.com",
+    allow = ["example.com"],
+    dry_run = true
+}
+mail: set_domains {
+    host = "localhost",
+    port = 587,
+    from = "sender@example.com",
+    allow = configured_domains,
+    dry_run = true
+}

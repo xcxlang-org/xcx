@@ -1,0 +1,29 @@
+--- TEST: MIN-31
+--- Area: Smoke
+--- Priority: high
+--- Name: match — const from a match with an unguarded alias arm is definite and compiles (S113 boundary)
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+i: probe = 0;
+const i: C = match 7
+    when av   av * 3;
+end
+probe = C;
+expect("unguarded alias arm makes const definite", probe == 21);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+end

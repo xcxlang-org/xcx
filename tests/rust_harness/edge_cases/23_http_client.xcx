@@ -1,32 +1,32 @@
-func test_client() {
+func require_response(b: condition, s: message) {
+    if (NOT condition) then
+        halt.fatal >! message;
+    end
+}
+
+func test_client(s: origin) {
     net.request {
-        method  = "GET",
-        url     = "https://httpbin.org/get"
-    } as resp;
+        method = "GET",
+        url = origin + "/get"
+    } as get_response;
 
-    if (resp.status == 200) then;
-        >! "GET Success";
-    else;
-        >! "GET Failed: " + resp.status;
-    end;`
+    require_response(get_response.ok AND get_response.status == 200, "GET must succeed");
+    require_response(get_response.body.method == "GET" AND get_response.body.path == "/get", "GET must reach the requested route");
 
     net.request {
-        method  = "POST",
-        url     = "https://httpbin.org/post",
-        body    = <<< {"test": "data"} >>>
-    } as resp2;
+        method = "POST",
+        url = origin + "/post",
+        body = <<< {"payload": "data"} >>>
+    } as post_response;
 
-    if (resp2.ok) then;
-        >! "POST Success";
-    else;
-        >! "POST Failed";
-    end;
-    
-    s: url = "https://httpbin.org/get";
-    json: res = net.get(url);
-    if (res.status == 200) then;
-        >! "Net.get Success";
-    end;
-};
+    require_response(post_response.ok AND post_response.status == 200, "POST must succeed");
+    require_response(post_response.body.method == "POST" AND post_response.body.path == "/post", "POST must reach the requested route");
+    require_response(post_response.body.json.payload == "data", "POST must preserve the JSON payload");
 
-test_client();
+    json: shorthand_response = net.get(origin + "/get");
+    require_response(shorthand_response.ok AND shorthand_response.status == 200, "net.get must succeed");
+    require_response(shorthand_response.body.method == "GET" AND shorthand_response.body.path == "/get", "net.get must reach the requested route");
+}
+
+test_client(env.get("XCX_HTTP_BASIC_ORIGIN"));
+>! "HTTP client checks passed";

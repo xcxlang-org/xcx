@@ -1,0 +1,35 @@
+func compare_integer_float(i: left, f: right -> s) {
+    return s(left == right) + "|" + s(left != right) + "|"
+        + s(left < right) + "|" + s(left <= right) + "|"
+        + s(left > right) + "|" + s(left >= right);
+}
+
+func compare_float_integer(f: left, i: right -> s) {
+    return s(left == right) + "|" + s(left != right) + "|"
+        + s(left < right) + "|" + s(left <= right) + "|"
+        + s(left > right) + "|" + s(left >= right);
+}
+
+func compare_dynamic_numbers(json: left, json: right -> s) {
+    return s(left == right) + "|" + s(left != right) + "|"
+        + s(left < right) + "|" + s(left <= right) + "|"
+        + s(left > right) + "|" + s(left >= right);
+}
+
+func evaluate_comparison(json: sample -> s) {
+    i: whole;
+    f: fraction;
+    sample.bind("integer", whole);
+    sample.bind("float", fraction);
+    return compare_integer_float(whole, fraction) + ";"
+        + compare_float_integer(fraction, whole) + ";"
+        + compare_dynamic_numbers(whole, fraction) + ";"
+        + compare_dynamic_numbers(fraction, whole);
+}
+
+json: comparison_samples = json.parse(store.read("cases.json"));
+i: comparison_index = 0;
+while (comparison_index < comparison_samples.size()) do
+    >! evaluate_comparison(comparison_samples.get(comparison_index));
+    comparison_index = comparison_index + 1;
+end

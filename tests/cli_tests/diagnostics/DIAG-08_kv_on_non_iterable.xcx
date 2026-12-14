@@ -1,0 +1,14 @@
+--- TEST: DIAG-08
+--- Area: Diagnostics
+--- Priority: high
+--- Name: key-value iteration over a non-iterable is a compile error
+--- Expect:
+---   'for k, v in' works only on json objects and maps.
+---   The file must not compile; exit code 1.
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = Cannot iterate int by key and value
+
+i: n = 5;
+for k, v in n do
+    >! k;
+end

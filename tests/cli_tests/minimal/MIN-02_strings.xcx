@@ -7,13 +7,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 s: t = "  MiXeD  ";
 expect("trim lower", t.trim().lower() == "mixed");
@@ -26,9 +26,9 @@ expect("split", "a,b,c".split(",").size() == 3);
 expect("length", "abc".length == 3);
 expect("escape", "a\nb".length == 3);
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "MIN-02 failed";
-end;
+end

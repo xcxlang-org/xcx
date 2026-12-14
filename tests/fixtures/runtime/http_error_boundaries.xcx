@@ -1,0 +1,99 @@
+database: db { engine = "sqlite", path = "errors.sqlite" }
+i: port = env.get("XCX_TEST_PORT").toInt();
+i: workers = env.get("XCX_TEST_WORKERS").toInt();
+s: instance = env.get("XCX_TEST_INSTANCE");
+
+func lookup(s: key -> i) {
+    map: entries { schema = [s <-> i] data = ["present" :: 7] }
+    return entries.get(key);
+}
+
+func nested_lookup(s: key -> i) {
+    return lookup(key);
+}
+
+fiber health(json: req -> json) {
+    yield net.respond(200, instance);
+    return <<< {} >>>;
+}
+
+fiber warm(json: req -> json) {
+    i: total = 0;
+    for index in 1 to 60 do
+        total = total + nested_lookup("present");
+    end
+    yield net.respond(200, "warm=" + s(total));
+    return <<< {} >>>;
+}
+
+fiber missing_function(json: req -> json) {
+    i: value = nested_lookup("absent");
+    yield net.respond(200, "unreachable=" + s(value));
+    return <<< {} >>>;
+}
+
+fiber recover_function(json: req -> json) {
+    i: value = nested_lookup("absent");
+    yield net.respond(200, "unreachable=" + s(value));
+    return <<< {} >>>;
+on halt.error as message;
+    yield net.respond(409, "map:" + message);
+end
+}
+
+fiber missing_direct(json: req -> json) {
+    map: entries { schema = [s <-> i] data = [EMPTY] }
+    i: value = entries.get("absent");
+    yield net.respond(200, "unreachable=" + s(value));
+    return <<< {} >>>;
+}
+
+fiber missing_read(json: req -> json) {
+    json: result = yield db.queryRaw("SELECT * FROM absent_table");
+    yield net.respond(200, "unreachable=" + s(result));
+    return <<< {} >>>;
+}
+
+fiber recover_read(json: req -> json) {
+    json: result = yield db.queryRaw("SELECT * FROM absent_table");
+    yield net.respond(200, "unreachable=" + s(result));
+    return <<< {} >>>;
+on halt.error as message;
+    yield net.respond(409, "read:" + message);
+end
+}
+
+fiber recover_explicit(json: req -> json) {
+    halt.error >! "explicit failure";
+    yield net.respond(200, "unreachable");
+    return <<< {} >>>;
+on halt.error as message;
+    yield net.respond(409, "explicit:" + message);
+end
+}
+
+fiber reraise(json: req -> json) {
+    halt.error >! "original failure";
+    yield net.respond(200, "unreachable");
+    return <<< {} >>>;
+on halt.error as message;
+    halt.error >! "reraised:" + message;
+end
+}
+
+serve: api {
+    host = "127.0.0.1",
+    port = port,
+    workers = workers,
+    routes = [
+        "GET /health" :: health,
+        "GET /warm" :: warm,
+        "GET /function" :: missing_function,
+        "GET /function-caught" :: recover_function,
+        "GET /direct" :: missing_direct,
+        "GET /read" :: missing_read,
+        "GET /read-caught" :: recover_read,
+        "GET /explicit-caught" :: recover_explicit,
+        "GET /reraise" :: reraise
+    ]
+}

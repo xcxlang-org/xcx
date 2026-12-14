@@ -6,38 +6,38 @@
 >! "Testing Fibers...";
 
 fiber count_to(i: max -> i) {
-    for i in 1 to max do;
+    for i in 1 to max do
         yield i;
-    end;
+    end
     return 99;
-};
+}
 
 fiber:i: f = count_to(2);
 
-if (f.isDone() == false) then;
-    if (f.next() == 1 AND f.next() == 2) then;
-        if (f.next() == 99 AND f.isDone()) then;
+if (f.isDone() == false) then
+    if (f.next() == 1 AND f.next() == 2) then
+        if (f.next() == 99 AND f.isDone()) then
             >! "Fiber flow (yield/return/isDone): OK";
-        else;
+        else
             halt.error >! "Fiber return/done mismatch";
-        end;
-    else;
+        end
+    else
         halt.error >! "Fiber yielding mismatch";
-    end;
-else;
+    end
+else
     halt.error >! "Fiber init failed";
-end;
+end
 
 fiber:i: f2 = count_to(3);
 i: f_sum = 0;
-for v in f2 do;
+for v in f2 do
     f_sum = f_sum + v;
-end;
+end
 
-if (f_sum == 105) then; --- 1 + 2 + 3 + 99 = 105
+if (f_sum == 6) then
     >! "Fiber For-In: OK";
-else;
+else
     halt.error >! "Fiber For-In FAILED (" + f_sum + ")";
-end;
+end
 
 >! "16. FIBERS & YIELD LOGIC: SUCCESS";

@@ -1,0 +1,9 @@
+json: source = net.get(env.get("XCX_HTTP_SOURCE_URL"));
+s: text_value;
+source.bind("text", text_value);
+json: payload = <<< {"body": ""} >>>;
+payload.set("body", text_value);
+json: response = net.post(env.get("XCX_HTTP_WORKSPACE_URL"), payload);
+>! response.status;
+>! response.ok;
+>! response.error;

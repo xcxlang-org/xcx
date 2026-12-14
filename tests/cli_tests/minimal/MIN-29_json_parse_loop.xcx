@@ -1,0 +1,35 @@
+--- TEST: MIN-29
+--- Area: Smoke
+--- Priority: regression
+--- Name: json.parse in a loop keeps the carried tree released and values correct (B2)
+---
+--- The JIT must release the previous iteration's parse result when the
+--- GetVar/json.parse pair overwrites the destination register (the
+--- loop-carried register is heap-capable via the back edge). The RAM side
+--- of this regression is pinned numerically by the e2e
+--- json_parse_loop_ram probe; this scenario pins value correctness.
+
+s: big = "aaaaaaaaaaaaaaaa";
+i: k = 0;
+while (k < 10) do
+    big = big + big;
+    k = k + 1;
+end
+
+s: payload = "{\"s\":\"" + big + "\",\"n\":42}";
+json: parsed = <<<{}>>>;
+i: n = 0;
+while (n < 200) do
+    parsed = json.parse(payload);
+    if (parsed.get("n").toStr() != "42") then
+        halt.error >! "iteration " + n + ": payload value wrong";
+    end
+    n = n + 1;
+end
+
+if (parsed.get("s").toStr().slice(0, 4) != "aaaa") then
+    halt.error >! "payload string content wrong after loop";
+end
+>! "PASS: json.parse loop value-correct (200 iterations)";
+
+>! "SUITE RESULT: PASS";

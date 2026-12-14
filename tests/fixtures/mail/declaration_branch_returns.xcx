@@ -1,0 +1,20 @@
+mail: branch_source {
+    host = "localhost",
+    port = 587,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    dry_run = true
+}
+func select_branch(b: first_choice, mail: candidate_handle -> mail) {
+    if (first_choice) then
+        return candidate_handle;
+    else
+        return branch_source;
+    end
+}
+const mail: immutable_handle = select_branch(true, branch_source);
+var: inferred_handle = select_branch(false, immutable_handle);
+>! immutable_handle == branch_source;
+>! inferred_handle == branch_source;
+>! inferred_handle.type();
+>! "COMPLETE";

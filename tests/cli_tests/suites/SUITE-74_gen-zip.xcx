@@ -1,0 +1,63 @@
+--- TEST: SUITE-74
+--- Area: Applications
+--- Priority: high
+--- Name: Zip two generators (cargo-test twin of programs/74_gen_zip.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: zip two generators — round-robin .next() into JSON pairs,
+--- shorter-side termination, pair-count invariant.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+fiber:i: letters(-> i) {
+    yield 1;
+    yield 2;
+    yield 3;
+    return 0;
+}
+
+fiber:i: doubled(-> i) {
+    yield 10;
+    yield 20;
+    return 0;
+}
+
+fiber:i: a = letters();
+fiber:i: b2 = doubled();
+json: pairs <<< {"items": []} >>>;
+
+while (a.isDone() == false AND b2.isDone() == false) do
+    json: pair <<< {"x": 0, "y": 0} >>>;
+    pair.set("x", a.next());
+    pair.set("y", b2.next());
+    pairs.get("items").push(pair);
+end
+
+expect("pair count", pairs.get("items").size() == 3);
+json: first = pairs.get("items").first();
+i: fx;
+first.bind("x", fx);
+i: fy;
+first.bind("y", fy);
+expect("first pair", fx == 1 AND fy == 10);
+expect("shorter side ends", a.isDone() == false OR b2.isDone());
+--- doubled's return (0) surfaced as the third pair's y, per the
+--- documented last-iteration-item rule.
+expect("a has one left", a.isDone() == false);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-74 failed";
+end

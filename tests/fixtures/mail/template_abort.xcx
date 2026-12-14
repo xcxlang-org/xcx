@@ -1,0 +1,3 @@
+json: view <<< {"name":"Alice"} >>>;
+s: result = mail.render("{{missing}}", view);
+>! "UNREACHABLE_TEMPLATE";

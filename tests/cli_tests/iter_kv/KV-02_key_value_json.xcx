@@ -1,0 +1,29 @@
+--- TEST: KV-02
+--- Area: Iteration
+--- Priority: high
+--- Name: for k, v over a json object iterates alphabetically with typed values
+--- Expect:
+---   k is the field name (string), v the materialized value.
+---   Order is alphabetical by key (json objects store fields sorted).
+---   break and continue work inside the loop.
+
+json: cfg <<< {"zeta": 1, "alpha": 2, "mid": 3} >>>;
+s: seen = "";
+for k, v in cfg do
+    seen = seen + k + ",";
+end
+if (seen != "alpha,mid,zeta,") then
+    >! "[KV-02] FAIL - order wrong: " + seen;
+else
+    >! "[KV-02] PASS - alphabetical order";
+end
+for k, v in cfg do
+    if (k == "alpha") then
+        continue;
+    end
+    if (k == "mid") then
+        break;
+    end
+    >! "[KV-02] FAIL - must not reach zeta branch";
+end
+>! "[KV-02] PASS - break and continue verified";

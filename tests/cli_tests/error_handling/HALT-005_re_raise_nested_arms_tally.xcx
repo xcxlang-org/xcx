@@ -1,0 +1,34 @@
+--- TEST: HALT-005
+--- Area: Error Handling
+--- Priority: high
+--- Name: re-raise from a recovery arm — outer arm completes, tally undone
+--- Expect:
+---   A builtin error caught by an inner recovery arm and re-raised with
+---   halt.error is caught by the outer arm; the process exits 0.
+---   Regression: the re-raise used to hide the original raise's tally,
+---   so a fully handled failure still failed the process with
+---   "Process failed with 1 errors" (exit 1).
+
+fiber inner() {
+    s: bad = "abc";
+    s: n = bad.slice(9, 12);
+    >! "[HALT-005] FAIL - slice should have raised";
+    yield 1;
+on halt.error as e;
+    >! "[HALT-005] inner re-raise";
+    halt.error >! e;
+end
+}
+
+fiber outer() {
+    fiber:i: ri = inner();
+    ri.next();
+    yield 1;
+on halt.error as e;
+    >! "[HALT-005] PASS - outer arm caught the re-raised error";
+end
+}
+
+fiber:i: ro = outer();
+ro.next();
+>! "[HALT-005] PASS - program completed after nested recovery";

@@ -1,0 +1,22 @@
+json: source <<< {"value": 0, "nested": {"item": "initial"}} >>>;
+json: result = source.set("value", 7);
+result.set("nested.item", "shared");
+>! "SOURCE=" + source.toStr();
+>! "RESULT_TYPE=" + result.type();
+func change(json: input -> json) {
+    json: current = input.set("value", 8);
+    current = current.set("nested.item", "hot");
+    return current;
+}
+json: warmed <<< {} >>>;
+for index in 1 to 120 do
+    warmed = change(source);
+end
+>! "WARMED=" + warmed.toStr();
+>! "ALIAS=" + source.toStr();
+array:i: numbers = [1];
+b: array_result = numbers.set(0, 2);
+map: labels { schema = [s <-> i] data = ["value" :: 1] }
+b: map_result = labels.set("value", 2);
+>! "ARRAY=" + s(array_result);
+>! "MAP=" + s(map_result);

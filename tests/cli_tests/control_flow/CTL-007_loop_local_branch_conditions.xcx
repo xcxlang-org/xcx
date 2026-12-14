@@ -1,0 +1,42 @@
+--- TEST: CTL-007
+--- Runner: expect_passes=2
+
+func sum_if(b: enabled -> i) {
+    array:i: values {1, 2, 3}
+    i: total = 0;
+    for value in values do
+        if (enabled) then
+            total = total + (value + 10);
+        end
+    end
+    return total;
+}
+
+func sum_elseif(b: enabled -> i) {
+    array:i: values {1, 2, 3}
+    i: total = 0;
+    for value in values do
+        if (value < 0) then
+            total = -1;
+        elseif (enabled) then
+            total = total + (value + 10);
+        end
+    end
+    return total;
+}
+
+i: if_total = sum_if(true);
+i: elseif_total = sum_elseif(true);
+if (if_total == 36) then
+    >! "PASS: if preserves the iteration index";
+else
+    >! "FAIL: if total = " + s(if_total);
+end
+if (elseif_total == 36) then
+    >! "PASS: elseif preserves the iteration index";
+else
+    >! "FAIL: elseif total = " + s(elseif_total);
+end
+if (if_total != 36 OR elseif_total != 36) then
+    halt.error >! "Local branch conditions must preserve the loop index";
+end

@@ -1,0 +1,35 @@
+mail: relay {
+    host = "127.0.0.1",
+    port = env.get("XCX_M3C_SMTP_PORT").toInt(),
+    from = "sender@example.com",
+    allow = ["example.com"],
+    allow_plaintext = true,
+    rate = 1,
+    retries = 3
+}
+
+mail: copied_relay = relay;
+
+func submit(mail: selected_relay -> json) {
+    return selected_relay.send {
+        to = ["recipient@example.com"],
+        cc = ["recipient@example.com"],
+        bcc = ["hidden@example.com"],
+        subject = "One logical send",
+        text = "Retry body"
+    };
+}
+
+fiber attempt_again() {
+    json: unreachable_receipt = submit(copied_relay);
+    >! "UNREACHABLE=" + s(unreachable_receipt);
+on halt.error as quota_error;
+    >! "CAUGHT=" + quota_error;
+end
+}
+
+json: relay_receipt = submit(relay);
+>! relay_receipt;
+fiber: repeated = attempt_again();
+repeated.run();
+>! "COMPLETE";

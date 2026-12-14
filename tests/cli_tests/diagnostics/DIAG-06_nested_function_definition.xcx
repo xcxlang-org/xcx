@@ -1,0 +1,17 @@
+--- TEST: DIAG-06
+--- Area: Diagnostics
+--- Priority: high
+--- Name: function definitions inside function bodies are rejected (S115)
+--- Expect:
+---   The Global Scope Rule forbids nesting definitions in functions/fibers.
+---   The file must not compile; exit code 1 with [S115].
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S115]
+
+func outer() {
+    func inner() {
+        >! "nope";
+    }
+    inner();
+}
+>! "done";

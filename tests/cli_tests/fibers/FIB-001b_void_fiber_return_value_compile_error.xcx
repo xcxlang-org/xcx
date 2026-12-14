@@ -6,11 +6,12 @@
 ---   Void fiber with return expr → compile error.
 --- .
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = Void fiber cannot return a value
 
 --- CRITICAL LINE — void fiber returning value:
 fiber logger(s: msg) {
     >! msg;
     return 99;   --- not allowed in void fiber
-};
+}
 
 >! "FAIL — return with value in void fiber did not trigger compilation error";

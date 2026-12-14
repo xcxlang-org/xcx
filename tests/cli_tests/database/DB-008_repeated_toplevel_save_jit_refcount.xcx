@@ -1,0 +1,55 @@
+--- TEST: DB-008
+--- Area: Database
+--- Priority: critical
+--- Name: repeated top-level save() — connection/table refcount parity under JIT
+--- Expect:
+---   First save (fresh insert): affected = 2, insertId = 2
+---   Second save (upsert-update): affected = 2, insertId = 2
+---   Table count stays 2 after both saves
+---   Regression shape: statements at TOP LEVEL (the JIT-compiled main
+---   chunk), two targeted yield-save statements in a row. Before the
+---   DatabaseInit lattice-type fix the JIT over-released the connection,
+---   the second save read freed memory and emitted corrupted SQL (R403).
+
+database: app { engine = "sqlite", path = "tests_tmp/db008.db" }
+
+table: items {
+    columns = [ id :: i @pk, name :: s @unique ]
+    rows = [ (1, "alpha"), (2, "beta") ]
+}
+
+yield app.sync(items);
+
+yield app.save(items) as r1;
+
+if (r1.affected == 2) then
+    >! "[DB-008] PASS - first save affected = 2";
+else
+    >! "[DB-008] FAIL - first save affected = " + s(r1.affected);
+end
+
+if (r1.insertId == 2) then
+    >! "[DB-008] PASS - first save insertId = 2";
+else
+    >! "[DB-008] FAIL - first save insertId = " + s(r1.insertId);
+end
+
+yield app.save(items) as r2;
+
+if (r2.affected == 2) then
+    >! "[DB-008] PASS - second save affected = 2";
+else
+    >! "[DB-008] FAIL - second save affected = " + s(r2.affected);
+end
+
+if (r2.insertId == 2) then
+    >! "[DB-008] PASS - second save insertId = 2";
+else
+    >! "[DB-008] FAIL - second save insertId = " + s(r2.insertId);
+end
+
+if (items.count() == 2) then
+    >! "[DB-008] PASS - table count stays 2";
+else
+    >! "[DB-008] FAIL - table count = " + s(items.count());
+end

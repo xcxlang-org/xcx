@@ -17,9 +17,9 @@ f: b_float = 3.14;
 s: c_string = "hello";
 b: d_bool = true;
 
-if (a_int != 10 OR b_float != 3.14 OR c_string != "hello" OR d_bool != true) then;
+if (a_int != 10 OR b_float != 3.14 OR c_string != "hello" OR d_bool != true) then
     halt.error >! "Variable initialization failed";
-end;
+end
 
 --- Default values
 i: def_i;
@@ -27,38 +27,38 @@ f: def_f;
 s: def_s;
 b: def_b;
 
-if (def_i != 0 OR def_f != 0.0 OR def_s != "" OR def_b != false) then;
+if (def_i != 0 OR def_f != 0.0 OR def_s != "" OR def_b != false) then
     halt.error >! "Default values failed";
-end;
+end
 
 --- Constants
 const i: K_CONST = 100;
-if (K_CONST != 100) then;
+if (K_CONST != 100) then
     halt.error >! "Constant failed";
-end;
+end
 
 --- Casting
 f: x_float = 3.7;
 i: n_int = i(x_float);
-if (n_int != 3) then;
+if (n_int != 3) then
     halt.error >! "Float to Int casting failed";
-end;
+end
 
 i: m_int = 42;
 f: y_float = f(m_int);
-if (y_float != 42.0) then;
+if (y_float != 42.0) then
     halt.error >! "Int to Float casting failed";
-end;
+end
 
 s: s_num = s(m_int);
-if (s_num != "42") then;
+if (s_num != "42") then
     halt.error >! "Int to String casting failed";
-end;
+end
 
 --- Reassignment
 a_int = 20;
-if (a_int != 20) then;
+if (a_int != 20) then
     halt.error >! "Reassignment failed";
-end;
+end
 
 >! "test_basics.xcx passed.";

@@ -1,0 +1,52 @@
+--- TEST: SUITE-90
+--- Area: Applications
+--- Priority: high
+--- Name: String method surface (cargo-test twin of programs/90_string_basics.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: string method surface — trim/upper/lower/replace chains,
+--- startsWith/endsWith, indexOf/lastIndexOf, slice windows, escape
+--- sequences and the .length property (no parentheses).
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+s: raw = "  MiXeD Case  ";
+s: clean = raw.trim();
+expect("trim", clean == "MiXeD Case");
+expect("upper", clean.upper() == "MIXED CASE");
+expect("lower", clean.lower() == "mixed case");
+expect("length property", clean.length == 10);
+
+s: replaced = "a-b-c".replace("-", "+");
+expect("replace all", replaced == "a+b+c");
+
+s: quote = "He said \"hi\"\ttab";
+expect("escapes kept", quote.length == 16);
+
+s: path = "usr/local/bin";
+expect("startsWith", path.startsWith("usr/"));
+expect("endsWith", path.endsWith("bin"));
+expect("indexOf", path.indexOf("local") == 4);
+expect("lastIndexOf", path.lastIndexOf("a") == 7);
+expect("slice", path.slice(4, 9) == "local");
+expect("indexOf absent", path.indexOf("zzz") == 0 - 1);
+
+expect("empty trim", "".trim() == "");
+expect("chain", "  Xy  ".trim().lower() == "xy");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-90 failed";
+end

@@ -1,0 +1,9 @@
+s: base_url = env.get("XCX_HTTP_WORKSPACE_URL");
+json: oversized = net.get(base_url + "/dense");
+>! oversized.status;
+>! oversized.ok;
+>! oversized.error;
+json: next_response = net.get(base_url + "/next");
+>! next_response.status;
+>! next_response.body.id;
+>! next_response.body.kind;

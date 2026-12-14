@@ -1,0 +1,1 @@
+s: result = mail.render("{{name}}", "invalid");

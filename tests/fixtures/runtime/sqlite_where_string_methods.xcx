@@ -1,0 +1,6 @@
+database: app { engine = "sqlite", path = ":memory:" }
+table: people { columns = [id :: i @pk, name :: s] rows = [EMPTY] }
+
+table: from_fetch = yield app.fetch(people).where(id > 0).where(name.lower() == "alice");
+table: from_member = app.people.where(name.lower() == "alice");
+yield app.remove(people).where(name.lower() == "alice");

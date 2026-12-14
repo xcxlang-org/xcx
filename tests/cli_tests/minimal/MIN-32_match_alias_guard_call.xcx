@@ -1,0 +1,74 @@
+--- TEST: MIN-32
+--- Area: Smoke
+--- Priority: high
+--- Name: match — alias observed correctly inside call/method-call guards (regression: guard once saw garbage bits)
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func scale(i: n -> i) {
+    return n * 3;
+}
+
+i: c1 = 0;
+match 4
+    when q if (scale(q) == 12)   c1 = 1;
+    else                         c1 = 2;
+end
+expect("alias in call guard (hit)", c1 == 1);
+
+i: c2 = 0;
+match 5
+    when q2 if (scale(q2) == 12)   c2 = 1;
+    else                           c2 = 2;
+end
+expect("alias in call guard (miss)", c2 == 2);
+
+array:i: vals {10, 20, 30}
+i: c3 = 0;
+match 1
+    when v if (vals.get(v) == 20)   c3 = 1;
+    else                            c3 = 2;
+end
+expect("alias in method-call guard (hit)", c3 == 1);
+
+i: c4 = 0;
+match 2
+    when v2 if (vals.get(v2) == 20)   c4 = 1;
+    else                              c4 = 2;
+end
+expect("alias in method-call guard (miss)", c4 == 2);
+
+i: c5 = 0;
+match 5
+    when w if (w < 3)    c5 = 1;
+    when w if (w > 3)    c5 = 2;
+    else                 c5 = 3;
+end
+expect("alias name reused across two arms", c5 == 2);
+
+func route(i: n -> i) {
+    i: acc = 0;
+    match n
+        when u if (scale(u) == 12)   acc = 10;
+        when u if (u % 2 == 0)       acc = 20;
+        else                         acc = 30;
+    end
+    return acc;
+}
+expect("alias in call guard inside a function", route(4) == 10 AND route(6) == 20 AND route(7) == 30);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+end

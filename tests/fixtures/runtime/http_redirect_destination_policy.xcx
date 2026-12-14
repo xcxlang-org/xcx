@@ -1,0 +1,2 @@
+json: response = net.get(env.get("XCX_HTTP_REDIRECT_TEST_URL"));
+>! response.status;

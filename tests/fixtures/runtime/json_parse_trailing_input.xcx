@@ -1,0 +1,3 @@
+array:s: arguments = env.args();
+json: parsed = json.parse(arguments.get(2));
+>! parsed.toStr();

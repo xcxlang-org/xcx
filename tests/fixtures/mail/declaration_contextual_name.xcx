@@ -1,0 +1,14 @@
+>! mail.escape("<");
+mail: mail {
+    host = "localhost",
+    port = 587,
+    from = mail.escape("sender@example.com"),
+    allow = ["example.com"],
+    dry_run = true
+}
+mail: contextual_copy = mail;
+mail: contextual_second = contextual_copy;
+>! mail.type();
+>! contextual_second == mail;
+>! contextual_second;
+>! "COMPLETE";

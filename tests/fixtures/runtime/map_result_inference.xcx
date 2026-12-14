@@ -1,0 +1,23 @@
+func headers(-> map:s<->s) {
+    map: values { schema = [s <-> s] data = ["Content-Type" :: "application/json"] }
+    return values;
+}
+func labels(-> map:i<->s) {
+    map: values { schema = [i <-> s] data = [7 :: "seven"] }
+    return values;
+}
+map: result = headers();
+map: copy = result;
+map: indexed = labels();
+>! "HEADER=" + result.get("Content-Type");
+>! "COPY=" + copy.get("Content-Type");
+>! "INDEXED=" + indexed.get(7);
+func build_header(-> s) {
+    map: local = headers();
+    return local.get("Content-Type");
+}
+s: warmed;
+for index in 1 to 60 do
+    warmed = build_header();
+end
+>! "HOT=" + warmed;

@@ -1,0 +1,17 @@
+s: server_base = env.get("XCX_HTTP_SERVER_BASE");
+
+json: broken_response = net.get(server_base + "/broken");
+b: broken_ok;
+broken_response.bind("ok", broken_ok);
+if (broken_response.status != 500 OR broken_ok) then
+    halt.fatal >! "A handler without net.respond must return HTTP 500 with ok = false";
+end
+>! "[JSON-004] PASS missing response returns 500";
+
+json: healthy_response = net.get(server_base + "/ok");
+b: healthy_ok;
+healthy_response.bind("ok", healthy_ok);
+if (healthy_response.status != 200 OR NOT healthy_ok OR healthy_response.get("body.status") != "ok") then
+    halt.fatal >! "A handler with net.respond must return HTTP 200 and its JSON body";
+end
+>! "[JSON-004] PASS explicit response returns 200 with its body";

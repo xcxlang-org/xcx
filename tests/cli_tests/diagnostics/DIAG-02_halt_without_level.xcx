@@ -1,0 +1,13 @@
+--- TEST: DIAG-02
+--- Area: Diagnostics
+--- Priority: high
+--- Name: halt without a level is a syntax error, not a dropped line
+--- Expect:
+---   'halt' requires '.alert'/'.error'/'.fatal'.
+---   The file must not compile; exit code 1 with the halt diagnostic.
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = Expected '.' after 'halt'
+
+>! "before";
+halt >! "boom";
+>! "after";

@@ -1,0 +1,14 @@
+--- TEST: DIAG-07
+--- Area: Diagnostics
+--- Priority: high
+--- Name: duplicate function parameters are rejected
+--- Expect:
+---   'func duplicate_parameters(i: repeated, i: repeated)' must reject the repeated name.
+---   The file must not compile; exit code 1 with a parameter diagnostic.
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S102] Redefined variable: repeated
+
+func duplicate_parameters(i: repeated, i: repeated) {
+    >! repeated;
+}
+duplicate_parameters(5, 6);

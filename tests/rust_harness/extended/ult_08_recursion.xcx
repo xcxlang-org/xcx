@@ -6,4 +6,4 @@ fiber handle_ping(json: req -> json) {
     resp.set("method", method);
     yield net.respond(200, resp);
     return <<<{}>>>;
-};
+}

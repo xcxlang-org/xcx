@@ -1,0 +1,52 @@
+database: contract_db { engine = "sqlite", path = "contracts.db" }
+s: scenario_name = env.get("XCX_CONTRACT_SCENARIO");
+
+func fail_operation(s: selected -> i) {
+    match selected
+        when "json"
+            json: parsed = json.parse("{ broken");
+        when "file"
+            s: contents = store.read("missing-file.bin");
+        when "pop-int"
+            array:i: integers {}
+            integers.pop();
+        when "pop-bool"
+            array:b: booleans {}
+            booleans.pop();
+        when "pop-string"
+            array:s: strings {}
+            strings.pop();
+        when "pop-float"
+            array:f: floats {}
+            floats.pop();
+        when "pop-json"
+            array:json: documents {}
+            documents.pop();
+        when "choice-array"
+            array:i: choices {}
+            i: picked = random.choice from choices;
+        when "choice-bool"
+            array:b: flags {}
+            b: chosen_flag = random.choice from flags;
+        when "choice-set"
+            set:Z: pool {}
+            i: chosen_number = random.choice from pool;
+        when "sql"
+            contract_db.exec("INSERT INTO missing_table VALUES (1)");
+    end
+    >! "UNEXPECTED_CALLEE";
+    return 0;
+}
+
+fiber recover_operation(-> i) {
+    i: failed_value = fail_operation(scenario_name);
+    >! "UNEXPECTED_CALLER";
+    return failed_value;
+on halt.error as failure_message;
+    >! "RECOVERED=" + failure_message;
+end
+}
+
+fiber:i: recovery = recover_operation();
+recovery.next();
+>! "CONTINUED";

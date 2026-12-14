@@ -1,0 +1,22 @@
+i: evaluations = 0;
+func configuration_host(-> s) {
+    evaluations = evaluations + 1;
+    return "localhost";
+}
+func preserve_host(s: candidate -> s) {
+    return candidate;
+}
+func make_configured(-> mail) {
+    mail: configured {
+        host = preserve_host(configuration_host()),
+        port = 587,
+        from = "sender@example.com",
+        allow = ["example.com"],
+        dry_run = true
+    }
+    return configured;
+}
+mail: observed = make_configured();
+>! observed.type();
+>! evaluations;
+>! "COMPLETE";

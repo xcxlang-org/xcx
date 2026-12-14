@@ -10,13 +10,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 func parse_row(s: line -> i) {
     fields.clear();
@@ -24,36 +24,36 @@ func parse_row(s: line -> i) {
     b: in_q = false;
     i: i = 0;
     i: len = line.length;
-    while (i < len) do;
+    while (i < len) do
         s: ch = line.slice(i, i + 1);
-        if (ch == "\"") then;
-            if (in_q) then;
-                if (i + 1 < len) then;
-                    if (line.slice(i + 1, i + 2) == "\"") then;
+        if (ch == "\"") then
+            if (in_q) then
+                if (i + 1 < len) then
+                    if (line.slice(i + 1, i + 2) == "\"") then
                         cur = cur + "\"";
                         i = i + 1;
-                    else;
+                    else
                         in_q = false;
-                    end;
-                else;
+                    end
+                else
                     in_q = false;
-                end;
-            else;
+                end
+            else
                 in_q = true;
-            end;
-        else;
-            if (ch == "," && !in_q) then;
+            end
+        else
+            if (ch == "," && !in_q) then
                 fields.push(cur);
                 cur = "";
-            else;
+            else
                 cur = cur + ch;
-            end;
-        end;
+            end
+        end
         i = i + 1;
-    end;
+    end
     fields.push(cur);
     return fields.size();
-};
+}
 
 expect("row 1 fields", parse_row("name,note") == 2);
 expect("row 1 f0", fields.get(0) == "name");
@@ -75,9 +75,9 @@ expect("row 4 f2 empty", fields.get(2) == "");
 expect("empty row", parse_row("") == 1);
 expect("empty row single empty field", fields.get(0) == "");
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "SUITE-35 failed";
-end;
+end

@@ -11,35 +11,35 @@ table: users {
         ("Alice", 30),
         ("Bob", 25)
     ]
-};
+}
 
 --- count()
-if (users.count() != 2) then;
+if (users.count() != 2) then
     halt.error >! "Table count failed";
-end;
+end
 
 --- .insert()
 users.insert("Charlie", 35);
-if (users.count() != 3) then;
+if (users.count() != 3) then
     halt.error >! "Table insert failed";
-end;
+end
 
 --- Accessing rows
-if (users[0].name != "Alice") then;
+if (users[0].name != "Alice") then
     halt.error >! "Table index access failed";
-end;
+end
 
 --- .update()
 users.update(1, ["Bobby", 26]);
-if (users[1].name != "Bobby") then;
+if (users[1].name != "Bobby") then
     halt.error >! "Table update failed";
-end;
+end
 
 --- .where()
 table: over_30 = users.where(age >= 30);
-if (over_30.count() != 2) then;
+if (over_30.count() != 2) then
     halt.error >! "Table .where() failed";
-end;
+end
 
 --- .join()
 table: roles {
@@ -52,11 +52,11 @@ table: roles {
         (2, "User"),
         (3, "Guest")
     ]
-};
+}
 
 table: user_roles = users.join(roles, "id", "user_id");
-if (user_roles.count() != 3) then;
+if (user_roles.count() != 3) then
     halt.error >! "Table .join() failed";
-end;
+end
 
 >! "Tables test passed";

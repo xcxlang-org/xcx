@@ -2,12 +2,12 @@
 
 fiber counter(i: start, i: step -> i) {
     i: val = start;
-    while (val == val) do;
+    while (val == val) do
         yield val;
         val = val + step;
-    end;
+    end
     return 0;
-};
+}
 
 fiber:i: f = counter(0, 2);
 
@@ -19,20 +19,20 @@ i: c = f.next();
 >! "second: " + b;
 >! "third: " + c;
 
-if (a == 0) then;
+if (a == 0) then
     >! "TEST a PASSED";
-else;
+else
     >! "TEST a FAILED";
-end;
+end
 
-if (b == 2) then;
+if (b == 2) then
     >! "TEST b PASSED";
-else;
+else
     >! "TEST b FAILED";
-end;
+end
 
-if (c == 4) then;
+if (c == 4) then
     >! "TEST c PASSED";
-else;
+else
     >! "TEST c FAILED";
-end;
+end

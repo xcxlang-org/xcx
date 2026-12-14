@@ -1,0 +1,94 @@
+--- TEST: CTL-006
+--- Area: Control Flow
+--- Priority: high
+--- Name: AND/OR short-circuit evaluation
+--- Expect:
+---   The right operand of AND/OR is evaluated only when the left
+---   operand cannot decide the result. Guard shapes (size check then
+---   indexed read) are safe on empty containers. Identical truth
+---   tables and side-effect traces in JIT and --no-jit.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+i: evals = 0;
+func tru(-> b) { evals = evals + 1; return true; }
+func fals(-> b) { evals = evals + 1; return false; }
+
+--- ── AND: the left operand can decide ────────────────────────────────
+evals = 0;
+b: r1 = false AND tru();
+expect("AND false-left result false", r1 == false);
+expect("AND false-left skips right", evals == 0);
+
+evals = 0;
+b: r2 = true AND fals();
+expect("AND true-left result false", r2 == false);
+expect("AND true-left evaluates right", evals == 1);
+
+evals = 0;
+b: r3 = true AND tru();
+expect("AND true-left result true", r3 == true);
+expect("AND true-left evaluates right once", evals == 1);
+
+--- ── OR: the left operand can decide ─────────────────────────────────
+evals = 0;
+b: r4 = true OR fals();
+expect("OR true-left result true", r4 == true);
+expect("OR true-left skips right", evals == 0);
+
+evals = 0;
+b: r5 = false OR tru();
+expect("OR false-left result true", r5 == true);
+expect("OR false-left evaluates right", evals == 1);
+
+evals = 0;
+b: r6 = false OR fals();
+expect("OR false-left result false", r6 == false);
+expect("OR false-left evaluates right once", evals == 1);
+
+--- ── chains: every deciding operand skips the rest ───────────────────
+evals = 0;
+b: r7 = fals() AND fals() AND tru();
+expect("AND chain decides at first false", r7 == false);
+expect("AND chain evaluates exactly one operand", evals == 1);
+
+evals = 0;
+b: r8 = tru() OR tru() OR tru();
+expect("OR chain decides at first true", r8 == true);
+expect("OR chain evaluates exactly one operand", evals == 1);
+
+--- ── the guard shape: size check then indexed read ───────────────────
+array:i: empty {}
+b: g1 = empty.size() > 0 AND empty.get(0) == 5;
+expect("empty-array guard is false, no R303", g1 == false);
+
+array:i: data {5, -7, 9}
+b: g2 = data.size() > 0 AND data.get(0) == 5;
+expect("non-empty guard reads element", g2 == true);
+b: g3 = data.size() > 1 AND data.get(1) > 0;
+expect("non-empty guard rejects negative element", g3 == false);
+
+--- ── loop conditions with AND stay live across iterations ────────────
+i: hits = 0;
+i: k = 0;
+while (k < 10 AND hits < 3) do
+    hits = hits + 1;
+    k = k + 1;
+end
+expect("AND loop condition stops at hits limit", hits == 3);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+end

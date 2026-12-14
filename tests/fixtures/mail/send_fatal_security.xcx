@@ -1,0 +1,29 @@
+mail: secure_relay {
+    host = "127.0.0.1",
+    port = env.get("XCX_M3C_SMTP_PORT").toInt(),
+    tls = "implicit",
+    user = env.get("XCX_M3C_ABSENT_USER"),
+    pass = env.get("XCX_M3C_ABSENT_PASS"),
+    from = "sender@example.com",
+    allow = ["example.com"],
+    retries = 3
+}
+
+func submit_secure(-> json) {
+    return secure_relay.send { to = ["recipient@example.com"], subject = "TLS verification", text = "No transmission." };
+}
+
+fiber verify_connection() {
+    json: unreachable_receipt = submit_secure();
+    >! "UNREACHABLE=" + s(unreachable_receipt);
+on halt.error as recoverable_error;
+    >! "RECOVERED=" + recoverable_error;
+end
+on halt.fatal as fatal_error;
+    >! "FATAL=" + fatal_error;
+end
+}
+
+fiber: verification = verify_connection();
+verification.run();
+>! "UNREACHABLE MAIN";

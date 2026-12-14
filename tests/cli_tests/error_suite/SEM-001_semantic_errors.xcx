@@ -5,6 +5,17 @@
 --- Expect:
 ---   Failure during semantic analysis.
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = [S101] Undefined variable: undefined_var
+--- Runner: expect_diagnostic = [S102] Redefined variable: a
+--- Runner: expect_diagnostic = [S103] Type mismatch: expected bool, got str
+--- Runner: expect_diagnostic = [S104]
+--- Runner: expect_diagnostic = [S105]
+--- Runner: expect_diagnostic = [S106]
+--- Runner: expect_diagnostic = [S107]
+--- Runner: expect_diagnostic = [S108]
+--- Runner: expect_diagnostic = [S110]
+--- Runner: expect_diagnostic = [S111]
+--- Runner: expect_diagnostic = [S208]
 
 --- S101
 i: a = undefined_var + 1;
@@ -35,12 +46,12 @@ i: m = 5;
 m.missing_method();
 
 --- S111
-func add(i: x, i: y -> i) { return x + y; };
+func add(i: x, i: y -> i) { return x + y; }
 add(1);
 
 --- S208
 func not_fiber() {
     yield 1;
-};
+}
 
 >! "If this compiles, the test failed!";

@@ -1,0 +1,65 @@
+--- TEST: SUITE-64
+--- Area: Applications
+--- Priority: high
+--- Name: ISO date formatting and decomposition (cargo-test twin of programs/64_iso_roundtrip.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: ISO date formatting and decomposition — format() with padded
+--- and unpadded tokens, manual split-based parsing of the ISO string
+--- back into year/month/day numbers, date arithmetic verified through
+--- formatted output.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func pad2(i: n -> s) {
+    if (n < 10) then
+        return "0" + s(n);
+    end
+    return s(n);
+}
+
+func to_iso(date: d -> s) {
+    return pad2(d.year) + "-" + pad2(d.month) + "-" + pad2(d.day);
+}
+
+date: original = date("2024-12-25");
+s: iso = to_iso(original);
+expect("iso form", iso == "2024-12-25");
+
+--- Decompose the formatted string and compare against the date's own
+--- fields — the string round-trip without a variable-expression date.
+array:s: parts = iso.split("-");
+expect("year part", parts.get(0) == "2024");
+expect("month part", parts.get(1) == "12");
+expect("day part", parts.get(2) == "25");
+expect("fields match parts", original.year == 2024 AND original.month == 12 AND original.day == 25);
+
+date: advanced = original + 6;
+expect("plus six days iso", to_iso(advanced) == "2024-12-31");
+expect("advanced format dd/mm", advanced.format("DD/MM") == "31/12");
+
+expect("zero padded jan", to_iso(date("2024-01-05")) == "2024-01-05");
+expect("unpadded tokens", date("2024-01-05").format("M/D") == "1/5");
+expect("leap feb 29 stable", to_iso(date("2024-02-29")) == "2024-02-29");
+
+--- Ordering after arithmetic: six days lands the date after Christmas
+--- but before New Year.
+b: in_window = advanced > date("2024-12-30") AND advanced < date("2025-01-01");
+expect("advanced in window", in_window);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-64 failed";
+end

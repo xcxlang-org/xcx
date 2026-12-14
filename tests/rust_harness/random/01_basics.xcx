@@ -10,7 +10,7 @@ f: r3 = random.float(0.0, 5.0);
 f: r4 = random.float(0.0, 1.0 @step 0.1);
 >! "Float (0.0-1.0, step 0.1): " + r4;
 
-set:N: pool {10, 20, 30};
+set:N: pool {10, 20, 30}
 i: r5 = random.choice from pool;
 >! "Choice from {10, 20, 30}: " + r5;
 

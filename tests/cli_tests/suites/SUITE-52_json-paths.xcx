@@ -1,0 +1,81 @@
+--- TEST: SUITE-52
+--- Area: Applications
+--- Priority: high
+--- Name: JSON path surgery (cargo-test twin of programs/52_json_paths.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: JSON path surgery — deep dotted set/get, bracket array
+--- indices, push into nested arrays, first(), exists after writes,
+--- size of nested containers, and a missing-path read as a catchable
+--- halt.error inside a recovery arm.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+json: doc <<< {"server": {"host": "localhost", "ports": []}, "version": 1} >>>;
+
+doc.set("server.host", "xcx.internal");
+doc.set("server.tls", true);
+doc.set("server.ports[0]", 8080);
+doc.set("server.ports[1]", 8443);
+
+s: host;
+doc.bind("server.host", host);
+expect("deep set host", host == "xcx.internal");
+
+b: tls;
+doc.bind("server.tls", tls);
+expect("deep set bool", tls);
+
+json: ports = doc.get("server.ports");
+expect("ports size", ports.size() == 2);
+ports.push(9090);
+expect("push through get", doc.get("server.ports").size() == 3);
+
+json: first_port = doc.get("server.ports").first();
+i: fp;
+first_port.bind("", fp);
+expect("first port", fp == 8080);
+
+i: v;
+doc.bind("version", v);
+expect("scalar read", v == 1);
+expect("exists after set", doc.exists("server.tls"));
+expect("absent key", doc.exists("server.nope") == false);
+
+--- Reading a missing path through .bind() raises the documented R404
+--- ("JSON path not found") — catchable by a recovery arm. The arm has
+--- an implicit terminator, so the outcome is observed through a flag.
+b: ghost_caught = false;
+
+fiber read_missing(json: d) {
+    s: ghost;
+    d.bind("server.nope.deeper", ghost);
+    ghost_caught = false;
+on halt.error as e;
+    ghost_caught = true;
+    >! "caught: " + e;
+end
+}
+
+fiber: ghost_reader = read_missing(doc);
+ghost_reader.run();
+expect("missing path caught", ghost_caught);
+expect("silent get on missing path", doc.get("server.nope.deeper").toStr() == "false");
+expect("document intact after catch", doc.exists("server.host"));
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-52 failed";
+end

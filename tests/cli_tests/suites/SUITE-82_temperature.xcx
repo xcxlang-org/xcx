@@ -1,0 +1,67 @@
+--- TEST: SUITE-82
+--- Area: Applications
+--- Priority: high
+--- Name: Temperature unit conversions (cargo-test twin of programs/82_temperature.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: unit conversion arithmetic — Celsius/Fahrenheit/Kelvin
+--- roundtrips with epsilon comparison, float truncation via i(),
+--- int/float boundaries. No float equality on computed values.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func near(f: x, f: y -> b) {
+    f: d = x - y;
+    if (d < 0.0) then
+        d = 0.0 - d;
+    end
+    return d < 0.000001;
+}
+
+func c_to_f(f: c -> f) {
+    return c * 1.8 + 32.0;
+}
+
+func f_to_c(f: fv -> f) {
+    return (fv - 32.0) / 1.8;
+}
+
+func c_to_k(f: c -> f) {
+    return c + 273.15;
+}
+
+func k_to_c(f: k -> f) {
+    return k - 273.15;
+}
+
+expect("100C is 212F", near(c_to_f(100.0), 212.0));
+expect("0C is 32F", near(c_to_f(0.0), 32.0));
+expect("212F is 100C", near(f_to_c(212.0), 100.0));
+expect("-40 cross point", near(c_to_f(0.0 - 40.0), 0.0 - 40.0));
+expect("0C is 273.15K", near(c_to_k(0.0), 273.15));
+expect("300K is 26.85C", near(k_to_c(300.0), 26.85));
+expect("kelvin roundtrip", near(k_to_c(c_to_k(37.0)), 37.0));
+
+i: trunc = i(9.75);
+expect("truncate down", trunc == 9);
+i: trunc_neg = i(0.0 - 9.75);
+expect("truncate toward zero", trunc_neg == 0 - 9);
+f: widened = f(7);
+expect("int widens", near(widened, 7.0));
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-82 failed";
+end

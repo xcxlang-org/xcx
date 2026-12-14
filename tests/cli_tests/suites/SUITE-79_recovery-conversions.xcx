@@ -1,0 +1,69 @@
+--- TEST: SUITE-79
+--- Area: Applications
+--- Priority: high
+--- Name: Recovery over conversion failures (cargo-test twin of programs/79_recovery_conversions.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: recovery over conversion failures — "abc".toInt() and a
+--- missing map key each raise catchable halt.errors; the arms observe
+--- both payloads (via globals) and the program still exits clean.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+s: saw = "";
+b: reached_after = false;
+
+fiber convert_bad() {
+    s: raw = "not-a-number";
+    i: n = raw.toInt();
+    reached_after = true;
+on halt.error as e;
+    saw = e;
+end
+}
+
+fiber: c = convert_bad();
+c.run();
+expect("toInt failure caught", saw.length > 0);
+expect("toInt payload", saw HAS "convert");
+expect("post-halt line skipped", reached_after == false);
+
+map: ages {
+    schema = [s <-> i]
+    data = ["alice"::30]
+}
+
+fiber key_missing() {
+    i: a = ages.get("nobody");
+    reached_after = true;
+on halt.error as e;
+    saw = e;
+end
+}
+
+fiber: k = key_missing();
+k.run();
+expect("missing key caught", saw.length > 0);
+
+i: ok_int = "42".toInt();
+expect("valid toInt works", ok_int == 42);
+i: real = ages.get("alice");
+expect("valid key works", real == 30);
+expect("clear between runs", reached_after == false);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-79 failed";
+end

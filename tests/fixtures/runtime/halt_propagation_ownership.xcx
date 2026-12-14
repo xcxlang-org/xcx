@@ -1,0 +1,13 @@
+func fail_owned_payload(s: incoming -> s) {
+    s: retained_payload = incoming + " retained";
+    halt.error >! retained_payload;
+    return incoming;
+}
+
+func forward_owned_payload(s: incoming -> s) {
+    return fail_owned_payload(incoming);
+}
+
+s: shared_payload = "shared payload";
+s: failed_result = forward_owned_payload(shared_payload);
+s: unreachable_result = "not reached";

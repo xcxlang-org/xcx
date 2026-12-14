@@ -21,13 +21,13 @@ halt.alert >! "HALT-ALERT-2: Second warning";
 func risky_op(-> b) {
     halt.alert >! "HALT-ALERT-3: alert inside function";
     return true;
-};
+}
 
 b: result = risky_op();
-if (result == true) then;
+if (result == true) then
     >! "[HALT-001] PASS — function with halt.alert returned true";
-else;
+else
     >! "[HALT-001] FAIL — function with halt.alert did not return true";
-end;
+end
 
 >! "[HALT-001] PASS — halt.alert does not interrupt execution";

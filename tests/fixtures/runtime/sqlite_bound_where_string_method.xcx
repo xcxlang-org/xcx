@@ -1,0 +1,8 @@
+database: app { engine = "sqlite", path = ":memory:" }
+table: people { columns = [id :: i @pk, name :: s] rows = [EMPTY] }
+
+yield app.sync(people);
+yield app.exec("INSERT INTO people VALUES (1, 'ALICE')");
+table: materialized = yield app.fetch(people);
+table: filtered = materialized.where(name.lower() == "alice");
+>! "Unexpected filter success";

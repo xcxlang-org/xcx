@@ -1,0 +1,30 @@
+fiber take(array:json: items) {
+    >! "COUNT=" + s(items.size());
+}
+fiber numbers(-> i) {
+    yield 7;
+    return 9;
+}
+json: list <<< ["a", "b"] >>>;
+array:json: native;
+native.push("a");
+native.push("b");
+fiber: f = take(list);
+while (NOT f.isDone()) do
+    f.run();
+end
+fiber: i = take(native);
+while (NOT i.isDone()) do
+    i.run();
+end
+fiber: s = take(list);
+while (NOT s.isDone()) do
+    s.run();
+end
+fiber: b = take(native);
+while (NOT b.isDone()) do
+    b.run();
+end
+fiber:i: typed = numbers();
+>! "FIRST=" + s(typed.next());
+>! "LAST=" + s(typed.next());

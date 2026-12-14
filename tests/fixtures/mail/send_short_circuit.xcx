@@ -1,0 +1,31 @@
+mail: relay {
+    host = "localhost",
+    port = 2525,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    dry_run = true
+}
+
+func recorded(json: receipt -> b) {
+    return b(receipt.get("dryRun"));
+}
+
+func send_when_enabled(b: enabled -> b) {
+    return enabled AND recorded(relay.send {
+        to = ["recipient@example.com"],
+        subject = "Enabled delivery",
+        text = "The right operand ran."
+    });
+}
+
+func send_when_needed(b: already_sent -> b) {
+    return already_sent OR recorded(relay.send {
+        to = ["recipient@example.com"],
+        subject = "Needed delivery",
+        text = "The right operand ran."
+    });
+}
+
+b: should_send = env.get("XCX_TEST_SEND_MAIL") == "true";
+>! send_when_enabled(should_send);
+>! send_when_needed(NOT should_send);

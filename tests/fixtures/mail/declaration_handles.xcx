@@ -1,0 +1,41 @@
+mail: outbound {
+    host = "smtp.unreachable.invalid",
+    port = 587,
+    user = env.get("XCX_MAIL_ABSENT_USER"),
+    pass = env.get("XCX_MAIL_ABSENT_PASS"),
+    from = "Example <sender@example.com>",
+    allow = ["EXAMPLE.COM.", "example.com"]
+}
+mail: copied = outbound;
+func retain_mail(mail: handle -> mail) {
+    return handle;
+}
+func construct_mail(i: selected_port -> mail) {
+    mail: constructed {
+        host = "localhost",
+        port = selected_port,
+        from = "sender@example.com",
+        allow = ["example.com"],
+        dry_run = true
+    }
+    return constructed;
+}
+>! outbound.type();
+>! copied == outbound;
+>! retain_mail(copied) == outbound;
+mail: last_handle = copied;
+for iteration in 1 to 200 do
+    last_handle = construct_mail(2465);
+    last_handle = retain_mail(last_handle);
+end
+>! last_handle.type();
+>! last_handle;
+fiber inspect_handle(mail: incoming) {
+    >! incoming == outbound;
+    >! incoming.type();
+}
+fiber: inspection = inspect_handle(copied);
+while (NOT inspection.isDone()) do
+    inspection.run();
+end
+>! "COMPLETE";

@@ -1,48 +1,60 @@
 --- TEST: HALT-002
+--- Runner: expect_runtime_errors = 1
+--- Runner: expect_passes = 3
+--- Runner: expect_diagnostic = XCX Error: HALT-ERROR: error in fiber
 --- Area: Error Handling
 --- Priority: critical
---- Name: halt.error — interrupts frame, VM alive after return
+--- Name: halt.error in a function and in a manually resumed fiber
 --- Expect:
----   halt.error inside function interrupts that function.
----   Line after function call (in main scope) MUST execute — VM alive.
----   No non-zero exit — halt.error does not terminate VM.
+---   halt.error inside the function aborts the function frame.
+---   Explicit recovery handles the function error; the fiber error is unhandled.
+---   The process then exits with status 1.
 
 --- ── Subtest 1: halt.error in function — VM alive ─────────────────────────
 func will_error(i: n -> i) {
-    if (n == 0) then;
+    if (n == 0) then
         halt.error >! "HALT-ERROR: zero provided!";
+        >! "[HALT-002-1] FAIL - function continued after halt.error";
         return -1;
-    end;
+    end
     return n * 2;
-};
+}
 
-will_error(0);
->! "[HALT-002-1] PASS — VM alive after halt.error in function";
+fiber check_function_error() {
+    will_error(0);
+on halt.error as function_message;
+    if (function_message != "HALT-ERROR: zero provided!") then
+        halt.error >! function_message;
+    end
+    >! "[HALT-002-1] PASS — VM alive after halt.error in function";
+end
+}
+fiber: function_error_case = check_function_error();
+function_error_case.run();
 
 i: r2 = will_error(5);
-if (r2 == 10) then;
+if (r2 == 10) then
     >! "[HALT-002-2] PASS — will_error(5) = 10";
-else;
+else
     >! "[HALT-002-2] FAIL — will_error(5) = " + s(r2);
-end;
+end
 
---- ── Subtest 2: halt.error in fiber — fiber terminates, VM alive ────────
 fiber:i err_fiber(-> i) {
     yield 1;
     halt.error >! "HALT-ERROR: error in fiber";
+    >! "[HALT-002-4] FAIL - fiber continued after halt.error";
     yield 2;
     return 0;
-};
+}
 
 fiber:i: fe = err_fiber();
 i: v1 = fe.next();
 
-if (v1 == 1) then;
+if (v1 == 1) then
     >! "[HALT-002-3] PASS — fiber emitted 1 before error";
-else;
+else
     >! "[FIB-002-3] FAIL — fiber emitted " + s(v1);
-end;
+end
 
 fe.next();
->! "[HALT-002-4] PASS — VM alive after halt.error in fiber";
->! "[HALT-002] All subtests completed";
+>! "[HALT-002-4] FAIL - script continued after an unhandled fiber error";

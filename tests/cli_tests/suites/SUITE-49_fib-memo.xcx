@@ -1,0 +1,67 @@
+--- TEST: SUITE-49
+--- Area: Applications
+--- Priority: high
+--- Name: Memoized recursion (cargo-test twin of programs/49_fib_memo.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: memoized recursion — a map keyed by the string form of the
+--- argument holds computed Fibonacci values; the memoized path must
+--- agree with the naive path and collapse the call count.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+map: memo {
+    schema = [s <-> i]
+    data = [EMPTY]
+}
+i: calls = 0;
+
+func fib_memo(i: n -> i) {
+    calls = calls + 1;
+    s: key = s(n);
+    if (memo.contains(key)) then
+        return memo.get(key);
+    end
+    i: v = 0;
+    if (n < 2) then
+        v = n;
+    else
+        v = fib_memo(n - 1) + fib_memo(n - 2);
+    end
+    memo.insert(key, v);
+    return v;
+}
+
+func fib_naive(i: n -> i) {
+    if (n < 2) then
+        return n;
+    end
+    return fib_naive(n - 1) + fib_naive(n - 2);
+}
+
+expect("fib 10", fib_memo(10) == 55);
+expect("fib 20 vs naive", fib_memo(20) == fib_naive(20));
+expect("fib 30", fib_memo(30) == 832040);
+expect("fib 50", fib_memo(50) == 12586269025);
+expect("memo shrinks calls", calls <= 2 * 50 + 5);
+memo.insert("manual", 7);
+expect("memo holds strings", memo.get("manual") == 7);
+expect("fib 1", fib_memo(1) == 1);
+expect("fib 0", fib_memo(0) == 0);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-49 failed";
+end

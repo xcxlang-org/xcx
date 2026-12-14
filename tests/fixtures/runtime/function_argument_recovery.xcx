@@ -1,0 +1,27 @@
+i: error_calls = 0;
+i: success_calls = 0;
+func failing_argument(-> i) {
+    error_calls = error_calls + 1;
+    halt.error >! "argument_failed";
+    return 0;
+}
+func successful_argument(-> i) {
+    success_calls = success_calls + 1;
+    return 7;
+}
+func preserve_value(i: candidate -> i) { return candidate; }
+fiber recover_arguments() {
+    i: failed = preserve_value(failing_argument());
+    >! "UNREACHABLE";
+on halt.error as message;
+    >! "CAUGHT=" + message;
+    >! error_calls;
+    >! preserve_value(successful_argument());
+    >! success_calls;
+end
+}
+fiber: recovery = recover_arguments();
+while (NOT recovery.isDone()) do
+    recovery.run();
+end
+>! "COMPLETE";

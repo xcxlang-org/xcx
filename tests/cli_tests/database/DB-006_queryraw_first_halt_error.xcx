@@ -7,29 +7,32 @@
 ---   .first() on non-empty result returns correct object.
 ---   COUNT(*) works via queryRaw().first().
 
-database: app { engine = "sqlite", path = "tests_tmp/db006.db" };
+database: app { engine = "sqlite", path = "tests_tmp/db006.db" }
 
 table: users {
     columns = [ id :: i @auto @pk, name :: s, age :: i ]
     rows = [EMPTY]
-};
+}
+
+fiber test_empty(-> b) {
+    json: row = yield app.queryRaw("SELECT * FROM users WHERE age > ?", [999]).first();
+    >! "[DB-006-1] FAIL - .first() on empty result did not trigger halt.error";
+    return false;
+on halt.error as e;
+    >! "[DB-006-1] PASS - .first() triggered halt.error (recovered)";
+end
+}
 
 fiber run(-> b) {
     yield app.sync(users);
     yield app.truncate(users);
 
-    fiber test_empty(-> b) {
-        json: row = yield app.queryRaw("SELECT * FROM users WHERE age > ?", [999]).first();
-        >! "[DB-006-1] FAIL - .first() on empty result did not trigger halt.error";
-        return false;
-    };
-
     fiber:b: f1 = test_empty();
     f1.next();
 
-    if (f1.isDone()) then;
+    if (f1.isDone()) then
         >! "[DB-006-1] PASS - fiber completed after halt.error in .first()";
-    end;
+    end
 
     yield app.insert(users, "Alice", 25);
     yield app.insert(users, "Bob", 30);
@@ -38,23 +41,23 @@ fiber run(-> b) {
     i: n;
     count_row.bind("n", n);
 
-    if (n == 2) then;
+    if (n == 2) then
         >! "[DB-006-2] PASS - COUNT(*) = 2";
-    else;
+    else
         >! "[DB-006-2] FAIL - COUNT(*) = " + s(n) + " (expected 2)";
-    end;
+    end
 
     json: results = yield app.queryRaw("SELECT * FROM users WHERE age > ?", [100]);
 
-    if (results.size() == 0) then;
+    if (results.size() == 0) then
         >! "[DB-006-3] PASS - size() = 0, correctly avoiding .first()";
-    else;
+    else
         >! "[DB-006-3] FAIL - size() = " + s(results.size());
-    end;
+    end
 
     app.close();
     return true;
-};
+}
 
 fiber:b: f = run();
 f.next();

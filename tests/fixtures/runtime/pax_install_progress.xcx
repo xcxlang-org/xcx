@@ -1,0 +1,6 @@
+include "../../../lib/pax/src/ui/ui.xcx";
+
+uiSetColor(false);
+uiAnimSet(env.args().contains("animate"));
+
+include "../../../lib/pax/tests/project_manifest.xcx";

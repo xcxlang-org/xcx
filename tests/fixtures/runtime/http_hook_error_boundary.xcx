@@ -1,0 +1,91 @@
+i: hook_error_port = env.get("XCX_TEST_PORT").toInt();
+i: hook_error_workers = env.get("XCX_TEST_WORKERS").toInt();
+s: hook_error_identity = env.get("XCX_TEST_INSTANCE");
+database: hook_error_db { engine = "sqlite", path = "hook-errors.db" }
+
+func fail_hook_call() {
+    halt.error >! "HOOK_CALL_REJECTED";
+}
+
+fiber global_error_hook(json: req -> json) {
+    s: path;
+    req.bind("path", path);
+    if (path == "/global-failure") then
+        fail_hook_call();
+    end
+    return <<< {} >>>;
+}
+
+fiber hook_error_health(json: req -> json) {
+    yield net.respond(200, hook_error_identity);
+    return <<< {} >>>;
+}
+
+fiber rejecting_hook(json: req -> json) {
+    json: invalid_document = json.parse("{ broken hook input");
+    return <<< {} >>>;
+}
+
+fiber protected_handler(json: req -> json) {
+    yield net.respond(200, "UNEXPECTED_HANDLER_EXECUTION");
+    return <<< {} >>>;
+}
+
+fiber explicit_error_hook(json: req -> json) {
+    fail_hook_call();
+    return <<< {} >>>;
+}
+
+fiber sql_error_hook(json: req -> json) {
+    yield hook_error_db.exec("INSERT INTO missing_table VALUES (1)");
+    return <<< {} >>>;
+}
+
+fiber later_hook(json: req -> json) {
+    store.write("late-hook.flag", "executed");
+    return <<< {} >>>;
+}
+
+fiber recovered_error_hook(json: req -> json) {
+    json: parsed = json.parse("{ broken recoverable hook input");
+    return <<< {} >>>;
+on halt.error as failure;
+    if (NOT (failure HAS "R305")) then halt.fatal >! failure; end
+    req.set("recovery", "RECOVERED");
+end
+}
+
+fiber recovered_hook_handler(json: req -> json) {
+    s: message;
+    req.bind("recovery", message);
+    yield net.respond(200, message);
+    return <<< {} >>>;
+}
+
+fiber responding_error_hook(json: req -> json) {
+    yield net.respond(401, "BLOCKED");
+    fail_hook_call();
+    return <<< {} >>>;
+}
+
+fiber passing_hook(json: req -> json) {
+    req.set("visited", true);
+    return <<< {} >>>;
+}
+
+serve: hook_error_server {
+    host = "127.0.0.1",
+    port = hook_error_port,
+    workers = hook_error_workers,
+    before = [global_error_hook],
+    routes = [
+        "GET /health" :: hook_error_health,
+        "GET /protected" :: protected_handler @before(rejecting_hook, later_hook),
+        "GET /explicit-error" :: protected_handler @before(explicit_error_hook, later_hook),
+        "GET /sql-error" :: protected_handler @before(sql_error_hook, later_hook),
+        "GET /global-failure" :: protected_handler @before(later_hook),
+        "GET /recovered" :: recovered_hook_handler @before(recovered_error_hook),
+        "GET /responded" :: protected_handler @before(responding_error_hook, later_hook),
+        "GET /pass" :: hook_error_health @before(passing_hook)
+    ]
+}

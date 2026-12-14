@@ -1,0 +1,110 @@
+--- TEST: SUITE-89
+--- Area: Applications
+--- Priority: high
+--- Name: Tower of Hanoi with legality oracle (cargo-test twin of programs/89_hanoi.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: Tower of Hanoi — recursive move generation into a log, the
+--- 2^n - 1 move-count invariant, every move verified legal against
+--- simulated pegs (only the top disk moves, never onto a smaller one),
+--- and the final tower rebuilt on the target peg.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+array:s: moves {}
+array:i: peg_a {}
+array:i: peg_b {}
+array:i: peg_c {}
+
+func peg_pop(s: name -> i) {
+    if (name == "A") then
+        i: v = peg_a.get(peg_a.size() - 1);
+        peg_a.delete(peg_a.size() - 1);
+        return v;
+    end
+    if (name == "B") then
+        i: vb = peg_b.get(peg_b.size() - 1);
+        peg_b.delete(peg_b.size() - 1);
+        return vb;
+    end
+    i: vc = peg_c.get(peg_c.size() - 1);
+    peg_c.delete(peg_c.size() - 1);
+    return vc;
+}
+
+func peg_push(s: name, i: disk, b: legal -> b) {
+    --- AND does not short-circuit: the size guard and the top-disk check
+    --- are nested so .get() never runs on an empty peg.
+    if (name == "A") then
+        if (peg_a.size() > 0) then
+            if (peg_a.get(peg_a.size() - 1) < disk) then
+                return false;
+            end
+        end
+        peg_a.push(disk);
+        return legal;
+    end
+    if (name == "B") then
+        if (peg_b.size() > 0) then
+            if (peg_b.get(peg_b.size() - 1) < disk) then
+                return false;
+            end
+        end
+        peg_b.push(disk);
+        return legal;
+    end
+    if (peg_c.size() > 0) then
+        if (peg_c.get(peg_c.size() - 1) < disk) then
+            return false;
+        end
+    end
+    peg_c.push(disk);
+    return legal;
+}
+
+func hanoi(i: n, s: from, s: to, s: via, b: legal -> b) {
+    if (n == 0) then
+        return legal;
+    end
+    legal = hanoi(n - 1, from, via, to, legal);
+    moves.push(from + "->" + to);
+    i: disk = peg_pop(from);
+    legal = peg_push(to, disk, legal);
+    legal = hanoi(n - 1, via, to, from, legal);
+    return legal;
+}
+
+i: n_disks = 5;
+i: d = n_disks;
+while (d >= 1) do
+    peg_a.push(d);
+    d = d - 1;
+end
+
+b: all_legal = hanoi(n_disks, "A", "C", "B", true);
+
+expect("move count 2^n - 1", moves.size() == 31);
+expect("all moves legal", all_legal);
+expect("source emptied", peg_a.size() == 0);
+expect("spare emptied", peg_b.size() == 0);
+expect("target holds all", peg_c.size() == 5);
+expect("target ordered", peg_c.get(0) == 5 AND peg_c.get(4) == 1);
+expect("first move A->C", moves.get(0) == "A->C");
+expect("last move A->C", moves.get(30) == "A->C");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-89 failed";
+end

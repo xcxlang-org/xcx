@@ -1,4 +1,4 @@
-array:i: nums {10, 20, 30, 40, 50};
+array:i: nums {10, 20, 30, 40, 50}
 i: first = nums.get(0);
 i: last = nums.get(4);
 >! "First: " + first;
@@ -9,7 +9,7 @@ b: has20 = nums.contains(20);
 b: has99 = nums.contains(99);
 >! "Contains 20: " + has20;
 >! "Contains 99: " + has99;
-set:N: primes {2, 3, 5, 7, 11};
+set:N: primes {2, 3, 5, 7, 11}
 b: has5 = primes.contains(5);
 b: has4 = primes.contains(4);
 >! "Set has 5: " + has5;
@@ -23,7 +23,7 @@ map: scores {
         "bob" :: 80,
         "carol" :: 73
     ]
-};
+}
 i: alice_score = scores.get("alice");
 >! "Alice score: " + alice_score;
 

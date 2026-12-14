@@ -1,0 +1,85 @@
+--- TEST: SUITE-70
+--- Runner: expect_passes = 12
+--- Area: Applications
+--- Priority: high
+--- Name: SQLite CRUD with upsert (cargo-test twin of programs/70_sqlite_crm.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: SQLite CRUD with an upsert — sync from a @pk table, named
+--- inserts, fetch with .where(), save() as insert-then-update (insertId
+--- semantics), remove with .where(), truncate. Self-cleaning.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+store.delete("prog70_crm.db");
+database: crm {
+    engine = "sqlite",
+    path = "prog70_crm.db"
+}
+
+table: customers {
+    columns = [
+        id    :: i @pk,
+        email :: s @unique,
+        name  :: s,
+        tier  :: s @default("free")
+    ]
+    rows = [EMPTY]
+}
+
+--- Prepare the replacement row before the table is bound to SQLite.
+customers.add(id = 2, email = "b@x.io", name = "robert", tier = "pro");
+yield crm.sync(customers);
+
+yield crm.insert(customers, id = 2, email = "b@x.io", name = "bob", tier = "pro") as i2;
+expect("insert id 2", i2.insertId == 2);
+yield crm.insert(customers, id = 1, email = "a@x.io", name = "alice") as i1;
+expect("insert id 1", i1.insertId == 1);
+
+table: all = yield crm.fetch(customers);
+expect("fetch count", all.count() == 2);
+
+table: pros = yield crm.fetch(customers).where(tier == "pro");
+expect("pro count", pros.count() == 1);
+expect("pro is bob", pros.get(0).name == "bob");
+
+--- save() upserts on the primary key: the local row carries the pk of
+--- the stored row, so the INSERT conflicts on id and becomes an update.
+yield crm.save(customers) as up;
+expect("upsert affected one", up.affected == 1);
+--- The conflicting row has a different ID from the most recent insert.
+expect("upsert is update not insert", up.insertId == 2);
+
+table: after_up = yield crm.fetch(customers).where(email == "b@x.io");
+expect("upsert single row", after_up.count() == 1);
+expect("upsert changed name", after_up.get(0).name == "robert");
+
+yield crm.remove(customers).where(tier == "free");
+table: after_rm = yield crm.fetch(customers);
+expect("remove where", after_rm.count() == 1);
+
+yield crm.truncate(customers);
+table: empty_t = yield crm.fetch(customers);
+expect("truncate empties", empty_t.count() == 0);
+
+yield crm.drop(customers);
+crm.close();
+store.delete("prog70_crm.db");
+expect("db cleaned", store.exists("prog70_crm.db") == false);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-70 failed";
+end

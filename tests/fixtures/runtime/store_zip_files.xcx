@@ -1,0 +1,13 @@
+func create_archive(array:s: selected_paths, s: archive_path) {
+    b: written = store.zipFiles(selected_paths, archive_path);
+    >! written;
+}
+
+array:s: arguments = env.args();
+array:s: selected;
+if (arguments.size() > 3) then
+    for position in 3 to (arguments.size() - 1) do
+        selected.push(arguments.get(position));
+    end
+end
+create_archive(selected, arguments.get(2));

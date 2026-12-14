@@ -1,0 +1,170 @@
+--- TEST: MIN-31
+--- Area: Smoke
+--- Priority: high
+--- Name: match/when — semantic corners (snapshot semantics under reassignment, const init, float/bool matchee in expression form, wide values, arm-count scaling, deep nesting)
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+--- SECTION 1: arm body reassigns the matched variable (snapshot semantics)
+
+i: c1 = 1;
+match c1
+    when 1   c1 = 5;
+    when 5   c1 = 9;
+end
+expect("reassigned variable does not re-route later arms", c1 == 5);
+
+i: c1b = 2;
+match c1b
+    when 2   c1b = 7;
+    when 7   c1b = -1;
+    else     c1b = -2;
+end
+expect("later arm never sees the reassigned value", c1b == 7);
+
+--- SECTION 2: const initialized from a match expression
+
+const i: C_FROM_MATCH = match 3
+    when 3     100;
+    when 4     200;
+    else       300;
+end
+expect("const int from match with else", C_FROM_MATCH == 100);
+
+const s: C_FROM_MATCH_S = match "x"
+    when "x"   "yes";
+    else       "no";
+end
+expect("const string from match with else", C_FROM_MATCH_S == "yes");
+
+--- SECTION 3: matchee types in expression form not covered by MIN-30
+
+f: c3 = match 2.5
+    when 1.5   10.0;
+    when 2.5   20.0;
+    else       30.0;
+end
+expect("float matchee in expression form", c3 == 20.0);
+
+s: c4 = match false
+    when true    "t";
+    when false   "f";
+    else         "unmatched";
+end
+expect("bool matchee in expression form", c4 == "f");
+
+f: c5 = match 1.25
+    when fval   fval * 2.0;
+    else        0.0;
+end
+expect("float alias in expression arm", c5 == 2.5);
+
+--- SECTION 4: wide values near the integer range edges
+
+i: c6 = 0;
+match 2000000000
+    when 2000000000   c6 = 1;
+    else              c6 = 2;
+end
+expect("large positive literal pattern", c6 == 1);
+
+i: c7 = 0;
+match 1999999999
+    when 2000000000,,2100000000   c7 = 1;
+    else                          c7 = 2;
+end
+expect("large range rejects below-bound value", c7 == 2);
+
+i: c8 = 0;
+match -2000000000
+    when -2100000000,,-1999999999   c8 = 1;
+    else                            c8 = 2;
+end
+expect("large negative range", c8 == 1);
+
+--- SECTION 5: scaling
+
+i: c9 = 0;
+match 27
+    when 1   c9 = 1;
+    when 2   c9 = 2;
+    when 3   c9 = 3;
+    when 4   c9 = 4;
+    when 5   c9 = 5;
+    when 6   c9 = 6;
+    when 7   c9 = 7;
+    when 8   c9 = 8;
+    when 9   c9 = 9;
+    when 10  c9 = 10;
+    when 11  c9 = 11;
+    when 12  c9 = 12;
+    when 13  c9 = 13;
+    when 14  c9 = 14;
+    when 15  c9 = 15;
+    when 16  c9 = 16;
+    when 17  c9 = 17;
+    when 18  c9 = 18;
+    when 19  c9 = 19;
+    when 20  c9 = 20;
+    when 21  c9 = 21;
+    when 22  c9 = 22;
+    when 23  c9 = 23;
+    when 24  c9 = 24;
+    when 25  c9 = 25;
+    when 26  c9 = 26;
+    when 27  c9 = 27;
+    when 28  c9 = 28;
+    when 29  c9 = 29;
+    when 30  c9 = 30;
+    else     c9 = -1;
+end
+expect("thirty-arm match routes correctly", c9 == 27);
+
+i: c10 = 0;
+match 17
+    when 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14 | 15 | 16 | 17 | 18 | 19 | 20   c10 = 1;
+    else   c10 = 2;
+end
+expect("twenty-way alternative", c10 == 1);
+
+--- SECTION 6: depth and boundary patterns
+
+s: c11 = "";
+match 1
+    when 1
+        match 2
+            when 2
+                match 3
+                    when 3   c11 = "deep";
+                    else     c11 = "no3";
+                end
+            else
+                c11 = "no2";
+        end
+    else
+        c11 = "no1";
+end
+expect("three-level nesting", c11 == "deep");
+
+i: c12 = 0;
+match ""
+    when ""    c12 = 1;
+    else       c12 = 2;
+end
+expect("empty string pattern", c12 == 1);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+end

@@ -1,0 +1,7 @@
+json: view <<< {"name":"<Alice>"} >>>;
+>! "ESCAPED=" + mail.escape("<");
+>! "HTML=" + mail.render("{{name}}", view);
+>! "TEXT=" + mail.render_text("{{name}}", view);
+>! "NESTED=" + s(env.get(mail.escape("PATH")) == env.get("PATH"));
+s: mail = "ordinary";
+>! "VARIABLE=" + mail.upper();

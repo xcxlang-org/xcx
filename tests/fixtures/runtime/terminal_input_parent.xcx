@@ -1,0 +1,12 @@
+func capture_child_input(-> s) {
+    return .terminal !run "terminal_input_child.xcx";
+}
+
+>! "PARENT_START";
+for attempt in 1 to 3 do
+    s: captured = capture_child_input();
+    if (captured != "CHILD_READY\nCHILD_RECEIVED\n") then
+        halt.fatal @code 8 >! "Captured child stdout changed";
+    end
+end
+>! "PARENT_COMPLETE";

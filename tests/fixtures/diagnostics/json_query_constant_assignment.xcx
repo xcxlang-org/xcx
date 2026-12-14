@@ -1,0 +1,3 @@
+database: db { engine = "sqlite", path = ":memory:" }
+const json: rows = db.queryRaw("SELECT 1 AS value");
+rows = db.queryRaw("SELECT 2 AS value");

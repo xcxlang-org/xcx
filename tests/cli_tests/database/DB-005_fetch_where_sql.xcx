@@ -9,12 +9,12 @@
 ---   This file tests positive cases only.
 ---   Negative (string method in where) is in DB-005b.
 
-database: app { engine = "sqlite", path = "tests_tmp/db005.db" };
+database: app { engine = "sqlite", path = "tests_tmp/db005.db" }
 
 table: users {
     columns = [ id :: i @auto @pk, name :: s, age :: i, role :: s ]
     rows = [EMPTY]
-};
+}
 
 yield app.sync(users);
 yield app.insert(users, "Alice", 25, "admin");
@@ -24,45 +24,45 @@ yield app.insert(users, "Dana", 14, "user");
 
 table: adults = yield app.fetch(users).where(age > 18);
 
-if (adults.count() == 2) then;
+if (adults.count() == 2) then
     >! "[DB-005-1] PASS - adults.count() = 2";
-else;
+else
     >! "[DB-005-1] FAIL - adults.count() = " + s(adults.count()) + " (expected 2)";
-end;
+end
 
 table: admins = yield app.fetch(users).where(age > 18 AND role == "admin");
 
-if (admins.count() == 2) then;
+if (admins.count() == 2) then
     >! "[DB-005-2] PASS - admins.count() = 2";
-else;
+else
     >! "[DB-005-2] FAIL - admins.count() = " + s(admins.count()) + " (expected 2)";
-end;
+end
 
 table: chained = yield app.fetch(users)
     .where(age > 18)
     .where(role == "admin");
 
-if (chained.count() == 2) then;
+if (chained.count() == 2) then
     >! "[DB-005-3] PASS - chained.count() = 2 (identical result to AND)";
-else;
+else
     >! "[DB-005-3] FAIL - chained.count() = " + s(chained.count());
-end;
+end
 
 i: min_age = 18;
 table: using_var = yield app.fetch(users).where(age > min_age);
 
-if (using_var.count() == 2) then;
+if (using_var.count() == 2) then
     >! "[DB-005-4] PASS - local variable in where() works";
-else;
+else
     >! "[DB-005-4] FAIL - using_var.count() = " + s(using_var.count());
-end;
+end
 
 table: or_result = yield app.fetch(users).where(age < 16 OR role == "admin");
 
-if (or_result.count() == 3) then;
+if (or_result.count() == 3) then
     >! "[DB-005-5] PASS - OR filter: count = 3";
-else;
+else
     >! "[DB-005-5] FAIL - OR filter: count = " + s(or_result.count()) + " (expected 3)";
-end;
+end
 
 app.close();

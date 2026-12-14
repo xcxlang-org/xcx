@@ -1,0 +1,34 @@
+include "../../../lib/mathlib/src/math.xcx" as math;
+
+func evaluate_numeric_case(json: sample -> s) {
+    s: operation;
+    sample.bind("operation", operation);
+    if (operation == "combinations") then
+        i: population;
+        i: selection;
+        sample.bind("n", population);
+        sample.bind("k", selection);
+        return s(math.combinations(population, selection));
+    end
+    f: argument;
+    sample.bind("value", argument);
+    if (operation == "ln") then return s(math.ln_f(argument)); end
+    if (operation == "exp") then return s(math.exp_f(argument)); end
+    if (operation == "atan") then return s(math.atan_f(argument)); end
+    if (operation == "asin") then return s(math.asin_f(argument)); end
+    if (operation == "acos") then return s(math.acos_f(argument)); end
+    if (operation == "nroot") then
+        i: degree;
+        sample.bind("degree", degree);
+        return s(math.nroot_f(argument, degree));
+    end
+    halt.error >! "Unknown numerical test operation";
+    return "";
+}
+
+json: numerical_samples = json.parse(store.read("cases.json"));
+i: numerical_index = 0;
+while (numerical_index < numerical_samples.size()) do
+    >! evaluate_numeric_case(numerical_samples.get(numerical_index));
+    numerical_index = numerical_index + 1;
+end

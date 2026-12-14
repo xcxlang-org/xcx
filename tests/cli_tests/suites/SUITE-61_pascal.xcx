@@ -1,0 +1,107 @@
+--- TEST: SUITE-61
+--- Area: Applications
+--- Priority: high
+--- Name: Pascal's triangle (cargo-test twin of programs/61_pascal.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: Pascal's triangle row by row — next row from the previous via
+--- boundary + pairwise sums, row sums as powers of two, symmetry, and
+--- a captured row joined into a string for exact comparison.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func join_row(array:i: candidate -> s) {
+    s: got = "";
+    i: i2 = 0;
+    while (i2 < candidate.size()) do
+        if (i2 > 0) then
+            got = got + ",";
+        end
+        got = got + s(candidate.get(i2));
+        i2 = i2 + 1;
+    end
+    return got;
+}
+
+array:i: row {1}
+array:i: next {}
+s: row5_str = "";
+i: n = 1;
+b: all_ok = true;
+while (n < 12) do
+    next.clear();
+    next.push(1);
+    i: k = 0;
+    while (k < row.size() - 1) do
+        next.push(row.get(k) + row.get(k + 1));
+        k = k + 1;
+    end
+    next.push(1);
+
+    i: sum = 0;
+    i: t = 0;
+    while (t < next.size()) do
+        sum = sum + next.get(t);
+        t = t + 1;
+    end
+    i: pow = 1;
+    i: c = 0;
+    while (c < n) do
+        pow = pow * 2;
+        c = c + 1;
+    end
+    if (sum != pow) then
+        all_ok = false;
+    end
+
+    i: half = 0;
+    while (half < next.size() / 2) do
+        if (next.get(half) != next.get(next.size() - 1 - half)) then
+            all_ok = false;
+        end
+        half = half + 1;
+    end
+
+    --- Array assignment aliases (reference semantics), so the new row
+    --- is copied element by element instead of `row = next`.
+    row.clear();
+    i: cp = 0;
+    while (cp < next.size()) do
+        row.push(next.get(cp));
+        cp = cp + 1;
+    end
+    n = n + 1;
+    if (n == 6) then
+        row5_str = join_row(row);
+    end
+end
+expect("row sums are powers of two", all_ok);
+expect("row 11 size", row.size() == 12);
+expect("row 11 peak", row.get(5) == 462);
+expect("row 11 second", row.get(1) == 11);
+expect("captured row 5", row5_str == "1,5,10,10,5,1");
+
+i: hockey = 0;
+i: c2 = 0;
+while (c2 <= 4) do
+    hockey = hockey + row.get(c2);
+    c2 = c2 + 1;
+end
+expect("row 11 first five sum", hockey == 562);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-61 failed";
+end

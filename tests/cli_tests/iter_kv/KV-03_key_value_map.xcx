@@ -1,0 +1,28 @@
+--- TEST: KV-03
+--- Area: Iteration
+--- Priority: high
+--- Name: for k, v over a map iterates in insertion order with typed values
+--- Expect:
+---   k is the key (string), v the typed value (int here).
+---   Order is insertion order (map storage).
+
+map: ages {
+    schema = [s <-> i]
+    data = ["zoe" :: 31, "adam" :: 22, "mike" :: 27]
+}
+s: seen = "";
+i: sum = 0;
+for k, v in ages do
+    seen = seen + k + ",";
+    sum = sum + v;
+end
+if (seen != "zoe,adam,mike,") then
+    >! "[KV-03] FAIL - order wrong: " + seen;
+else
+    >! "[KV-03] PASS - insertion order";
+end
+if (sum != 80) then
+    >! "[KV-03] FAIL - typed values wrong, sum " + s(sum);
+else
+    >! "[KV-03] PASS - typed values";
+end

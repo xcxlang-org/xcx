@@ -1,0 +1,55 @@
+--- TEST: SUITE-77
+--- Area: Applications
+--- Priority: high
+--- Name: Recovery on builtin bounds failure (cargo-test twin of programs/77_recovery_bounds.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: halt.error recovery on builtin failures — an out-of-bounds
+--- array read (R303) inside a fiber is caught by an `on halt.error as e`
+--- arm; the payload is non-empty, the tally is undone (clean exit), and
+--- execution after the resume point is reachable.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+array:i: data {10, 20, 30}
+b: caught = false;
+s: payload = "";
+
+fiber risky(i: idx) {
+    i: v = data.get(idx);
+    caught = false;
+on halt.error as e;
+    caught = true;
+    payload = e;
+end
+}
+
+fiber: ok_run = risky(1);
+ok_run.run();
+expect("in-bounds no catch", caught == false);
+
+fiber: bad_run = risky(99);
+bad_run.run();
+expect("oob caught", caught);
+expect("payload non-empty", payload.length > 0);
+
+fiber: ok2 = risky(2);
+ok2.run();
+expect("still works after catch", caught == false);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-77 failed";
+end

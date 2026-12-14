@@ -6,7 +6,7 @@ fiber increment_counter(-> b) {
     counter = counter + 1;
     yield false;
     return false;
-};
+}
 
 >! "Initial counter: " + s(counter);
 

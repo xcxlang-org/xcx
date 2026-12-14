@@ -1,0 +1,14 @@
+--- TEST: DIAG-09
+--- Area: Diagnostics
+--- Priority: high
+--- Name: @step is not supported in key-value iteration
+--- Expect:
+---   'for k, v in ... @step' must be rejected.
+---   The file must not compile; exit code 1.
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = @step is not supported for key-value iteration
+
+json: cfg <<< {"a": 1, "b": 2} >>>;
+for k, v in cfg @step 2 do
+    >! k;
+end

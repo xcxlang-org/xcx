@@ -1,0 +1,75 @@
+>! "EXECUTION_STARTED";
+func configure_at_boundary(-> mail) {
+    i: local_000 = 0; i: local_001 = 1; i: local_002 = 2; i: local_003 = 3;
+    i: local_004 = 4; i: local_005 = 5; i: local_006 = 6; i: local_007 = 7;
+    i: local_008 = 8; i: local_009 = 9; i: local_010 = 10; i: local_011 = 11;
+    i: local_012 = 12; i: local_013 = 13; i: local_014 = 14; i: local_015 = 15;
+    i: local_016 = 16; i: local_017 = 17; i: local_018 = 18; i: local_019 = 19;
+    i: local_020 = 20; i: local_021 = 21; i: local_022 = 22; i: local_023 = 23;
+    i: local_024 = 24; i: local_025 = 25; i: local_026 = 26; i: local_027 = 27;
+    i: local_028 = 28; i: local_029 = 29; i: local_030 = 30; i: local_031 = 31;
+    i: local_032 = 32; i: local_033 = 33; i: local_034 = 34; i: local_035 = 35;
+    i: local_036 = 36; i: local_037 = 37; i: local_038 = 38; i: local_039 = 39;
+    i: local_040 = 40; i: local_041 = 41; i: local_042 = 42; i: local_043 = 43;
+    i: local_044 = 44; i: local_045 = 45; i: local_046 = 46; i: local_047 = 47;
+    i: local_048 = 48; i: local_049 = 49; i: local_050 = 50; i: local_051 = 51;
+    i: local_052 = 52; i: local_053 = 53; i: local_054 = 54; i: local_055 = 55;
+    i: local_056 = 56; i: local_057 = 57; i: local_058 = 58; i: local_059 = 59;
+    i: local_060 = 60; i: local_061 = 61; i: local_062 = 62; i: local_063 = 63;
+    i: local_064 = 64; i: local_065 = 65; i: local_066 = 66; i: local_067 = 67;
+    i: local_068 = 68; i: local_069 = 69; i: local_070 = 70; i: local_071 = 71;
+    i: local_072 = 72; i: local_073 = 73; i: local_074 = 74; i: local_075 = 75;
+    i: local_076 = 76; i: local_077 = 77; i: local_078 = 78; i: local_079 = 79;
+    i: local_080 = 80; i: local_081 = 81; i: local_082 = 82; i: local_083 = 83;
+    i: local_084 = 84; i: local_085 = 85; i: local_086 = 86; i: local_087 = 87;
+    i: local_088 = 88; i: local_089 = 89; i: local_090 = 90; i: local_091 = 91;
+    i: local_092 = 92; i: local_093 = 93; i: local_094 = 94; i: local_095 = 95;
+    i: local_096 = 96; i: local_097 = 97; i: local_098 = 98; i: local_099 = 99;
+    i: local_100 = 100; i: local_101 = 101; i: local_102 = 102; i: local_103 = 103;
+    i: local_104 = 104; i: local_105 = 105; i: local_106 = 106; i: local_107 = 107;
+    i: local_108 = 108; i: local_109 = 109; i: local_110 = 110; i: local_111 = 111;
+    i: local_112 = 112; i: local_113 = 113; i: local_114 = 114; i: local_115 = 115;
+    i: local_116 = 116; i: local_117 = 117; i: local_118 = 118; i: local_119 = 119;
+    i: local_120 = 120; i: local_121 = 121; i: local_122 = 122; i: local_123 = 123;
+    i: local_124 = 124; i: local_125 = 125; i: local_126 = 126; i: local_127 = 127;
+    i: local_128 = 128; i: local_129 = 129; i: local_130 = 130; i: local_131 = 131;
+    i: local_132 = 132; i: local_133 = 133; i: local_134 = 134; i: local_135 = 135;
+    i: local_136 = 136; i: local_137 = 137; i: local_138 = 138; i: local_139 = 139;
+    i: local_140 = 140; i: local_141 = 141; i: local_142 = 142; i: local_143 = 143;
+    i: local_144 = 144; i: local_145 = 145; i: local_146 = 146; i: local_147 = 147;
+    i: local_148 = 148; i: local_149 = 149; i: local_150 = 150; i: local_151 = 151;
+    i: local_152 = 152; i: local_153 = 153; i: local_154 = 154; i: local_155 = 155;
+    i: local_156 = 156; i: local_157 = 157; i: local_158 = 158; i: local_159 = 159;
+    i: local_160 = 160; i: local_161 = 161; i: local_162 = 162; i: local_163 = 163;
+    i: local_164 = 164; i: local_165 = 165; i: local_166 = 166; i: local_167 = 167;
+    i: local_168 = 168; i: local_169 = 169; i: local_170 = 170; i: local_171 = 171;
+    i: local_172 = 172; i: local_173 = 173; i: local_174 = 174; i: local_175 = 175;
+    i: local_176 = 176; i: local_177 = 177; i: local_178 = 178; i: local_179 = 179;
+    i: local_180 = 180; i: local_181 = 181; i: local_182 = 182; i: local_183 = 183;
+    i: local_184 = 184; i: local_185 = 185; i: local_186 = 186; i: local_187 = 187;
+    i: local_188 = 188; i: local_189 = 189; i: local_190 = 190; i: local_191 = 191;
+    i: local_192 = 192; i: local_193 = 193; i: local_194 = 194; i: local_195 = 195;
+    i: local_196 = 196; i: local_197 = 197; i: local_198 = 198; i: local_199 = 199;
+    i: local_200 = 200; i: local_201 = 201; i: local_202 = 202; i: local_203 = 203;
+    i: local_204 = 204; i: local_205 = 205; i: local_206 = 206; i: local_207 = 207;
+    i: local_208 = 208; i: local_209 = 209; i: local_210 = 210; i: local_211 = 211;
+    i: local_212 = 212; i: local_213 = 213; i: local_214 = 214; i: local_215 = 215;
+    i: local_216 = 216; i: local_217 = 217; i: local_218 = 218; i: local_219 = 219;
+    i: local_220 = 220; i: local_221 = 221; i: local_222 = 222; i: local_223 = 223;
+    i: local_224 = 224; i: local_225 = 225; i: local_226 = 226; i: local_227 = 227;
+    i: local_228 = 228; i: local_229 = 229; i: local_230 = 230; i: local_231 = 231;
+    i: local_232 = 232; i: local_233 = 233; i: local_234 = 234; i: local_235 = 235;
+    i: local_236 = 236; i: local_237 = 237; i: local_238 = 238; i: local_239 = 239;
+    i: local_240 = 240; i: local_241 = 241; i: local_242 = 242; i: local_243 = 243;
+    i: local_244 = 244; i: local_245 = 245;
+    mail: configured {
+        host = "localhost",
+        port = 587,
+        from = "sender@example.com",
+        allow = ["example.com"],
+        dry_run = true
+    }
+    return configured;
+}
+mail: observed = configure_at_boundary();
+>! observed.type();

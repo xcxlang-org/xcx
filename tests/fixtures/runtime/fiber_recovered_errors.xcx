@@ -1,0 +1,27 @@
+fiber explicit_failure() {
+    halt.error >! "explicit failure";
+on halt.error as message;
+    >! "EXPLICIT=" + message;
+    yield;
+    >! "EXPLICIT_RESUMED";
+end
+}
+fiber builtin_failure() {
+    map: entries { schema = [s <-> i] data = [EMPTY] }
+    i: value = entries.get("absent");
+    >! "UNREACHABLE_BUILTIN";
+on halt.error as message;
+    >! "BUILTIN=" + message;
+    yield;
+    >! "BUILTIN_RESUMED";
+end
+}
+fiber: explicit_operation = explicit_failure();
+while (NOT explicit_operation.isDone()) do
+    explicit_operation.run();
+end
+fiber: builtin_operation = builtin_failure();
+while (NOT builtin_operation.isDone()) do
+    builtin_operation.run();
+end
+>! "COMPLETE";

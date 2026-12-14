@@ -1,0 +1,5 @@
+b: failed_result = (.terminal !run "terminal_failed_child.xcx") == false;
+if (NOT failed_result) then
+    halt.fatal @code 8 >! "A failed child did not return false";
+end
+>! "CHILD_FAILURE_PRESERVED";

@@ -1,0 +1,15 @@
+--- TEST: DIAG-03
+--- Area: Diagnostics
+--- Priority: high
+--- Name: while condition requires parentheses
+--- Expect:
+---   'while 1 < 3 do ... end' must be rejected instead of running the body once.
+---   The file must not compile; exit code 1 with the while diagnostic.
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = Expected '(' after 'while'
+
+>! "before";
+while 1 < 3 do
+    >! "inside";
+end
+>! "after";

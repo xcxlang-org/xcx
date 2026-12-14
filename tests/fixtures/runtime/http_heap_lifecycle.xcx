@@ -1,0 +1,15 @@
+func read_http_value(s: target_url -> i) {
+    json: reply = net.get(target_url);
+    if (reply.status != 200 OR reply.body.id != 7) then
+        halt.fatal >! "Unexpected HTTP reply";
+    end
+    return 1;
+}
+
+func read_http_batch(s: target_url, i: request_count -> i) {
+    i: completed = 0;
+    for request_index in 1 to request_count do
+        completed = completed + read_http_value(target_url);
+    end
+    return completed;
+}

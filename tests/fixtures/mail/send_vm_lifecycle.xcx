@@ -1,0 +1,7 @@
+func deliver(mail: relay, s: body -> json) {
+    return relay.send {
+        to = ["recipient@example.com"],
+        subject = "VM lifecycle",
+        text = body
+    };
+}

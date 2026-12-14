@@ -1,0 +1,4 @@
+if ((.terminal !run "terminal_empty_child.xcx") != true) then
+    halt.fatal @code 8 >! "A successful child without stdout did not return true";
+end
+>! "EMPTY_CHILD_SUCCESS";

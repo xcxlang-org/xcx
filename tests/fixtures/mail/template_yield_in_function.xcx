@@ -1,0 +1,5 @@
+func invalid(s: value -> s) {
+    s: result = yield mail.escape(value);
+    return result;
+}
+>! invalid("name");

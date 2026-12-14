@@ -1,0 +1,72 @@
+--- TEST: SUITE-72
+--- Area: Applications
+--- Priority: high
+--- Name: Raw SQL with queryRaw (cargo-test twin of programs/72_sqlite_raw.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: raw SQL with queryRaw — COUNT/SUM/MIN aggregates through
+--- .first() with bind, the empty-result guard pattern via .size(),
+--- parameterized WHERE. Self-cleaning.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+store.delete("prog72_raw.db");
+database: shop {
+    engine = "sqlite",
+    path = "prog72_raw.db"
+}
+
+table: sales {
+    columns = [ id :: i @auto @pk, region :: s, amount :: i ]
+    rows = [EMPTY]
+}
+yield shop.sync(sales);
+yield shop.insert(sales, region = "west", amount = 100);
+yield shop.insert(sales, region = "west", amount = 250);
+yield shop.insert(sales, region = "east", amount = 75);
+
+json: count_row = yield shop.queryRaw("SELECT COUNT(*) as n FROM sales").first();
+i: n;
+count_row.bind("n", n);
+expect("count", n == 3);
+
+json: sum_west = yield shop.queryRaw("SELECT SUM(amount) as total FROM sales WHERE region = ?", ["west"]).first();
+i: total;
+sum_west.bind("total", total);
+expect("sum west", total == 350);
+
+json: min_row = yield shop.queryRaw("SELECT MIN(amount) as lo FROM sales").first();
+i: lo;
+min_row.bind("lo", lo);
+expect("min amount", lo == 75);
+
+json: empty = yield shop.queryRaw("SELECT amount FROM sales WHERE region = ?", ["north"]);
+expect("empty result size", empty.size() == 0);
+
+json: rows = yield shop.queryRaw("SELECT region, amount FROM sales ORDER BY amount DESC");
+i: top_amount;
+rows.get(0).bind("amount", top_amount);
+expect("ordered first is max", top_amount == 250);
+expect("ordered size", rows.size() == 3);
+
+yield shop.drop(sales);
+shop.close();
+store.delete("prog72_raw.db");
+expect("db cleaned", store.exists("prog72_raw.db") == false);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-72 failed";
+end

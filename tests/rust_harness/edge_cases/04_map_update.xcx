@@ -4,7 +4,7 @@ map: ages {
         "alice" :: 30,
         "bob" :: 25
     ]
-};
+}
 
 i: before = ages.get("alice");
 >! "Alice before update: " + before;

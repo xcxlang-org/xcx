@@ -6,14 +6,14 @@ s: k = "";
 >! "Press a key (non-blocking). Type 'q' to quit.";
 
 i: count = 0;
-while (k != "q" AND count < 100) do;
+while (k != "q" AND count < 100) do
     >? k;
-    if (k != "") then;
+    if (k != "") then
         >! "Key pressed: '" + k + "'";
-    end;
+    end
     @wait 200;
     count = count + 1;
-end;
+end
 
 .terminal !cooked;
 >! "Done.";

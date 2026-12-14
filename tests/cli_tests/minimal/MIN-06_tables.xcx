@@ -7,18 +7,18 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 table: t {
     columns = [ id :: i @auto, name :: s, qty :: i @default(0) ]
     rows = [EMPTY]
-};
+}
 t.add("x");
 t.add("y", 5);
 expect("row count", t.count() == 2);
@@ -32,9 +32,9 @@ expect("where one", named.count() == 1);
 json: j = t.toJson();
 expect("toJson", j.size() == 2);
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "MIN-06 failed";
-end;
+end

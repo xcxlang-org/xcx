@@ -1,0 +1,12 @@
+json: response = net.get(env.get("XCX_HTTP_LIMIT_TEST_URL"));
+>! response.status;
+>! response.ok;
+if (response.exists("error")) then
+    s: reason;
+    response.bind("error", reason);
+    >! reason;
+else
+    s: response_text;
+    response.bind("text", response_text);
+    >! response_text.length;
+end

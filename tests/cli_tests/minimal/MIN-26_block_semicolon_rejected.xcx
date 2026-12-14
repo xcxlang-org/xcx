@@ -1,0 +1,12 @@
+--- TEST: MIN-26
+--- Area: Smoke
+--- Priority: high
+--- Name: Block keywords take no semicolon (S112) — decorative block semicolons removed in XCX 5.0a
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S112]
+--- 'then;' must be rejected with [S112]; the bare form 'then' is the only valid form since XCX 5.0a
+
+i: x = 1;
+if (x == 1) then;
+    >! "unreachable — this file must not compile";
+end

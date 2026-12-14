@@ -1,17 +1,17 @@
 fiber infinite(-> i) {
     i: n = 0;
-    while (true) do;
+    while (true) do
         n = n + 1;
         yield n;
-    end;
+    end
     return 0;
-};
+}
 
 fiber:i: f = infinite();
 i: first = 0;
-for val in f do;
+for val in f do
     first = val;
     break;
-end;
+end
 >! first;
 >! f.isDone();

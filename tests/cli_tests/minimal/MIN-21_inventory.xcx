@@ -7,23 +7,23 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 store.delete("min21.db");
 database: shop {
     engine = "sqlite",
     path = "min21.db"
-};
+}
 table: products {
     columns = [ id :: i @auto @pk, sku :: s @unique, qty :: i @default(0) ]
     rows = [EMPTY]
-};
+}
 yield shop.sync(products);
 yield shop.insert(products, sku = "S1") as r1;
 expect("default qty insert", r1.insertId == 1);
@@ -40,9 +40,9 @@ shop.close();
 expect("closed", !shop.isOpen());
 store.delete("min21.db");
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "MIN-21 failed";
-end;
+end

@@ -5,8 +5,9 @@
 --- Expect:
 ---   File returns 1 and exits with an error, runner treats it as success.
 --- Runner: expect_fatal_exit = true
+--- Runner: expect_diagnostic = R306: Calling .next()/.run() on finished fiber
 
-fiber f() { yield; };
+fiber f() { yield; }
 fiber: task = f();
 task.run();
 task.run();

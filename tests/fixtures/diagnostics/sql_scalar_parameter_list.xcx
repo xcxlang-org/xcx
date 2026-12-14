@@ -1,0 +1,2 @@
+database: db { engine = "sqlite", path = ":memory:" }
+json: value = db.queryRaw("SELECT ? AS value", 7);

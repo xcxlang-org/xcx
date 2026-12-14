@@ -1,0 +1,64 @@
+--- TEST: SUITE-78
+--- Area: Applications
+--- Priority: high
+--- Name: Recovery routing across a call tree (cargo-test twin of programs/78_recovery_chain.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: recovery routing across a call tree — the halt raised in a
+--- leaf function is caught by the INNERMOST arm of the fiber that owns
+--- the call tree; sibling fibers are unaffected. (A re-raise from
+--- inside an arm propagates but keeps the original tally, so a
+--- re-raising chain ends with a nonzero exit.)
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+s: inner_saw = "";
+b: inner_completed = false;
+b: sibling_caught = false;
+
+func boom(-> i) {
+    array:i: xs {1}
+    i: v = xs.get(5);
+    return v;
+}
+
+fiber inner() {
+    i: v = boom();
+    inner_completed = true;
+on halt.error as e;
+    inner_saw = e;
+end
+}
+
+fiber sibling() {
+    i: v = boom();
+on halt.error as e;
+    sibling_caught = true;
+end
+}
+
+fiber: r1 = inner();
+r1.run();
+expect("inner caught", inner_saw.length > 0);
+expect("arm completed recovers", inner_completed == false);
+
+fiber: r2 = sibling();
+r2.run();
+expect("sibling routed to its own arm", sibling_caught);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-78 failed";
+end

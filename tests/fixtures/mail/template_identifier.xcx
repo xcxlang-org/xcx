@@ -1,0 +1,6 @@
+s: mail = "ordinary";
+>! mail;
+func ordinary(s: value -> s) {
+    return value;
+}
+>! ordinary(mail);

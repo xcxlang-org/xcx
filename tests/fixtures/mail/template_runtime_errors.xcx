@@ -1,0 +1,22 @@
+s: source = env.get("XCX_MAIL_TEST_TEMPLATE");
+json: view = json.parse(env.get("XCX_MAIL_TEST_DATA"));
+func render_value(s: pattern, json: value -> s) {
+    return mail.render(pattern, value);
+}
+fiber exercise_template() {
+    s: successful = "";
+    for index in 1 to 100 do
+        successful = render_value("ready", view);
+    end
+    s: result = render_value(source, view);
+    >! "UNREACHABLE_TEMPLATE";
+on halt.error as message;
+    >! "CAUGHT=" + message;
+    >! "REUSED=" + mail.render_text("ready", view);
+end
+}
+fiber: operation = exercise_template();
+while (NOT operation.isDone()) do
+    operation.run();
+end
+>! "COMPLETE";

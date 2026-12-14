@@ -1,0 +1,23 @@
+--- TEST: MIN-43
+--- Area: minimal
+--- Priority: regression
+--- Name: match inside a for loop with continue statements
+
+--- `match` inside a loop that uses `continue` must dispatch on the
+--- CURRENT iteration's value every time.
+
+array:str: lines {"a", "b"}
+str: out = "";
+for raw in lines do
+    if (raw == "a") then continue; end
+    match raw
+        when "b" out = out + "B";
+        else out = out + "?";
+    end
+end
+
+if (out == "B") then
+    >! "[1] PASS match dispatches fresh per loop iteration";
+else
+    >! "[1] FAIL match in loop (out=" + out + ")";
+end

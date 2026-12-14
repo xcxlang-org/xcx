@@ -1,0 +1,89 @@
+--- TEST: SUITE-71
+--- Area: Applications
+--- Priority: high
+--- Name: SQLite transactions (cargo-test twin of programs/71_sqlite_tx.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: SQLite transactions — begin/commit moves money between
+--- accounts, and a halt raised mid-transaction rolls the whole
+--- transaction back (the main frame absorbs the error and continues,
+--- the same shape as the DB-004 suite test). Self-cleaning.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+store.delete("prog71_bank.db");
+database: bank {
+    engine = "sqlite",
+    path = "prog71_bank.db"
+}
+
+table: accounts {
+    columns = [
+        id      :: i @auto @pk,
+        owner   :: s @unique,
+        balance :: i @default(0)
+    ]
+    rows = [EMPTY]
+}
+
+yield bank.sync(accounts);
+yield bank.insert(accounts, owner = "alice", balance = 100);
+yield bank.insert(accounts, owner = "bob", balance = 30);
+
+--- Committed transfer: begin, two updates, commit.
+bank.begin();
+yield bank.exec("UPDATE accounts SET balance = balance - 40 WHERE owner = ?", ["alice"]);
+yield bank.exec("UPDATE accounts SET balance = balance + 40 WHERE owner = ?", ["bob"]);
+bank.commit();
+
+table: after_ok = yield bank.fetch(accounts).where(owner == "alice");
+expect("commit applied", after_ok.get(0).balance == 60);
+
+fiber failed_transfer(-> i) {
+    bank.begin();
+    yield bank.exec("UPDATE accounts SET balance = balance - 10 WHERE owner = ?", ["alice"]);
+    yield bank.insert(accounts, owner = "bob", balance = 0);
+    bank.commit();
+    return 1;
+on halt.error as failure;
+    if (NOT (failure HAS "UNIQUE constraint failed")) then
+        halt.fatal >! failure;
+    end
+end
+}
+fiber:i: transfer_attempt = failed_transfer();
+while (NOT transfer_attempt.isDone()) do
+    transfer_attempt.next();
+end
+
+table: after_fail = yield bank.fetch(accounts).where(owner == "alice");
+expect("rollback keeps balance", after_fail.get(0).balance == 60);
+
+--- The connection is usable after the rollback.
+bank.begin();
+yield bank.exec("UPDATE accounts SET balance = balance + 1 WHERE owner = ?", ["bob"]);
+bank.commit();
+table: after_reuse = yield bank.fetch(accounts).where(owner == "bob");
+expect("connection reusable", after_reuse.get(0).balance == 71);
+
+yield bank.drop(accounts);
+bank.close();
+store.delete("prog71_bank.db");
+expect("db cleaned", store.exists("prog71_bank.db") == false);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-71 failed";
+end

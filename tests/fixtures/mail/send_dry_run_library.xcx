@@ -1,0 +1,18 @@
+mail: local_relay {
+    host = "smtp.unreachable.invalid",
+    port = 587,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    user = env.get("XCX_M3C_ABSENT_USER"),
+    pass = env.get("XCX_M3C_ABSENT_PASS"),
+    rate = 1,
+    dry_run = true
+}
+
+func record_message(s: label -> json) {
+    return local_relay.send {
+        to = ["recipient@example.com"],
+        subject = label,
+        html = "<p>Recorded from an included function.</p>"
+    };
+}

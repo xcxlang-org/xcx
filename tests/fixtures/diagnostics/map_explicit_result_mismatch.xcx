@@ -1,0 +1,5 @@
+func make(-> map:s<->s) {
+    map: values { schema = [s <-> s] data = ["a" :: "b"] }
+    return values;
+}
+map:i<->i: result = make();

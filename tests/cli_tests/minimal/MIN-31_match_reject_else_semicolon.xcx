@@ -1,0 +1,15 @@
+--- TEST: MIN-31
+--- Area: Smoke
+--- Priority: high
+--- Name: match — 'else;' is rejected (S112: block keywords take no semicolon)
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S112]
+--- 'else' is a block keyword; the ';' after it must be a compile error
+
+i: x = 1;
+match x
+    when 1
+        >! "one";
+    else;
+        >! "other";
+end

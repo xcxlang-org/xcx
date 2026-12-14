@@ -2,7 +2,7 @@
 fiber stopper(s: msg) {
     yield;
     halt.error >! msg;
-};
+}
 
 >! "Start main";
 fiber: f = stopper("HALTING FROM FIBER");

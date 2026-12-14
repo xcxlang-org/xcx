@@ -1,0 +1,16 @@
+mail: local_relay {
+    host = "localhost",
+    port = 2525,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    dry_run = true
+}
+
+json: request = json.parse(env.get("XCX_M3C_MESSAGE"));
+json: local_receipt = local_relay.send {
+    to = request.get("to"),
+    subject = request.get("subject"),
+    text = "Local validation",
+    attachments = request.get("attachments")
+};
+>! local_receipt;

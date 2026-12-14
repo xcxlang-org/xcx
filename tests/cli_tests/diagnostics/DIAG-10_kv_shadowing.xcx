@@ -1,0 +1,15 @@
+--- TEST: DIAG-10
+--- Area: Diagnostics
+--- Priority: high
+--- Name: key-value loop bindings follow the no-shadowing rule
+--- Expect:
+---   A loop key colliding with an existing variable is S102.
+---   The file must not compile; exit code 1.
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S102] Redefined variable: k
+
+s: k = "outer";
+json: cfg <<< {"a": 1} >>>;
+for k, v in cfg do
+    >! k;
+end

@@ -1,0 +1,55 @@
+fiber values(-> i) {
+    yield 0;
+    yield 7;
+    return 7;
+}
+
+fiber empty_values(-> i) {
+    return 99;
+}
+
+fiber delegated_values(-> i) {
+    fiber:i: child = values();
+    yield from child;
+    return 88;
+}
+
+fiber:i: direct_values = values();
+array:i: collected {}
+for item in direct_values do
+    collected.push(item);
+end
+>! collected.toStr();
+>! direct_values.isDone();
+
+fiber:i: empty_generator = empty_values();
+i: visits = 0;
+for unused in empty_generator do
+    visits = visits + 1;
+end
+>! visits;
+
+fiber:i: delegated_generator = delegated_values();
+array:i: delegated_items {}
+for delegated_item in delegated_generator do
+    delegated_items.push(delegated_item);
+end
+>! delegated_items.toStr();
+
+fiber:i: manual_generator = values();
+>! manual_generator.next();
+>! manual_generator.next();
+>! manual_generator.next();
+>! manual_generator.isDone();
+
+fiber:i: stopped_generator = values();
+for first_item in stopped_generator do
+    break;
+end
+>! stopped_generator.isDone();
+
+array:b: boolean_values {false}
+>! boolean_values.pop();
+array:b: selectable_flags {false}
+b: selected_flag = random.choice from selectable_flags;
+>! selected_flag;

@@ -1,10 +1,11 @@
 --- TEST: RUN-005
 --- Area: Error Handling
 --- Priority: high
---- Name: R409 Incorrect insert argument
+--- Name: S103 Incorrect insert argument
 --- Expect:
----   File returns 1 and exits with an error, runner treats it as success.
---- Runner: expect_fatal_exit = true
+---   A statically known string argument is rejected before execution.
+--- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = [S103] Type mismatch: expected table, got str
 
-database: app { engine = "sqlite", path = "dummy.db" };
-yield app.insert("not_a_table"); --- Halt (R409)
+database: app { engine = "sqlite", path = "dummy.db" }
+yield app.insert("not_a_table");

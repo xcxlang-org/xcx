@@ -1,0 +1,17 @@
+func read_reply(s: target_url -> i) {
+    json: reply = net.get(target_url);
+    if (reply.status != 200 OR reply.body.id != 7) then
+        halt.fatal >! "Unexpected HTTP reply";
+    end
+    return 1;
+}
+
+s: base_url = env.get("XCX_HTTP_RETENTION_URL");
+i: completed = 0;
+for request_index in 1 to 288 do
+    completed = completed + read_reply(base_url + "/value");
+    if (request_index == 32 OR request_index == 288) then
+        completed = completed + read_reply(base_url + "/checkpoint");
+    end
+end
+>! completed;

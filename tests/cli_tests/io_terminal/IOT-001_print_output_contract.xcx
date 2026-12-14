@@ -1,0 +1,91 @@
+--- TEST: IOT-001
+--- Area: IO and terminal
+--- Priority: medium
+--- Name: Print statement output contract
+--- Expect:
+---   >! accepts every value type: int, float, bool, string, json object,
+---   json array, json scalar.
+---   Lines print in program order; a loop emits one line per iteration.
+---   String concatenation into >! matches s() for ints and bools.
+---   Redirected output is plain text with no terminal escape sequences
+---   (byte-level guard: tests/e2e/print_piped_output.rs).
+
+i: checks = 0;
+i: failures = 0;
+func check(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "[IOT-001] PASS — " + name;
+    else
+        failures = failures + 1;
+        >! "[IOT-001] FAIL — " + name;
+    end
+}
+
+--- ── 1: ints through >! ────────────────────────────────────────────────
+if (s(42) == "42" AND s(-7) == "-7") then
+    check("int to string forms", true);
+else
+    check("int to string forms", false);
+end
+>! "int line: " + s(42) + " " + s(-7);
+
+--- ── 2: float and bool through >! ──────────────────────────────────────
+f: half = 2.5;
+b: flag = true;
+if (half == 2.5 AND s(flag) == "true" AND s(false) == "false") then
+    check("float and bool to string forms", true);
+else
+    check("float and bool to string forms", false);
+end
+>! "mixed line: " + s(half) + " " + s(flag);
+
+--- ── 3: strings with spaces and punctuation ────────────────────────────
+s: text = "value with spaces & punctuation!";
+if (text == "value with spaces & punctuation!") then
+    check("string round-trip before print", true);
+else
+    check("string round-trip before print", false);
+end
+>! text;
+
+--- ── 4: json through >! ────────────────────────────────────────────────
+json: obj <<< {"name": "xcx", "major": 5} >>>;
+json: arr <<< [1, 2, 3] >>>;
+json: scalar <<< 7 >>>;
+s: name; obj.bind("name", name);
+i: major; obj.bind("major", major);
+i: first; arr.bind("[0]", first);
+if (name == "xcx" AND major == 5 AND first == 1) then
+    check("json values bind back after print path", true);
+else
+    check("json values bind back after print path", false);
+end
+>! "json line follows";
+>! obj;
+>! arr;
+>! scalar;
+
+--- ── 5: loop emits one line per iteration ──────────────────────────────
+i: printed = 0;
+for k in 1 to 5 do
+    >! "loop line " + s(k);
+    printed = printed + 1;
+end
+if (printed == 5) then
+    check("loop produced 5 print statements", true);
+else
+    check("loop produced 5 print statements", false);
+end
+
+--- ── 6: many lines in sequence keep the stream alive ───────────────────
+i: burst = 0;
+while (burst < 50) do
+    >! "burst " + s(burst);
+    burst = burst + 1;
+end
+if (burst == 50 AND checks > 0 AND failures == 0) then
+    check("all assertions passed across the print burst", true);
+else
+    check("all assertions passed across the print burst", false);
+end

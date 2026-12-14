@@ -6,27 +6,32 @@
 ---   Handler that does not yield net.respond() causes HTTP 500 response.
 ---   Handler that yields net.respond(200, ...) works correctly.
 --- .
+--- Runner: http_client = fixtures/runtime/json_004_client.xcx
+--- Runner: expect_passes = 2
 
+i: server_port = env.get("XCX_HTTP_SERVER_PORT").toInt();
+s: server_instance = env.get("XCX_HTTP_SERVER_INSTANCE");
 
---- ── Handler without respond ─────────────────────────────────────────────
+fiber readiness_handler(json: req -> json) {
+    yield net.respond(200, server_instance);
+    return <<< {} >>>;
+}
+
 fiber handle_broken(json: req -> json) {
-    >! "[JSON-004] handle_broken called — missing net.respond()";
-    --- intentionally missing yield net.respond(...)
-};
+    return <<< {} >>>;
+}
 
---- ── Valid handler ────────────────────────────────────────────────────────
 fiber handle_ok(json: req -> json) {
     yield net.respond(200, <<< {"status": "ok"} >>>);
-};
+    return <<< {} >>>;
+}
 
---- ── Server ──────────────────────────────────────────────────────────────
---- NOTE: serve: is a terminal statement.
---- Runner executes this file as a separate process and tests via HTTP.
 serve: test_app {
-    port = 18404,
+    port = server_port,
     host = "127.0.0.1",
     routes = [
+        "GET /__xcx_http_server_suite_ready" :: readiness_handler,
         "GET /broken" :: handle_broken,
         "GET /ok"     :: handle_ok
     ]
-};
+}

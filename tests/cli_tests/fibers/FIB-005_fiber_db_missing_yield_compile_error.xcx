@@ -1,5 +1,6 @@
 --- TEST: FIB-005
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = Database I/O method 'fetch' must be yielded inside a fiber
 --- Area: Fibers
 --- Priority: medium
 --- Name: Fiber — DB operations require yield (missing yield → compile error)
@@ -9,17 +10,17 @@
 --- .
 --- Runner: expected non-zero compilation exit code.
 
-database: app { engine = "sqlite", path = "tests_tmp/fib005.db" };
+database: app { engine = "sqlite", path = "tests_tmp/fib005.db" }
 
 table: users {
     columns = [ id :: i @auto @pk, name :: s ]
     rows = [EMPTY]
-};
+}
 
 fiber run(-> b) {
     --- CRITICAL LINE — missing yield:
     table: bad = app.fetch(users);
     return false;
-};
+}
 
 >! "FAIL — missing yield before DB operation did not trigger compile error";

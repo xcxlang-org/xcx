@@ -1,0 +1,24 @@
+func count_table_aliases(table: counted_rows -> s) {
+    return s(counted_rows.count()) + "/" + s(counted_rows.size()) + "/" + s(counted_rows.len());
+}
+table: empty_rows {
+    columns = [item_id :: i]
+    rows = [EMPTY]
+}
+table: populated_rows {
+    columns = [item_id :: i]
+    rows = [(1), (2)]
+}
+>! "EMPTY=" + count_table_aliases(empty_rows);
+>! "COLD=" + count_table_aliases(populated_rows);
+table: filtered_rows = populated_rows.where(candidate_row -> candidate_row.item_id > 1);
+s: latest_counts = "";
+for warm_index in 1 to 200 do
+    latest_counts = count_table_aliases(filtered_rows);
+end
+>! "HOT=" + latest_counts;
+populated_rows.insert(3);
+>! "GROWN=" + count_table_aliases(populated_rows);
+populated_rows.delete(0);
+>! "DELETED=" + count_table_aliases(populated_rows);
+>! "FILTERED=" + count_table_aliases(filtered_rows);

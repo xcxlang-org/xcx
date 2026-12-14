@@ -1,0 +1,56 @@
+--- TEST: TYPE-007
+--- Area: Types
+--- Priority: high
+--- Name: string slice() and map lookups inside loops keep their values
+--- Expect:
+---   Repeated slice() in a loop with map.get() on the sliced keys
+---   computes exact values (roman-numeral decode: MCMXC -> 1990).
+---   .length re-reads after a slice() see the unchanged string.
+
+map: vals {
+    schema = [s <-> i]
+    data = ["I" :: 1, "V" :: 5, "X" :: 10, "L" :: 50, "C" :: 100, "D" :: 500, "M" :: 1000]
+}
+
+--- ── Subtest 1: subtractive roman decode in a while loop ────────────
+func dec(s: r -> i) {
+    i: total = 0;
+    i: p = 0;
+    while (p < r.length) do
+        i: cur = vals.get(r.slice(p, p + 1));
+        i: nxt = 0;
+        if (p + 1 < r.length) then
+            nxt = vals.get(r.slice(p + 1, p + 2));
+        end
+        if (cur < nxt) then
+            total = total - cur;
+        else
+            total = total + cur;
+        end
+        p = p + 1;
+    end
+    return total;
+}
+
+i: a = dec("MCMXC");
+i: b = dec("MMXXIV");
+i: c = dec("III");
+if (a == 1990 AND b == 2024 AND c == 3) then
+    >! "[TYPE-007-1] PASS — loop decode: 1990, 2024, 3";
+else
+    >! "[TYPE-007-1] FAIL — got " + s(a) + ", " + s(b) + ", " + s(c);
+end
+
+--- ── Subtest 2: length reads around a slice stay exact ──────────────
+func lens(s: r -> i) {
+    i: first = r.length;
+    s: t = r.slice(1, 3);
+    i: second = r.length;
+    return first * 1000000 + second * 1000 + t.length;
+}
+i: d = lens("MCMXC");
+if (d == 5005002) then
+    >! "[TYPE-007-2] PASS — lengths 5/5 and slice length 2";
+else
+    >! "[TYPE-007-2] FAIL — got " + s(d) + " (expected 5005002)";
+end

@@ -9,22 +9,22 @@ s: f_name = "spec_store.txt";
 s: data = "Hello";
 
 store.write(f_name, data);
-if (store.exists(f_name)) then;
-    if (store.read(f_name) == "Hello") then;
+if (store.exists(f_name)) then
+    if (store.read(f_name) == "Hello") then
         >! "Store Write/Read/Exists: OK";
-    else;
+    else
         halt.error >! "Store Read mismatch";
-    end;
-else;
+    end
+else
     halt.error >! "Store Exists: FAILED";
-end;
+end
 
 store.append(f_name, " World");
-if (store.read(f_name) == "Hello World") then;
+if (store.read(f_name) == "Hello World") then
     >! "Store Append: OK";
-else;
+else
     halt.error >! "Store Append mismatch: " + store.read(f_name);
-end;
+end
 
 store.delete(f_name);
 >! "12. STORE & SECURITY: SUCCESS";

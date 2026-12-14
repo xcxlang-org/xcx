@@ -1,0 +1,56 @@
+--- TEST: SUITE-98
+--- Area: Applications
+--- Priority: high
+--- Name: Terminal write from function scope (cargo-test twin of programs/98_terminal_write.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: `.terminal !write` parity across contexts. The terminal write
+--- inside a function body was silently dropped by the HIR pipeline, so
+--- any terminal-drawn UI rendered nothing while the same statement at
+--- top level worked. Pins: literal, variable, and concatenated payloads
+--- written from function scope, interleaved with printed markers. Every
+--- directive is an expression returning true on success, so the twin
+--- asserts the return values around the visible markers.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func banner(s: text -> b) {
+    return .terminal !write "<<" + text + ">>";
+}
+
+b: raw_ok = .terminal !raw;
+expect("raw mode entered", raw_ok);
+
+b: w1 = banner("hello");
+expect("write literal from func", w1);
+>! "";
+
+str: tail = "!";
+b: w2 = banner(tail);
+expect("write variable from func", w2);
+>! "";
+
+b: w3 = banner("a" + "b");
+expect("write concatenated from func", w3);
+>! "";
+
+b: normal_ok = .terminal !normal;
+expect("normal mode restored", normal_ok);
+>! "end";
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-98 failed";
+end

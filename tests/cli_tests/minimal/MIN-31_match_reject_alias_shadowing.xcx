@@ -1,0 +1,13 @@
+--- TEST: MIN-31
+--- Area: Smoke
+--- Priority: high
+--- Name: match — alias shadowing an existing variable is rejected (S102)
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S102] Redefined variable: total
+--- An alias is a fresh binding; reusing an in-scope name must be a compile error
+
+i: total = 10;
+match 5
+    when total   >! "bad";
+    else         >! "other";
+end

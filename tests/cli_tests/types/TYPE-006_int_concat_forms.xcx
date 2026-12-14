@@ -1,0 +1,63 @@
+--- TEST: TYPE-006
+--- Area: Types
+--- Priority: high
+--- Name: ++ digit concatenation produces the exact int in every form
+--- Expect:
+---   The `++` result is an int: it compares equal to the int literal,
+---   chains correctly (a ++ b ++ c), and steps correctly through
+---   variables — identical in the documented value and its s() form.
+
+--- ── Subtest 1: result equals the int literal (bare + parenthesized) ─
+b: c1 = 48 ++ 77 == 4877;
+b: c2 = (48 ++ 77) == 4877;
+if (c1 == true AND c2 == true) then
+    >! "[TYPE-006-1] PASS — 48 ++ 77 == 4877 in both forms";
+else
+    >! "[TYPE-006-2] FAIL — bare=" + s(c1) + ", paren=" + s(c2);
+end
+
+--- ── Subtest 2: result via a variable compares equal ────────────────
+i: x = 48 ++ 77;
+b: c3 = x == 4877;
+if (c3 == true AND x > 4876 AND x != 0) then
+    >! "[TYPE-006-2] PASS — variable form compares equal to 4877";
+else
+    >! "[TYPE-006-2b] FAIL — x=" + s(x) + ", equal=" + s(c3);
+end
+
+--- ── Subtest 3: chained concat ──────────────────────────────────────
+i: chained = 7 ++ 0 ++ 5;
+if (chained == 705) then
+    >! "[TYPE-006-3] PASS — 7 ++ 0 ++ 5 == 705";
+else
+    >! "[TYPE-006-3] FAIL — chained = " + s(chained) + " (expected 705)";
+end
+
+--- ── Subtest 4: stepped concat through variables ────────────────────
+i: a = 7;
+i: b = a ++ 0;
+i: c = b ++ 5;
+if (b == 70 AND c == 705) then
+    >! "[TYPE-006-4] PASS — stepped form 7 -> 70 -> 705";
+else
+    >! "[TYPE-006-4] FAIL — b=" + s(b) + ", c=" + s(c);
+end
+
+--- ── Subtest 5: s() of the result keeps the digit string ────────────
+s: as_text = s(48 ++ 77);
+if (as_text == "4877") then
+    >! "[TYPE-006-5] PASS — s(48 ++ 77) == \"4877\"";
+else
+    >! "[TYPE-006-5] FAIL — s() gave " + as_text;
+end
+
+--- ── Subtest 6: concat inside a function (HIR path) ─────────────────
+func tag(i: hi, i: lo -> i) {
+    return hi ++ lo;
+}
+i: t = tag(12, 34);
+if (t == 1234) then
+    >! "[TYPE-006-6] PASS — concat in function returns 1234";
+else
+    >! "[TYPE-006-6] FAIL — tag(12,34) = " + s(t);
+end

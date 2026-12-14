@@ -1,0 +1,8 @@
+func escaped(s: value -> s) {
+    return mail.escape(value);
+}
+func local_value(s: value -> s) {
+    s: rendered_value = mail.escape(value);
+    s: mail = "library";
+    return rendered_value + "|" + mail.upper();
+}

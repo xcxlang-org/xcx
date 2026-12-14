@@ -1,0 +1,33 @@
+database: db { engine = "sqlite", path = ":memory:" }
+fiber reject_object() {
+    json: parameters <<< {"id": 7} >>>;
+    json: result = yield db.queryRaw("SELECT ? AS id", parameters);
+    >! "UNREACHABLE_OBJECT";
+on halt.error as message;
+    >! "OBJECT=" + message;
+end
+}
+fiber reject_nested() {
+    json: parameters <<< [[7]] >>>;
+    json: result = yield db.queryRaw("SELECT ? AS id", parameters);
+    >! "UNREACHABLE_NESTED";
+on halt.error as message;
+    >! "NESTED=" + message;
+end
+}
+fiber reject_write() {
+    json: parameters <<< false >>>;
+    yield db.exec("CREATE TABLE entries (id INTEGER)", parameters);
+    >! "UNREACHABLE_WRITE";
+on halt.error as message;
+    >! "WRITE=" + message;
+end
+}
+fiber: object_task = reject_object();
+while (NOT object_task.isDone()) do object_task.run(); end
+fiber: nested_task = reject_nested();
+while (NOT nested_task.isDone()) do nested_task.run(); end
+fiber: write_task = reject_write();
+while (NOT write_task.isDone()) do write_task.run(); end
+json: valid = yield db.queryRaw("SELECT 7 AS id").first();
+>! "REUSED=" + s(valid.get("id"));

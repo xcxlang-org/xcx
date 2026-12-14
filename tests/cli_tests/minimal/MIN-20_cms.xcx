@@ -10,13 +10,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 json: db = json.parse(store.read("min20_cms.json"));
 expect("db loaded", db.get("articles").size() == 0);
@@ -29,14 +29,14 @@ expect("persisted", reloaded.get("articles").size() == 1);
 expect("id counter", reloaded.get("next_id") == 2);
 store.delete("min20_cms.json");
 
-if (failures > 0) then;
+if (failures > 0) then
     halt.error >! "MIN-20 self-test failed";
-end;
+end
 
 fiber handle_list(json: req -> json) {
     yield net.respond(200, db.get("articles"));
     return <<< {} >>>;
-};
+}
 
 >! "MIN20 READY on http://127.0.0.1:8198";
 
@@ -46,4 +46,4 @@ serve: mini {
     routes = [
         "GET /articles" :: handle_list
     ]
-};
+}

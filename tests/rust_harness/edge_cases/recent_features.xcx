@@ -8,10 +8,10 @@ assert(s_val.indexOf("z") == -1);
 assert(s_val.lastIndexOf("o") == 7);
 assert(s_val.lastIndexOf("x") == -1);
 
-array:i: nums {1, 2, 3, 4, 5};
+array:i: nums {1, 2, 3, 4, 5}
 assert(nums.size() == 5);
 
-set:N: st_val {1, 2, 3};
+set:N: st_val {1, 2, 3}
 assert(st_val.size() == 3);
 
 s: json_str = "[10, 20, 30]";

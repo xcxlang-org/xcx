@@ -1,0 +1,28 @@
+json: view <<< {"user":{"name":"Alice & Bob"},"items":[{"title":"<Book>","quantity":2}],"scalars":[null,true,7,"<&"]} >>>;
+>! "ESCAPE=" + mail.escape("&<>\"'");
+>! "HTML=" + mail.render("<p>{{user.name}}</p>{{#each items}}[{{title}}:{{quantity}}]{{/each}}", view);
+>! "TEXT=" + mail.render_text("{{user.name}}", view);
+>! "RAW=" + mail.render("{{{user.name}}}", view);
+>! "SCALARS=" + mail.render("{{#each scalars}}{{this}};{{/each}}", view);
+func render_card(json: value -> s) {
+    return mail.render("{{user.name}}", value);
+}
+func escape_card(s: value -> s) {
+    return mail.escape(value);
+}
+func text_card(json: value -> s) {
+    return mail.render_text("{{user.name}}", value);
+}
+s: last = "";
+for index in 1 to 100 do
+    last = render_card(view) + "|" + text_card(view) + "|" + escape_card("<");
+end
+>! "HOT=" + last;
+fiber render_fiber() {
+    >! "FIBER=" + mail.render("{{user.name}}", view);
+}
+fiber: rendering = render_fiber();
+while (NOT rendering.isDone()) do
+    rendering.run();
+end
+>! "COMPLETE";

@@ -7,13 +7,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 store.delete("min12.txt");
 expect("write", store.write("min12.txt", "line1"));
@@ -26,9 +26,9 @@ expect("isDir", store.isDir("min12_dir"));
 expect("delete", store.delete("min12.txt") && !store.exists("min12.txt"));
 expect("delete dir", store.delete("min12_dir"));
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "MIN-12 failed";
-end;
+end

@@ -11,23 +11,23 @@ s: content = "XCX 4.1 security test\nLine 2";
 
 store.write(path, content);
 
-if (store.exists(path)) then;
+if (store.exists(path)) then
     >! "[SEC-001c] PASS — store.exists() = true after write()";
-else;
+else
     >! "[SEC-001c] FAIL — store.exists() = false after write()";
-end;
+end
 
 s: read_back = store.read(path);
-if (read_back == content) then;
+if (read_back == content) then
     >! "[SEC-001c] PASS — store.read() returned the written content";
-else;
+else
     >! "[SEC-001c] FAIL — read_back ≠ content";
-end;
+end
 
 store.delete(path);
 
-if (NOT store.exists(path)) then;
+if (NOT store.exists(path)) then
     >! "[SEC-001c] PASS — store.delete() deleted the file";
-else;
+else
     >! "[SEC-001c] FAIL — file still exists after delete()";
-end;
+end

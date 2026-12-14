@@ -1,0 +1,8 @@
+fiber produce(-> i) {
+    yield;
+    return 7;
+}
+
+fiber:i: task = produce();
+>! task.next();
+>! task.next();

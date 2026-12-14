@@ -1,0 +1,459 @@
+--- TEST: MIN-30
+--- Area: Smoke
+--- Priority: high
+--- Name: match/when — broad edge-case sweep (literals, alternatives, ranges, aliases, guards, expression form, arm bodies, single evaluation)
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+--- SECTION 1: literals and first-match-wins
+
+i: l1 = 0;
+match "POST"
+    when "POST"   l1 = 1;
+    else          l1 = 2;
+end
+expect("string literal", l1 == 1);
+
+i: l2 = 0;
+match 7
+    when 7      l2 = 1;
+    when 5,,9   l2 = 2;
+    else        l2 = 3;
+end
+expect("first arm wins over overlapping range", l2 == 1);
+
+i: l3 = 0;
+match 42
+    when 41   l3 = 1;
+    when 42   l3 = 2;
+    else      l3 = 3;
+end
+expect("integer literal", l3 == 2);
+
+i: l4 = 0;
+match -7
+    when -6   l4 = 1;
+    when -7   l4 = 2;
+    else      l4 = 3;
+end
+expect("negative integer literal", l4 == 2);
+
+f: l5 = 0.0;
+match 3.5
+    when 3.4   l5 = 1.0;
+    when 3.5   l5 = 2.0;
+    else       l5 = 3.0;
+end
+expect("float literal", l5 == 2.0);
+
+f: l6 = 0.0;
+match -0.25
+    when -0.25   l6 = 1.0;
+    else         l6 = 2.0;
+end
+expect("negative float literal", l6 == 1.0);
+
+i: l7 = 0;
+match true
+    when true    l7 = 1;
+    when false   l7 = 2;
+end
+expect("true arm", l7 == 1);
+
+i: l8 = 0;
+match true
+    when false   l8 = 1;
+    else         l8 = 2;
+end
+expect("no bool cross-match", l8 == 2);
+
+i: l9 = 0;
+match "get"
+    when "GET"   l9 = 1;
+    else         l9 = 2;
+end
+expect("string comparison is case-sensitive", l9 == 2);
+
+--- SECTION 2: alternatives
+
+i: o1 = 0;
+match "GET"
+    when "GET" | "HEAD"   o1 = 1;
+    else                  o1 = 2;
+end
+expect("alternative first", o1 == 1);
+
+i: o2 = 0;
+match "HEAD"
+    when "GET" | "HEAD"   o2 = 1;
+    else                  o2 = 2;
+end
+expect("alternative second", o2 == 1);
+
+i: o3 = 0;
+match "g"
+    when "a" | "c" | "e" | "g" | "i"   o3 = 1;
+    else                              o3 = 2;
+end
+expect("five-way alternative", o3 == 1);
+
+i: o4 = 0;
+match 15
+    when 1 | 10,,20 | 30   o4 = 1;
+    else                   o4 = 2;
+end
+expect("literal-range-literal alternative", o4 == 1);
+
+i: o5 = 0;
+match 2
+    when 1 | 2 if (1 == 2)   o5 = 1;
+    else                     o5 = 2;
+end
+expect("guard gates the whole alternative list", o5 == 2);
+
+s: o6 = match "c"
+    when "a" | "b"   "ab";
+    when "c" | "d"   "cd";
+    else             "z";
+end
+expect("alternative in expression form", o6 == "cd");
+
+--- SECTION 3: ranges
+
+i: r1 = 0;
+match 100
+    when 100,,199   r1 = 1;
+    else            r1 = 2;
+end
+expect("range low bound inclusive", r1 == 1);
+
+i: r2 = 0;
+match 199
+    when 100,,199   r2 = 1;
+    else            r2 = 2;
+end
+expect("range high bound inclusive", r2 == 1);
+
+i: r3 = 0;
+match 99
+    when 100,,199   r3 = 1;
+    else            r3 = 2;
+end
+expect("below the range", r3 == 2);
+
+i: r4 = 0;
+match 200
+    when 100,,199   r4 = 1;
+    else            r4 = 2;
+end
+expect("above the range", r4 == 2);
+
+i: r5 = 0;
+match 99
+    when 1,,99     r5 = 1;
+    when 100,,199  r5 = 2;
+end
+expect("adjacent ranges low side", r5 == 1);
+
+i: r5b = 0;
+match 100
+    when 1,,99     r5b = 1;
+    when 100,,199  r5b = 2;
+end
+expect("adjacent ranges high side", r5b == 2);
+
+i: r6 = 0;
+match 5
+    when 5,,5   r6 = 1;
+    else        r6 = 2;
+end
+expect("single-point range hit", r6 == 1);
+
+i: r7 = 0;
+match 6
+    when 5,,5   r7 = 1;
+    else        r7 = 2;
+end
+expect("single-point range miss", r7 == 2);
+
+i: r8 = 0;
+match -5
+    when -10,,-1   r8 = 1;
+    else           r8 = 2;
+end
+expect("negative range hit", r8 == 1);
+
+i: r9 = 0;
+match 5
+    when -10,,-1   r9 = 1;
+    else           r9 = 2;
+end
+expect("negative range rejects positive", r9 == 2);
+
+i: r10 = 0;
+match 0
+    when -5,,5   r10 = 1;
+    else         r10 = 2;
+end
+expect("range crossing zero", r10 == 1);
+
+i: r11 = 0;
+match 150
+    when 100,,199 if (r11 == 0)   r11 = 1;
+    else                          r11 = 2;
+end
+expect("range with guard", r11 == 1);
+
+--- SECTION 4: alias
+
+i: a1 = 0;
+match 41
+    when av1   a1 = av1 + 1;
+    else       a1 = 0;
+end
+expect("alias binds the matched value", a1 == 42);
+
+i: a2 = 0;
+match 15
+    when av2 if (av2 < 0)    a2 = 1;
+    when av3 if (av3 < 18)   a2 = 2;
+    else                     a2 = 3;
+end
+expect("alias visible in guard", a2 == 2);
+
+s: a3 = match "world"
+    when av4   "hello " + av4;
+    else       "none";
+end
+expect("string alias in concatenation", a3 == "hello world");
+
+i: a4 = 0;
+match 1234
+    when 5     a4 = 1;
+    when av5   a4 = av5 * 2;
+    else       a4 = -1;
+end
+expect("alias arm as catch-all beats else", a4 == 2468);
+
+--- SECTION 5: guards
+
+i: g1 = 0;
+match 10
+    when 10 if (1 == 2)   g1 = 1;
+    when 10               g1 = 2;
+    else                  g1 = 3;
+end
+expect("guard false falls through to next arm", g1 == 2);
+
+i: g2 = 55;
+match 10
+    when 10 if (1 == 2)   g2 = 1;
+    when 10 if (2 == 3)   g2 = 2;
+end
+expect("all guards false without else leaves state untouched", g2 == 55);
+
+i: g3 = 0;
+i: limit = 50;
+match 42
+    when gv1 if (gv1 < limit)   g3 = 1;
+    else                        g3 = 2;
+end
+expect("guard reads outer variable", g3 == 1);
+
+i: g4 = 0;
+i: mode = 2;
+mode = mode - 1;
+match 1
+    when gv2 if (gv2 > mode)   g4 = 1;
+    else                       g4 = 2;
+end
+expect("guard sees current outer value", g4 == 2);
+
+i: g5 = 0;
+match 25
+    when gv3 if (gv3 > 0 AND gv3 < 100)   g5 = 1;
+    else                                  g5 = 2;
+end
+expect("guard with AND", g5 == 1);
+
+i: g6 = 0;
+match 200
+    when gv4 if (gv4 < 0 OR gv4 > 100)   g6 = 1;
+    else                                 g6 = 2;
+end
+expect("guard with OR", g6 == 1);
+
+i: g7 = 0;
+i: gevals = 0;
+func ge(-> b) {
+    gevals = gevals + 1;
+    return true;
+}
+match 1
+    when 1            g7 = 1;
+    when 2 if (ge())  g7 = 2;
+    else              g7 = 3;
+end
+expect("skipped arm guard never evaluated", g7 == 1 AND gevals == 0);
+
+--- SECTION 6: expression form
+
+s: e1 = match "B"
+    when "A"   "alpha";
+    when "B"   "beta";
+    else       "gamma";
+end
+expect("expression form string", e1 == "beta");
+
+i: e2 = match 2
+    when 1   10;
+    when 2   20;
+    else     30;
+end
+expect("expression form int", e2 == 20);
+
+f: e3 = match 2
+    when 1   1.5;
+    when 2   2.5;
+    else     0.5;
+end
+expect("expression form float", e3 == 2.5);
+
+b: e4 = match 1
+    when 1   true;
+    else     false;
+end
+expect("expression form bool", e4 == true);
+
+i: e5 = match 900
+    when 1,,10   1;
+    else         42;
+end
+expect("missed expression match uses explicit int fallback", e5 == 42);
+
+s: e6 = match 900
+    when 1,,10   "x";
+    else         "fallback";
+end
+expect("missed expression match uses explicit string fallback", e6 == "fallback");
+
+f: e7 = match 900
+    when 1,,10   1.5;
+    else         2.5;
+end
+expect("missed expression match uses explicit float fallback", e7 == 2.5);
+
+b: e8 = match 900
+    when 1,,10   false;
+    else         true;
+end
+expect("missed expression match uses explicit bool fallback", e8 == true);
+
+func code_class(i: c -> s) {
+    s: t = match c
+        when 200,,299   "success";
+        when 404        "missing";
+        else            "other";
+    end
+    return t;
+}
+expect("expression form inside a function", code_class(200) == "success" AND code_class(404) == "missing" AND code_class(500) == "other");
+
+--- SECTION 7: arm bodies
+
+i: b1 = 0;
+match 5
+    when 5
+        i: arm_inner = 3;
+        b1 = arm_inner * 2;
+    else
+        b1 = -1;
+end
+expect("multi-statement body with inner declaration", b1 == 6);
+
+s: b2 = "";
+match "DELETE"
+    when "DELETE"
+        match "admin"
+            when "admin"   b2 = "allowed";
+            else           b2 = "forbidden";
+        end
+    else
+        b2 = "na";
+end
+expect("nested match in arm body", b2 == "allowed");
+
+i: b3 = 0;
+for n1 in 1 to 10 do
+    match n1 % 3
+        when 0   break;
+        else     b3 = b3 + n1;
+    end
+end
+expect("break from arm body exits the loop", b3 == 3);
+
+i: b4 = 0;
+for n2 in 1 to 6 do
+    match n2 % 2
+        when 0   continue;
+    end
+    b4 = b4 + n2;
+end
+expect("continue from arm body skips the rest of the iteration", b4 == 9);
+
+func pick(i: v -> s) {
+    match v
+        when 1   return "one";
+        when 2   return "two";
+        else     return "many";
+    end
+    return "unreachable";
+}
+expect("return from arm body", pick(2) == "two" AND pick(9) == "many");
+
+--- SECTION 8: matchee evaluation
+
+i: mcalls = 0;
+func mval(-> i) {
+    mcalls = mcalls + 1;
+    return 7;
+}
+i: m1 = 0;
+match mval()
+    when 7   m1 = 1;
+    else     m1 = 2;
+end
+expect("matchee call evaluated once (statement form)", m1 == 1 AND mcalls == 1);
+
+mcalls = 0;
+i: m2 = match mval()
+    when 7   1;
+    else     2;
+end
+expect("matchee call evaluated once (expression form)", m2 == 1 AND mcalls == 1);
+
+i: x2 = 2;
+i: y2 = 3;
+i: m3 = 0;
+match x2 + y2
+    when 4   m3 = 1;
+    when 5   m3 = 2;
+    else     m3 = 3;
+end
+expect("match over arithmetic expression", m3 == 2);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+end

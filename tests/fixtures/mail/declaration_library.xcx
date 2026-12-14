@@ -1,0 +1,12 @@
+s: credential_key = "XCX_MAIL_ABSENT";
+mail: configured {
+    host = "smtp.unreachable.invalid",
+    port = 465,
+    user = env.get(credential_key + "_USER"),
+    pass = env.get(credential_key + "_PASS"),
+    from = "sender@example.com",
+    allow = ["example.com"]
+}
+func exported_mail(-> mail) {
+    return configured;
+}

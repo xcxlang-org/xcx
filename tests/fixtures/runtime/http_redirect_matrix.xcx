@@ -1,0 +1,12 @@
+net.request {
+    method = env.get("XCX_REDIRECT_METHOD"),
+    url = env.get("XCX_REDIRECT_URL"),
+    headers = [
+        "Authorization" :: "Bearer owned-fixture",
+        "Cookie" :: "owned=fixture",
+        "Proxy-Authorization" :: "Basic owned-fixture"
+    ],
+    body = <<< {"id":7} >>>,
+    timeout = 5000
+} as redirect_reply;
+>! redirect_reply.toStr();

@@ -1,0 +1,16 @@
+func checked_halt_value(i: index -> i) {
+    if (index < 0) then
+        halt.error >! "explicit failure";
+        return 0;
+    end
+    array:i: values {7}
+    return values.get(index);
+}
+
+func forward_halt_value(i: index -> i) {
+    return checked_halt_value(index);
+}
+
+for halt_preparation in 1 to 80 do
+    i: halt_prepared_value = forward_halt_value(0);
+end

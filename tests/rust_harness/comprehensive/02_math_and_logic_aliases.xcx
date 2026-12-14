@@ -9,34 +9,34 @@ i: a = 10;
 i: b = 3;
 
 --- Power operator
-if (a ^ b == 1000) then;
+if (a ^ b == 1000) then
     >! "Power operator (^): OK";
-else;
+else
     halt.error >! "Power operator (^): FAILED";
-end;
+end
 
 --- Digit concatenation
 i: phone = 48 ++ 123;
-if (phone == 48123) then;
+if (phone == 48123) then
     >! "Digit concat (++): OK";
-else;
+else
     halt.error >! "Digit concat (++): FAILED";
-end;
+end
 
 --- Logic Aliases
 b: t = true;
 b: f = false;
 
-if (t AND t && !!f) then;
+if (t AND t && !!f) then
     >! "Logic AND (AND, &&, !!): OK";
-else;
+else
     halt.error >! "Logic AND aliases: FAILED";
-end;
+end
 
-if (f OR t || (not f)) then;
+if (f OR t || (not f)) then
     >! "Logic OR/NOT (OR, ||, not): OK";
-else;
+else
     halt.error >! "Logic OR/NOT aliases: FAILED";
-end;
+end
 
 >! "02. MATH & LOGIC ALIASES: SUCCESS";

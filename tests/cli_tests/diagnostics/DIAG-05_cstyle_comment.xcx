@@ -1,0 +1,12 @@
+--- TEST: DIAG-05
+--- Area: Diagnostics
+--- Priority: high
+--- Name: C-style comments are rejected with a diagnostic, not a panic
+--- Expect:
+---   '//' must produce the C-style-comment diagnostic with a file position.
+---   The file must not compile; exit code 1.
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = C-style comments
+
+// hello
+>! "x";

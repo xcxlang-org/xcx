@@ -1,0 +1,18 @@
+func parse_decimal(s: source -> f) {
+    json: document = json.parse("{\"value\":" + source + "}");
+    f: number;
+    document.bind("value", number);
+    return number;
+}
+
+f: expected = -0.9999999999999999;
+>! parse_decimal("-0.9999999999999999") == expected;
+>! parse_decimal("-0.9999999999999999") == expected;
+json: nested = json.parse("{\"items\":[{\"value\":-0.9999999999999999}]}");
+f: nested_value;
+nested.bind("items.0.value", nested_value);
+>! nested_value == expected;
+json: literal <<< {"value":-0.9999999999999999} >>>;
+f: literal_value;
+literal.bind("value", literal_value);
+>! literal_value == expected;

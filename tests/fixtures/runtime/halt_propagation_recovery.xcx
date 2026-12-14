@@ -1,0 +1,17 @@
+include "halt_propagation_functions.xcx";
+
+fiber recover_halt_value() {
+    i: failed_value = forward_halt_value(-1);
+    >! "UNREACHABLE_BODY";
+on halt.error as recovered_message;
+    >! "CAUGHT=" + recovered_message;
+    yield;
+    >! "VALUE=" + s(forward_halt_value(0));
+end
+}
+
+fiber: recovering_operation = recover_halt_value();
+recovering_operation.run();
+>! "SUSPENDED";
+recovering_operation.run();
+>! "COMPLETE";

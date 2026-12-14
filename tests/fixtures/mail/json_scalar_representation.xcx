@@ -1,0 +1,6 @@
+json: numeric = json.parse("42");
+json: boolean = json.parse("true");
+json: textual = json.parse("\"text\"");
+>! "NUMBER=" + numeric.type();
+>! "BOOLEAN=" + boolean.type();
+>! "TEXT=" + textual.type();

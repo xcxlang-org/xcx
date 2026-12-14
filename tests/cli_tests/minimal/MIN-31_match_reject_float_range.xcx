@@ -1,0 +1,13 @@
+--- TEST: MIN-31
+--- Area: Smoke
+--- Priority: high
+--- Name: match — float range bounds are rejected (ranges are integer-only)
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S103] Type mismatch: expected int, got float
+--- Range patterns accept integer bounds only in this language version
+
+i: x = 2;
+match x
+    when 1.5,,2.5   >! "bad";
+    else            >! "other";
+end

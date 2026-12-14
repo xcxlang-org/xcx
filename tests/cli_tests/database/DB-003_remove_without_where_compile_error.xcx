@@ -1,5 +1,6 @@
 --- TEST: DB-003
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = Rule D401: remove() requires .where() filter
 --- Area: Database
 --- Priority: critical
 --- Name: db.remove() without .where() - compilation error D401
@@ -8,12 +9,12 @@
 ---   Compiler must report D401 error when attempting to use db.remove() without .where().
 ---   If this file executes fully, it is a FAIL.
 
-database: app { engine = "sqlite", path = "tests_tmp/db003.db" };
+database: app { engine = "sqlite", path = "tests_tmp/db003.db" }
 
 table: users {
     columns = [ id :: i @auto @pk, name :: s, age :: i ]
     rows = [EMPTY]
-};
+}
 
 yield app.sync(users);
 yield app.insert(users, "Alice", 25);

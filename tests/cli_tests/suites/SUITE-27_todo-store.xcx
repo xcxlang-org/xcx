@@ -8,13 +8,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 s: file = "suite27_tasks.txt";
 store.delete(file);
@@ -27,15 +27,15 @@ expect("loaded 4 tasks", tasks.size() == 4);
 map: done {
     schema = [s <-> b]
     data = [EMPTY]
-};
+}
 array:s: remaining;
-for t in tasks do;
-    if (t == "write xcx program") then;
+for t in tasks do
+    if (t == "write xcx program") then
         done.insert(t, true);
-    else;
+    else
         remaining.push(t);
-    end;
-end;
+    end
+end
 
 expect("one completed", done.size() == 1 && done.get("write xcx program"));
 expect("three remain", remaining.size() == 3);
@@ -43,9 +43,9 @@ expect("first remaining", remaining.get(0) == "buy milk");
 expect("last remaining", remaining.get(2) == "ship release");
 
 s: out = "";
-for t2 in remaining do;
+for t2 in remaining do
     out = out + t2 + "\n";
-end;
+end
 out = out + "[DONE] write xcx program";
 store.write(file, out);
 
@@ -57,9 +57,9 @@ expect("active task kept", lines2.get(0) == "buy milk");
 
 expect("cleanup", store.delete(file) && !store.exists(file));
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "SUITE-27 failed";
-end;
+end

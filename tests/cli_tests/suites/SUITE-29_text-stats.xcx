@@ -8,13 +8,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 s: text = "XCX makes typed backends\nfun again and fast";
 
@@ -28,16 +28,16 @@ i: no_spaces = 0;
 i: vowels = 0;
 s: vowels_set = "aeiouAEIOU";
 i: idx = 0;
-while (idx < chars) do;
+while (idx < chars) do
     s: ch = text.slice(idx, idx + 1);
-    if (!(ch == " ")) then;
+    if (!(ch == " ")) then
         no_spaces = no_spaces + 1;
-    end;
-    if (vowels_set HAS ch) then;
+    end
+    if (vowels_set HAS ch) then
         vowels = vowels + 1;
-    end;
+    end
     idx = idx + 1;
-end;
+end
 
 expect("char count", chars == 43);
 expect("non-space chars", no_spaces == 37);
@@ -46,25 +46,25 @@ expect("vowel count", vowels == 11);
 array:s: words;
 array:s: w0 = lines.get(0).split(" ");
 array:s: w1 = lines.get(1).split(" ");
-for w in w0 do;
+for w in w0 do
     words.push(w);
-end;
-for w in w1 do;
+end
+for w in w1 do
     words.push(w);
-end;
+end
 
 expect("word count", words.size() == 8);
 s: longest = "";
-for w2 in words do;
-    if (w2.length > longest.length) then;
+for w2 in words do
+    if (w2.length > longest.length) then
         longest = w2;
-    end;
-end;
+    end
+end
 expect("longest word", longest == "backends");
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "SUITE-29 failed";
-end;
+end

@@ -1,0 +1,43 @@
+i: port = env.get("XCX_MAIL_TEST_PORT").toInt();
+i: workers = env.get("XCX_MAIL_TEST_WORKERS").toInt();
+s: instance = env.get("XCX_MAIL_TEST_INSTANCE");
+json: view <<< {"name":"<Alice & Bob>"} >>>;
+func render_response(json: value -> s) {
+    return mail.render("{{name}}", value);
+}
+fiber health(json: req -> json) {
+    yield net.respond(200, instance);
+    return <<< {} >>>;
+}
+fiber rendered(json: req -> json) {
+    s: response = "";
+    for index in 1 to 100 do
+        response = render_response(view);
+    end
+    yield net.respond(200, response);
+    return <<< {} >>>;
+}
+fiber failed(json: req -> json) {
+    s: response = mail.render("{{missing}}", view);
+    yield net.respond(200, "UNREACHABLE_TEMPLATE");
+    return <<< {} >>>;
+}
+fiber recovered(json: req -> json) {
+    s: response = mail.render("{{#each name}}{{this}}{{/each}}", view);
+    yield net.respond(200, "UNREACHABLE_TEMPLATE");
+    return <<< {} >>>;
+on halt.error as message;
+    yield net.respond(409, mail.render_text("{{name}}", view));
+end
+}
+serve: api {
+    host = "127.0.0.1",
+    port = port,
+    workers = workers,
+    routes = [
+        "GET /health" :: health,
+        "GET /render" :: rendered,
+        "GET /fail" :: failed,
+        "GET /recover" :: recovered
+    ]
+}

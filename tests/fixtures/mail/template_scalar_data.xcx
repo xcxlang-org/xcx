@@ -1,0 +1,16 @@
+json: numeric = json.parse("42");
+json: boolean = json.parse("true");
+json: textual = json.parse("\"text\"");
+json: empty = json.parse("null");
+>! mail.render("number", numeric);
+>! mail.render_text("boolean", boolean);
+>! mail.render("text", textual);
+>! mail.render("null", empty);
+func constant_template(json: value -> s) {
+    return mail.render("constant", value);
+}
+s: last = "";
+for index in 1 to 100 do
+    last = constant_template(numeric);
+end
+>! last;

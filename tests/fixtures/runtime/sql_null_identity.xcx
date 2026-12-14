@@ -1,0 +1,38 @@
+database: db { engine = "sqlite", path = "null_identity.sqlite" }
+db.exec("CREATE TABLE entries (value TEXT)");
+db.exec("INSERT INTO entries (value) VALUES (NULL)");
+json: row = db.queryRaw("SELECT value FROM entries").first();
+json: value = row.get("value");
+json: literal <<< null >>>;
+json: flag <<< false >>>;
+json: bound <<< {} >>>;
+row.bind("value", bound);
+json: rebuilt <<< {"value": true, "flag": true} >>>;
+rebuilt.set("value", value);
+rebuilt.set("flag", flag);
+json: parameters = db.queryRaw("SELECT typeof(?) AS null_type, ? IS NULL AS is_null, typeof(?) AS false_type, ? AS false_value", [value, value, flag, flag]).first();
+json: nested <<< {"items": [null, false]} >>>;
+json: list <<< [] >>>;
+list.push(value);
+list.push(flag);
+func kind(json: item -> s) {
+    return item.type();
+}
+s: hot_kind;
+for index in 1 to 60 do
+    hot_kind = kind(value);
+end
+>! "SQL_NULL=" + value.type();
+>! "JSON_NULL=" + literal.type();
+>! "FALSE=" + flag.type();
+>! "BOUND=" + bound.type();
+>! "EQUAL=" + s(value == literal);
+>! "DISTINCT=" + s(value != flag);
+>! "HOT=" + hot_kind;
+>! "REBUILT=" + rebuilt.toStr();
+>! "PARAMETERS=" + parameters.toStr();
+>! "NESTED=" + nested.get("items[0]").type();
+>! "FIRST=" + list.first().type();
+>! "LIST=" + list.toStr();
+>! "MISSING=" + row.get("absent").type();
+db.close();

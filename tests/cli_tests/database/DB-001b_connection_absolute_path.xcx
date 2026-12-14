@@ -6,16 +6,17 @@
 ---   This file must exit with a non-zero exit code.
 ---   "[DB-001b] FAIL" must not appear in stdout.
 --- Runner: expect_fatal_exit = true
+--- Runner: expect_diagnostic = Security violation - illegal DB path access:
 
-database: bad_abs { engine = "sqlite", path = "/etc/xcx_test.db" };
+database: bad_abs { engine = "sqlite", path = "/etc/xcx_test.db" }
 
-table: items { columns = [ id :: i @auto @pk ] rows = [EMPTY] };
+table: items { columns = [ id :: i @auto @pk ] rows = [EMPTY] }
 
 fiber run(-> b) {
     yield bad_abs.sync(items);
     >! "[DB-001b] FAIL - absolute path did not trigger halt.fatal";
     return false;
-};
+}
 
 fiber:b: f = run();
 f.next();

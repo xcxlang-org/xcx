@@ -10,18 +10,18 @@ f: def_f;
 s: def_s;
 b: def_b;
 
-if (def_i != 0) then;
+if (def_i != 0) then
     halt.error >! "Default int should be 0";
-end;
-if (def_f != 0.0) then;
+end
+if (def_f != 0.0) then
     halt.error >! "Default float should be 0.0";
-end;
-if (def_s != "") then;
+end
+if (def_s != "") then
     halt.error >! "Default string should be empty";
-end;
-if (def_b != false) then;
+end
+if (def_b != false) then
     halt.error >! "Default bool should be false";
-end;
+end
 
 const i: MAX_VAL = 100;
 

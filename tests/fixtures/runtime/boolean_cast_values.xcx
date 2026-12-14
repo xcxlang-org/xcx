@@ -1,0 +1,25 @@
+func boolean_from_integer(i: candidate -> b) {
+    return b(candidate);
+}
+func boolean_from_float(f: candidate -> b) {
+    return b(candidate);
+}
+func boolean_from_string(s: candidate -> b) {
+    return b(candidate);
+}
+func boolean_from_boolean(b: candidate -> b) {
+    return b(candidate);
+}
+>! boolean_from_integer(7);
+>! boolean_from_integer(0);
+>! boolean_from_integer(-7);
+>! boolean_from_float(0.0);
+>! boolean_from_string("");
+>! boolean_from_string("false");
+>! boolean_from_boolean(false);
+>! boolean_from_boolean(true);
+>! boolean_from_integer(7).type();
+>! boolean_from_float(0.0).type();
+>! boolean_from_string("").type();
+>! boolean_from_boolean(false).type();
+>! "COMPLETE";

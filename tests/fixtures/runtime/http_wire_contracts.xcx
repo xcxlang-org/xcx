@@ -1,0 +1,26 @@
+s: wire_url = env.get("XCX_HTTP_WIRE_URL");
+array:s: wire_methods {"GET", "POST", "PUT", "DELETE", "PATCH", "HEAD"}
+for wire_method in wire_methods do
+    net.request {
+        method = wire_method,
+        url = wire_url + "/method",
+        headers = ["X-Wire" :: wire_method],
+        body = <<< {"text":"a\tb","unicode":"é"} >>>,
+        timeout = 5000
+    } as wire_reply;
+    >! wire_reply.toStr();
+end
+s: binary_body = crypto.hash("AIkA/w==", "base64_decode");
+json: binary_reply = net.post(wire_url + "/binary", binary_body);
+>! binary_reply.toStr();
+json: gzip_reply = net.get(wire_url + "/gzip");
+>! gzip_reply.toStr();
+json: broken_reply = net.get(wire_url + "/broken-gzip");
+>! broken_reply.toStr();
+json: invalid_url_reply = net.get("missing-scheme");
+>! invalid_url_reply.toStr();
+net.request {
+    url = wire_url + "/invalid",
+    headers = ["bad\nname" :: "value"]
+} as invalid_header_reply;
+>! invalid_header_reply.toStr();

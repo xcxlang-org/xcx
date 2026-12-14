@@ -1,0 +1,115 @@
+--- TEST: CTL-008
+--- Runner: expect_passes=7
+
+func expect(s: label, i: actual, i: expected) {
+    if (actual != expected) then
+        >! "FAIL: " + label + " returned " + s(actual) + ", expected " + s(expected);
+        halt.error >! "Nested loops must preserve the outer iterator";
+    else
+        >! "PASS: " + label;
+    end
+}
+
+func array_pairs(-> i) {
+    array:i: outer_values {1, 2, 3}
+    array:i: inner_values {10, 20}
+    i: total = 0;
+    for outer_value in outer_values do
+        for inner_value in inner_values do
+            total = total + outer_value + inner_value;
+        end
+    end
+    return total;
+}
+
+func set_pairs(-> i) {
+    set:N: outer_values {1, 2, 3}
+    set:N: inner_values {10, 20}
+    i: total = 0;
+    for outer_value in outer_values do
+        for inner_value in inner_values do
+            total = total + outer_value + inner_value;
+        end
+    end
+    return total;
+}
+
+func json_pairs(-> i) {
+    array:i: outer_values {1, 2, 3}
+    json: inner_values <<< {"first": 10, "second": 20} >>>;
+    i: total = 0;
+    for outer_value in outer_values do
+        for key, value in inner_values do
+            total = total + outer_value + key.length;
+        end
+    end
+    return total;
+}
+
+func map_pairs(-> i) {
+    array:i: outer_values {1, 2, 3}
+    map: inner_values {
+        schema = [s <-> i]
+        data = ["first" :: 10, "second" :: 20]
+    }
+    i: total = 0;
+    for outer_value in outer_values do
+        for key, value in inner_values do
+            total = total + outer_value + value;
+        end
+    end
+    return total;
+}
+
+func range_pairs(-> i) {
+    array:i: outer_values {1, 2, 3}
+    i: first = 10;
+    i: total = 0;
+    for outer_value in outer_values do
+        for inner_value in first to 20 @step 10 do
+            total = total + outer_value + inner_value;
+        end
+    end
+    return total;
+}
+
+func borrowed_pairs(array:i: outer_values, array:i: inner_values -> i) {
+    i: total = 0;
+    for outer_value in outer_values do
+        for inner_value in inner_values do
+            if (inner_value == 10) then continue; end
+            total = total + outer_value + inner_value;
+            break;
+        end
+    end
+    return total;
+}
+
+i: evaluations = 0;
+func make_values(-> array:i) {
+    evaluations = evaluations + 1;
+    array:i: values {10, 20}
+    return values;
+}
+
+func computed_pairs(-> i) {
+    array:i: outer_values {1, 2, 3}
+    i: total = 0;
+    for outer_value in outer_values do
+        for inner_value in make_values() do
+            total = total + outer_value + inner_value;
+        end
+    end
+    return total;
+}
+
+expect("nested arrays", array_pairs(), 102);
+expect("nested sets", set_pairs(), 102);
+expect("nested JSON iteration", json_pairs(), 45);
+expect("nested map iteration", map_pairs(), 102);
+expect("nested range with local start", range_pairs(), 102);
+array:i: outer_items {1, 2, 3}
+array:i: inner_items {10, 20, 30}
+expect("borrowed arrays with continue and break", borrowed_pairs(outer_items, inner_items), 66);
+i: computed_total = computed_pairs();
+expect("computed iterable evaluated once per outer element", computed_total + evaluations, 105);

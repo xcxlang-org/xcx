@@ -1,0 +1,15 @@
+include "src/math.xcx" as math;
+
+if (math.catalan(34) != 812944042149730764) then
+    halt.fatal >! "Packaged Catalan result is incorrect";
+end
+if (math.abs_f(math.sin_f(10.0 ^ 20.0) + 0.6452512852657808) > 0.00000000000001) then
+    halt.fatal >! "Packaged large-angle reduction is incorrect";
+end
+if (math.sqrt_f(10.0 ^ -300.0) != (10.0 ^ -300.0) ^ 0.5) then
+    halt.fatal >! "Packaged square root is incorrect";
+end
+if (math.tanh_f(400.0) != 1.0) then
+    halt.fatal >! "Packaged hyperbolic tangent is incorrect";
+end
+>! "MATHLIB_RELEASE_OK";

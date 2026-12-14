@@ -17,13 +17,13 @@ fn server_source(port: u16) -> String {
 fiber handle(json: req -> json) {{
     yield net.respond(200, <<< {{"ok": true}} >>>);
     return <<< {{}} >>>;
-}};
+}}
 
 serve: app {{
     host = "127.0.0.1",
     port = {port},
     routes = ["POST /upload" :: handle, "*" :: handle]
-}};
+}}
 "#
     )
 }

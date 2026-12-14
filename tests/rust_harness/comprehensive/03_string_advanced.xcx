@@ -6,11 +6,11 @@
 >! "Testing String Advanced features...";
 
 s: email = "user@example.com";
-if (email HAS "@" AND !!(email HAS "xyz")) then;
+if (email HAS "@" AND !!(email HAS "xyz")) then
     >! "Operator HAS: OK";
-else;
+else
     halt.error >! "Operator HAS: FAILED";
-end;
+end
 
 >! "Testing Escapes: [Line1\nLine2] [Tab\tText] [Quote\"] [Backslash\\]";
 

@@ -1,0 +1,42 @@
+database: db { engine = "sqlite", path = "date_roundtrip.sqlite" }
+date: moment = date.now();
+table: events {
+    columns = [id :: i @pk, moment :: date]
+    rows = [EMPTY]
+}
+events.add(3, moment);
+db.sync(events);
+db.exec("INSERT INTO events (id, moment) VALUES (?, ?)", [1, moment]);
+db.insert(events, 2, moment);
+db.push(events);
+table: replacement {
+    columns = [id :: i @pk, moment :: date]
+    rows = [(4, moment)]
+}
+db.sync(replacement);
+db.save(replacement);
+table: fetched = db.fetch(events);
+for row in fetched do
+    >! "FETCH_TYPE=" + row.moment.type();
+    >! "FETCH_EQUAL=" + s(row.moment == moment);
+end
+table: selected = db.query(events, "SELECT id, moment FROM events WHERE id = ?", [2]);
+for row in selected do
+    >! "QUERY_TYPE=" + row.moment.type();
+    >! "QUERY_EQUAL=" + s(row.moment == moment);
+end
+json: raw = db.queryRaw("SELECT typeof(moment) AS storage_type, moment IS NULL AS was_null, length(moment) AS width, julianday(moment) IS NOT NULL AS valid FROM events WHERE id = 1").first();
+>! "RAW=" + raw.toStr();
+json: table_json = fetched.toJson();
+>! "JSON_TYPE=" + table_json.first().get("moment").type();
+>! "JSON_WIDTH=" + s(table_json.first().get("moment").toStr().length);
+table: saved = db.fetch(replacement);
+for row in saved do
+    >! "SAVE_EQUAL=" + s(row.moment == moment);
+end
+db.exec("INSERT INTO events (id, moment) VALUES (5, '2024-01-02 03:04:05'), (6, '2024-01-02T03:04:05.123Z'), (7, '2024-01-02')");
+table: external = db.query(events, "SELECT id, moment FROM events WHERE id > 4");
+for row in external do
+    >! "EXTERNAL=" + row.moment.type();
+end
+db.close();

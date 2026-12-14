@@ -1,0 +1,83 @@
+--- TEST: SUITE-55
+--- Area: Applications
+--- Priority: high
+--- Name: Vigenere cipher (cargo-test twin of programs/55_vigenere.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: Vigenere cipher over an alphabet string — per-character shift
+--- via indexOf arithmetic with wraparound, non-alphabetic passthrough,
+--- decode as the inverse shift, full roundtrip.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+s: upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+func shift_char(s: ch, i: k -> s) {
+    i: idx = upper.indexOf(ch);
+    if (idx < 0) then
+        return ch;
+    end
+    i: moved = (idx + k) % 26;
+    if (moved < 0) then
+        moved = moved + 26;
+    end
+    return upper.slice(moved, moved + 1);
+}
+
+func vigenere(s: text, s: key, i: direction -> s) {
+    s: out = "";
+    i: ki = 0;
+    i: p = 0;
+    while (p < text.length) do
+        s: ch = text.slice(p, p + 1);
+        s: kch = key.slice(ki % key.length, ki % key.length + 1);
+        i: k = upper.indexOf(kch);
+        if (k >= 0) then
+            if (direction < 0) then
+                k = 26 - k;
+            end
+            out = out + shift_char(ch, k);
+        else
+            out = out + ch;
+        end
+        ki = ki + 1;
+        p = p + 1;
+    end
+    return out;
+}
+
+expect("encode ATTACKATDAWN", vigenere("ATTACKATDAWN", "LEMON", 1) == "LXFOPVEFRNHR");
+expect("decode roundtrip", vigenere(vigenere("THEQUICKBROWNFOX", "KEY", 1), "KEY", 0 - 1) == "THEQUICKBROWNFOX");
+expect("passthrough space", vigenere("A B", "B", 1) == "B C");
+expect("passthrough digit", vigenere("A1", "B", 1) == "B1");
+expect("single letter", vigenere("A", "A", 1) == "A");
+expect("key wraps", vigenere("AAAA", "AB", 1) == "ABAB");
+
+b: ok = true;
+i: n = 0;
+while (n < 26) do
+    s: enc = shift_char(upper.slice(n, n + 1), 13);
+    s: dec = shift_char(enc, 13);
+    if (dec != upper.slice(n, n + 1)) then
+        ok = false;
+    end
+    n = n + 1;
+end
+expect("rot13 involutive", ok);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-55 failed";
+end

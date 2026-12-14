@@ -1,0 +1,5 @@
+net.request {
+    url = env.get("XCX_HTTP_REDIRECT_TRANSPORT_URL"),
+    headers = ["Authorization" :: "Bearer redirect-test", "Cookie" :: "probe=test"]
+} as response;
+>! response.status;

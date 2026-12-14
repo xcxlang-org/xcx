@@ -1,0 +1,54 @@
+--- TEST: SUITE-75
+--- Area: Applications
+--- Priority: high
+--- Name: Infinite generator with break (cargo-test twin of programs/75_gen_fib_break.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: infinite generator with break — Fibonacci fiber iterated with
+--- for..in, break before overflow territory, automatic .close() on
+--- break leaving isDone() true (documented fiber contract).
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+fiber:i: fib(-> i) {
+    i: a = 0;
+    i: b2 = 1;
+    while (true) do
+        yield a;
+        i: t = a + b2;
+        a = b2;
+        b2 = t;
+    end
+    return 0;
+}
+
+fiber:i: f = fib();
+array:i: seen {}
+for val in f do
+    seen.push(val);
+    if (val > 100) then
+        break;
+    end
+end
+
+expect("collected up past 100", seen.get(seen.size() - 1) == 144);
+expect("fib sequence prefix", seen.get(0) == 0 AND seen.get(1) == 1 AND seen.get(2) == 1 AND seen.get(3) == 2);
+expect("closed by break", f.isDone());
+expect("count sane", seen.size() == 13);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-75 failed";
+end

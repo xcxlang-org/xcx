@@ -1,0 +1,17 @@
+json: view <<< {"name":"Alice"} >>>;
+func missing_field(json: value -> s) {
+    return mail.render("prefix {{missing}}", value);
+}
+fiber recover_template() {
+    s: result = missing_field(view);
+    >! "UNREACHABLE_TEMPLATE";
+on halt.error as message;
+    >! "CAUGHT=" + message;
+    >! "REUSED=" + mail.render("{{name}}", view);
+end
+}
+fiber: operation = recover_template();
+while (NOT operation.isDone()) do
+    operation.run();
+end
+>! "COMPLETE";

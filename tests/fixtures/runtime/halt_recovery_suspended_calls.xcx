@@ -1,0 +1,23 @@
+map: entries { schema = [s <-> i] data = ["present" :: 7] }
+func probe(s: key -> i) {
+    return entries.get(key);
+}
+for warmup in 1 to 100 do
+    i: prepared = probe("present");
+end
+fiber exercise(s: label) {
+    i: failed = probe("missing");
+on halt.error as message;
+    >! label + ":CAUGHT=" + message;
+    >! label + ":BEFORE=" + s(probe("present"));
+    yield;
+    >! label + ":AFTER=" + s(probe("present"));
+end
+}
+fiber: first = exercise("FIRST");
+fiber: second = exercise("SECOND");
+first.run();
+second.run();
+first.run();
+second.run();
+>! "COMPLETE";

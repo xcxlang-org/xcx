@@ -1,0 +1,22 @@
+include "halt_propagation_functions.xcx";
+
+fiber inner_halt_operation() {
+    i: failed_value = forward_halt_value(-1);
+on halt.error as inner_message;
+    halt.error >! "wrapped: " + inner_message;
+end
+}
+
+fiber outer_halt_operation() {
+    fiber: nested_operation = inner_halt_operation();
+    nested_operation.run();
+    >! "UNREACHABLE_BODY";
+on halt.error as outer_message;
+    >! "CAUGHT=" + outer_message;
+    >! "VALUE=" + s(forward_halt_value(0));
+end
+}
+
+fiber: outer_operation = outer_halt_operation();
+outer_operation.run();
+>! "COMPLETE";

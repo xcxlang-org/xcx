@@ -1,0 +1,11 @@
+--- TEST: DIAG-01
+--- Area: Diagnostics
+--- Priority: high
+--- Name: integer literal overflow reports a diagnostic instead of lexing 0
+--- Expect:
+---   A literal that does not fit i64 must not silently become 0.
+---   The compiler must exit 1 with 'Integer literal out of range'.
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = Integer literal out of range:
+
+>! 99999999999999999999;

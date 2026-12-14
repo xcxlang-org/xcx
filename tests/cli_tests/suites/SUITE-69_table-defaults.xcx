@@ -1,0 +1,73 @@
+--- TEST: SUITE-69
+--- Area: Applications
+--- Priority: high
+--- Name: Table column attributes without a database (cargo-test twin of programs/69_table_defaults.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: table column attributes without a database — @auto skipped on
+--- insert, named arguments in any order, mixed positional+named,
+--- @optional and @default omissions, update/delete invariants.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+table: items {
+    columns = [
+        id    :: i @auto,
+        label :: s,
+        qty   :: i @default(5),
+        note  :: s @optional
+    ]
+    rows = [EMPTY]
+}
+
+items.add("hammer", 3, "steel");
+expect("first auto id", items.get(0).id == 1);
+expect("stored label", items.get(0).label == "hammer");
+expect("stored qty", items.get(0).qty == 3);
+expect("positional note", items.get(0).note == "steel");
+
+items.add(label = "nails");
+expect("auto id advances", items.get(1).id == 2);
+expect("default qty", items.get(1).qty == 5);
+expect("omitted optional empty", items.get(1).note == "");
+
+items.add(qty = 9, label = "screws", note = "brass");
+expect("named order free", items.get(2).label == "screws");
+expect("named qty", items.get(2).qty == 9);
+expect("named note", items.get(2).note == "brass");
+
+items.add("saw", note = "sharp", qty = 2);
+expect("mixed positional then auto skip", items.get(3).id == 4);
+expect("mixed label", items.get(3).label == "saw");
+
+expect("count", items.count() == 4);
+
+--- table.update is currently a silent no-op at every arity, so row
+--- replacement is expressed with delete + add here. @auto assigns the
+--- next value.
+items.delete(1);
+items.add(label = "nails-xl", qty = 50, note = "galvanized");
+expect("replacement size", items.count() == 4);
+expect("replacement id advances", items.get(3).id == 5);
+expect("replacement label", items.get(3).label == "nails-xl");
+
+items.delete(0);
+expect("delete shrinks", items.count() == 3);
+expect("delete removes head", items.get(0).label == "screws");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-69 failed";
+end

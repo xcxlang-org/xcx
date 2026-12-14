@@ -1,13 +1,13 @@
 fiber gen(i: max -> i) {
-    for i in 1 to max do;
+    for i in 1 to max do
         yield i;
-    end;
+    end
     return 0;
-};
+}
 
 fiber:i: f = gen(5);
 i: sum = 0;
-for val in f do;
+for val in f do
     sum = sum + val;
-end;
+end
 >! sum;

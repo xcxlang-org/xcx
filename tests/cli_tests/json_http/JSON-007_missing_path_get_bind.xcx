@@ -1,0 +1,64 @@
+--- TEST: JSON-007
+--- Runner: expect_passes = 5
+--- Runner: expect_diagnostic = R404:
+--- Area: JSON/HTTP
+--- Priority: high
+--- Name: missing json paths — .get() yields false, .bind() raises R404
+--- Expect:
+---   .get() of a missing path/index returns json `false` — no halt.
+---   .bind() of a missing path raises the documented R404 (catchable);
+---   .bind() of an existing path transfers the value.
+---   .exists() distinguishes a missing path from a stored `false`.
+
+json: d <<< {"a": {"b": 1}, "flag": false} >>>;
+
+--- ── Subtest 1: .get() of a missing path returns false ──────────────
+json: g = d.get("x.y");
+if (g.toStr() == "false") then
+    >! "[JSON-007-1] PASS — .get() of a missing path yields json false";
+else
+    >! "[JSON-007-1] FAIL — .get() of a missing path yielded " + g.toStr();
+end
+
+--- ── Subtest 2: .get() of an existing path returns the value ────────
+json: real = d.get("a.b");
+if (real.toStr() == "1") then
+    >! "[JSON-007-2] PASS — .get() of an existing path returns 1";
+else
+    >! "[JSON-007-2] FAIL — .get() of an existing path yielded " + real.toStr();
+end
+
+--- ── Subtest 3: .exists() discriminates missing from stored false ───
+b: miss = d.exists("x.y");
+b: stored = d.exists("flag");
+if (miss == false AND stored == true) then
+    >! "[JSON-007-3] PASS — .exists() separates missing path from stored false";
+else
+    >! "[JSON-007-3] FAIL — exists(x.y)=" + s(miss) + ", exists(flag)=" + s(stored);
+end
+
+--- ── Subtest 4: .bind() of a missing path raises R404 ───────────────
+func try_bind_missing(-> b) {
+    s: v;
+    d.bind("x.y", v);
+    >! "[JSON-007-4] FAIL — .bind() of a missing path did not raise";
+    return false;
+}
+fiber check_missing_bind() {
+    try_bind_missing();
+on halt.error as bind_message;
+    if (NOT (bind_message HAS "R404:")) then halt.error >! bind_message; end
+    >! "[JSON-007-4] PASS — .bind() of a missing path raised R404, VM alive";
+end
+}
+fiber: missing_bind_case = check_missing_bind();
+missing_bind_case.run();
+
+--- ── Subtest 5: .bind() of an existing path transfers the value ─────
+i: n;
+d.bind("a.b", n);
+if (n == 1) then
+    >! "[JSON-007-5] PASS — .bind() of an existing path binds 1";
+else
+    >! "[JSON-007-5] FAIL — .bind() produced " + s(n);
+end

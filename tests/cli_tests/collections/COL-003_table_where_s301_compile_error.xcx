@@ -1,5 +1,6 @@
 --- TEST: COL-003
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = [S301]
 --- Area: Collections
 --- Priority: high
 --- Name: Table — .where() conflict S301 (column vs local variable)
@@ -9,17 +10,17 @@
 --- .
 --- Runner: expected non-zero compilation exit code, stderr contains "S301".
 
-database: db { engine = "sqlite", path = "tests_tmp/col003.db" };
+database: db { engine = "sqlite", path = "tests_tmp/col003.db" }
 
 table: sessions {
     columns = [ id :: i @auto @pk, token :: s, user_id :: i ]
     rows = [EMPTY]
-};
+}
 
 --- CRITICAL LINE — parameter 'token' conflicts with column 'token':
 fiber verify(s: token) {
     table: sess = sessions.where(token == token);
     return;
-};
+}
 
 >! "FAIL — S301 was not detected by the compiler";

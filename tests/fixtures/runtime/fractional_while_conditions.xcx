@@ -1,0 +1,122 @@
+func ascending_strict(-> i) {
+    f: position = 0.0;
+    i: visits = 0;
+    while (position < 0.5) do
+        visits = visits + 1;
+        position = position + 0.25;
+    end
+    return visits;
+}
+
+func ascending_inclusive(-> i) {
+    f: position = 0.0;
+    f: boundary = 0.5;
+    i: visits = 0;
+    while (position <= boundary) do
+        visits = visits + 1;
+        position = position + 0.25;
+    end
+    return visits;
+}
+
+func descending_strict(-> i) {
+    f: position = 0.5;
+    f: boundary = 0.0;
+    i: visits = 0;
+    while (position > boundary) do
+        visits = visits + 1;
+        position = position - 0.25;
+    end
+    return visits;
+}
+
+func descending_inclusive(-> i) {
+    f: position = 0.5;
+    i: visits = 0;
+    while (position >= 0.0) do
+        visits = visits + 1;
+        position = position - 0.25;
+    end
+    return visits;
+}
+
+func fractional_counter_integer_boundary(-> i) {
+    f: position = 0.0;
+    i: boundary = 2;
+    i: visits = 0;
+    while (position < boundary) do
+        visits = visits + 1;
+        position = position + 0.25;
+    end
+    return visits;
+}
+
+func integer_counter_fractional_boundary(-> i) {
+    i: position = 0;
+    f: boundary = 2.5;
+    i: visits = 0;
+    while (position < boundary) do
+        visits = visits + 1;
+        position = position + 1;
+    end
+    return visits;
+}
+
+func integer_counter_fractional_expression(-> i) {
+    i: position = 0;
+    i: visits = 0;
+    while (position < 2 + 0.5) do
+        visits = visits + 1;
+        position = position + 1;
+    end
+    return visits;
+}
+
+func changing_boundary_with_continue(-> i) {
+    f: position = 0.0;
+    f: boundary = 1.0;
+    i: visits = 0;
+    while (position < boundary) do
+        position = position + 0.25;
+        if (position == 0.25) then
+            boundary = 0.75;
+            continue;
+        end
+        visits = visits + 1;
+        if (position == 0.75) then break; end
+    end
+    return visits;
+}
+
+func integer_ascending(-> i) {
+    i: position = 0;
+    i: boundary = 3;
+    i: visits = 0;
+    while (position < boundary + 1) do
+        visits = visits + 1;
+        position = position + 1;
+    end
+    return visits;
+}
+
+func integer_descending(-> i) {
+    i: position = 3;
+    i: boundary = 0;
+    i: visits = 0;
+    while (position > boundary - 1) do
+        visits = visits + 1;
+        position = position - 1;
+    end
+    return visits;
+}
+
+>! ascending_strict();
+>! ascending_inclusive();
+>! descending_strict();
+>! descending_inclusive();
+>! fractional_counter_integer_boundary();
+>! integer_counter_fractional_boundary();
+>! integer_counter_fractional_expression();
+>! changing_boundary_with_continue();
+>! integer_ascending();
+>! integer_descending();

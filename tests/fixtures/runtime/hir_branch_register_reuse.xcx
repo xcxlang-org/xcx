@@ -1,0 +1,59 @@
+func branch_bonus(i: selector -> i) {
+    if (selector == 1) then
+        i: special_bonus = 10;
+        return special_bonus;
+    else
+        i: regular_bonus = 20;
+        return regular_bonus;
+    end
+}
+
+func branch_total(i: selection -> i) {
+    table: source_rows {
+        columns = [item_id :: i]
+        rows = [(1), (2), (3)]
+    }
+    i: total = 100;
+    if (selection == 0) then
+        i: first_limit = 1, a01, a02, a03, a04, a05, a06, a07, a08, a09;
+        i: a10, a11, a12, a13, a14, a15, a16, a17, a18, a19;
+        i: a20, a21, a22, a23, a24, a25, a26, a27, a28, a29;
+        i: a30, a31, a32, a33, a34, a35, a36, a37, a38, a39;
+        i: a40, a41, a42, a43, a44, a45, a46, a47, a48, a49;
+        i: a50, a51, a52, a53, a54, a55, a56, a57, a58, a59;
+        i: a60, a61, a62, a63, a64, a65, a66, a67, a68, a69;
+        i: a70, a71, a72, a73, a74, a75, a76, a77, a78, a79;
+        i: a80, a81, a82, a83, a84, a85, a86, a87, a88, a89;
+        table: first_matches = source_rows.where(item_id >= first_limit);
+        total = total + first_matches.count() + branch_bonus(selection);
+    elseif (selection == 1) then
+        s: middle_label = "ok", b01, b02, b03, b04, b05, b06, b07, b08, b09;
+        i: middle_limit = 2, b11, b12, b13, b14, b15, b16, b17, b18, b19;
+        i: b20, b21, b22, b23, b24, b25, b26, b27, b28, b29;
+        i: b30, b31, b32, b33, b34, b35, b36, b37, b38, b39;
+        i: b40, b41, b42, b43, b44, b45, b46, b47, b48, b49;
+        i: b50, b51, b52, b53, b54, b55, b56, b57, b58, b59;
+        i: b60, b61, b62, b63, b64, b65, b66, b67, b68, b69;
+        i: b70, b71, b72, b73, b74, b75, b76, b77, b78, b79;
+        i: b80, b81, b82, b83, b84, b85, b86, b87, b88, b89;
+        table: middle_matches = source_rows.where(row -> row.item_id <= middle_limit);
+        total = total + middle_label.length + middle_matches.count() + branch_bonus(selection);
+    else
+        i: last_limit = 3, c01, c02, c03, c04, c05, c06, c07, c08, c09;
+        i: c10, c11, c12, c13, c14, c15, c16, c17, c18, c19;
+        i: c20, c21, c22, c23, c24, c25, c26, c27, c28, c29;
+        i: c30, c31, c32, c33, c34, c35, c36, c37, c38, c39;
+        i: c40, c41, c42, c43, c44, c45, c46, c47, c48, c49;
+        i: c50, c51, c52, c53, c54, c55, c56, c57, c58, c59;
+        i: c60, c61, c62, c63, c64, c65, c66, c67, c68, c69;
+        i: c70, c71, c72, c73, c74, c75, c76, c77, c78, c79;
+        i: c80, c81, c82, c83, c84, c85, c86, c87, c88, c89;
+        table: last_matches = source_rows.where(item_id >= last_limit);
+        total = total + last_matches.count() + branch_bonus(selection);
+    end
+    return total;
+}
+
+>! branch_total(0);
+>! branch_total(1);
+>! branch_total(2);

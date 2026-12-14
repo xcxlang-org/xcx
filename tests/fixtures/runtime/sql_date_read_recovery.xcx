@@ -1,0 +1,21 @@
+database: db { engine = "sqlite", path = ":memory:" }
+table: events {
+    columns = [id :: i @pk, label :: s, moment :: date]
+    rows = [EMPTY]
+}
+db.sync(events);
+db.exec("INSERT INTO events (id, label, moment) VALUES (1, 'valid', '2024-01-02 03:04:05.123'), (2, 'invalid', 'not-a-date')");
+fiber read_dates() {
+    table: rows = yield db.fetch(events);
+    >! "UNREACHABLE";
+on halt.error as message;
+    >! "CAUGHT=" + message;
+    json: count = yield db.queryRaw("SELECT COUNT(*) AS total FROM events").first();
+    >! "COUNT=" + s(count.get("total"));
+end
+}
+fiber: operation = read_dates();
+while (NOT operation.isDone()) do
+    operation.run();
+end
+>! "COMPLETE";

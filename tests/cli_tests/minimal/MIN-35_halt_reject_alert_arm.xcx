@@ -1,0 +1,14 @@
+--- TEST: MIN-35
+--- Area: Smoke
+--- Priority: high
+--- Name: halt recovery - 'on halt.alert' arm is rejected (alert never aborts)
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = 'on halt.alert' is not valid:
+--- halt.alert continues execution, so there is nothing to recover from
+
+fiber f() {
+    yield 1;
+on halt.alert;
+    yield 2;
+end
+}

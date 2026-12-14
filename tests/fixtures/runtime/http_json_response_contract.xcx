@@ -1,0 +1,47 @@
+i: port = env.get("XCX_TEST_PORT").toInt();
+i: workers = env.get("XCX_TEST_WORKERS").toInt();
+s: instance = env.get("XCX_TEST_INSTANCE");
+func build(i: value -> json) {
+    return <<< {"value": 0} >>>.set("value", value).set("nested.item", "ok");
+}
+fiber health(json: req -> json) {
+    yield net.respond(200, instance);
+    return <<< {} >>>;
+}
+fiber result(json: req -> json) {
+    json: body <<< {} >>>;
+    for index in 1 to 60 do
+        body = build(index);
+    end
+    yield net.respond(200, body.set("ready", true));
+    return <<< {} >>>;
+}
+fiber explicit(json: req -> json) {
+    yield net.respond(200, "explicit", ["Access-Control-Allow-Origin" :: "https://client.example"]);
+    return <<< {} >>>;
+}
+fiber preflight(json: req -> json) {
+    yield net.respond(204, "", [
+        "Access-Control-Allow-Origin" :: "https://client.example",
+        "Access-Control-Allow-Methods" :: "GET, OPTIONS",
+        "Access-Control-Allow-Headers" :: "X-Client",
+        "Vary" :: "Origin"
+    ]);
+    return <<< {} >>>;
+}
+fiber fail(json: req -> json) {
+    halt.error >! "response failure";
+    return <<< {} >>>;
+}
+serve: api {
+    host = "127.0.0.1",
+    port = port,
+    workers = workers,
+    routes = [
+        "GET /health" :: health,
+        "GET /result" :: result,
+        "GET /explicit" :: explicit,
+        "OPTIONS /explicit" :: preflight,
+        "GET /fail" :: fail
+    ]
+}

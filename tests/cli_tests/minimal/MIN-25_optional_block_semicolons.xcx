@@ -7,13 +7,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 --- Recommended style: block keywords and closing braces without ';'.
 --- Statement separators inside bodies stay required.
@@ -40,7 +40,7 @@ for i in 1 to 4 do
 end
 expect("bare for range", total == 10);
 
-array:s: words {"a", "b"};
+array:s: words {"a", "b"}
 i: seen = 0;
 for w in words do
     seen = seen + 1;
@@ -71,25 +71,25 @@ expect("bare array literal", bare_sum == 60);
 expect("bare set literal", bare_primes.count() == 3);
 
 --- Legacy style (with ';') must keep compiling — mixed in the same file.
-if (n == 4) then;
+if (n == 4) then
     expect("legacy form still compiles", true);
-else;
+else
     expect("legacy form still compiles", false);
-end;
+end
 
-while (false) do;
+while (false) do
     expect("legacy while", false);
-end;
+end
 
 func legacy_half(i: x -> i) {
     return x / 2;
-};
+}
 
 expect("legacy func closer", legacy_half(10) == 5);
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "MIN-25 failed";
-end;
+end

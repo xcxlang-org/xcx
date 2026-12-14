@@ -1,0 +1,3 @@
+include "template_library.xcx" as letters;
+json: view <<< {"name":"<Alice>"} >>>;
+>! letters.welcome(view);

@@ -1,0 +1,10 @@
+database: db { engine = "sqlite", path = "write_abort.sqlite" }
+fiber write_missing() {
+    yield db.exec("INSERT INTO absent_table (value) VALUES (1)");
+    >! "UNREACHABLE_WRITE";
+}
+fiber: operation = write_missing();
+while (NOT operation.isDone()) do
+    operation.run();
+end
+>! "UNREACHABLE_CALLER";

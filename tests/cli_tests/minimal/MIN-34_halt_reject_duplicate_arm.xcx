@@ -1,0 +1,17 @@
+--- TEST: MIN-34
+--- Area: Smoke
+--- Priority: high
+--- Name: halt recovery - duplicate 'on halt.error' arm in one fiber is rejected
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = duplicate 'on halt.error' arm in one fiber
+--- Each halt level may have at most one recovery arm per fiber
+
+fiber f() {
+    yield 1;
+on halt.error as e;
+    yield 2;
+end
+on halt.error;
+    yield 3;
+end
+}

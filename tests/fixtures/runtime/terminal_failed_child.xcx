@@ -1,0 +1,2 @@
+>! "FAILED_CHILD_STDOUT";
+halt.fatal @code 7 >! "FAILED_CHILD_DIAGNOSTIC";

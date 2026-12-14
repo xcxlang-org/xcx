@@ -7,12 +7,12 @@
 ---   SQL injection payload does not destroy data.
 ---   Result: only rows matching the payload literally (0 rows for attack).
 
-database: app { engine = "sqlite", path = "tests_tmp/sec002.db" };
+database: app { engine = "sqlite", path = "tests_tmp/sec002.db" }
 
 table: users {
     columns = [ id :: i @auto @pk, name :: s, role :: s ]
     rows = [EMPTY]
-};
+}
 
 yield app.sync(users);
 yield app.truncate(users);
@@ -29,11 +29,11 @@ json: result = yield app.queryRaw(
     [malicious]
 );
 
-if (result.size() == 0) then;
+if (result.size() == 0) then
     >! "[SEC-002-1] PASS — SQL injection payload did not return rows (0 matches)";
-else;
+else
     >! "[SEC-002-1] FAIL — SQL injection returned " + s(result.size()) + " rows (expected 0)";
-end;
+end
 
 --- ── Subtest 2: parameterized query with valid value ──────────
 json: alice_result = yield app.queryRaw(
@@ -41,11 +41,11 @@ json: alice_result = yield app.queryRaw(
     ["Alice"]
 );
 
-if (alice_result.size() == 1) then;
+if (alice_result.size() == 1) then
     >! "[SEC-002-2] PASS — parameterized query works correctly for 'Alice'";
-else;
+else
     >! "[SEC-002-2] FAIL — query for 'Alice' returned " + s(alice_result.size()) + " rows";
-end;
+end
 
 --- ── Subtest 3: DROP TABLE payload — does not destroy data ─────────────────
 s: drop_payload = "Alice'; DROP TABLE users; --";
@@ -54,19 +54,19 @@ json: drop_result = yield app.queryRaw(
     [drop_payload]
 );
 
-if (drop_result.size() == 0) then;
+if (drop_result.size() == 0) then
     >! "[SEC-002-3] PASS — DROP TABLE payload did not execute DDL (0 matches)";
-else;
+else
     >! "[SEC-002-3] FAIL — incorrect result: " + s(drop_result.size()) + " rows";
-end;
+end
 
 --- Verify that the table still exists
 b: still_exists;
 still_exists = app.has(users);
-if (still_exists) then;
+if (still_exists) then
     >! "[SEC-002-3] PASS — table users still exists after DROP TABLE attack";
-else;
+else
     >! "[SEC-002-3] FAIL — table users was destroyed!";
-end;
+end
 
 app.close();

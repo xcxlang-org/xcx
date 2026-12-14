@@ -1,0 +1,133 @@
+--- TEST: SUITE-93
+--- Area: Applications
+--- Priority: high
+--- Name: Shunting-yard infix to postfix (cargo-test twin of programs/93_shunting_yard.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: shunting-yard — infix to postfix conversion with a precedence
+--- table on a map, then stack evaluation. Exercises match over tokens,
+--- map lookups on single-character keys, and stack discipline.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func prec(s: op -> i) {
+    match op
+        when "+" | "-" return 1;
+        when "*" | "/" return 2;
+        else return 0;
+    end
+}
+
+func apply(i: a, i: b2, s: op -> i) {
+    match op
+        when "+" return a + b2;
+        when "-" return a - b2;
+        when "*" return a * b2;
+        when "/" return a / b2;
+        else return 0;
+    end
+}
+
+--- Converts a space-free single-digit infix expression.
+s: digit_alphabet = "0123456789";
+
+func to_rpn(s: expr -> s) {
+    s: out = "";
+    array:s: ops {}
+    i: p = 0;
+    while (p < expr.length) do
+        s: ch = expr.slice(p, p + 1);
+        if (digit_alphabet.indexOf(ch) >= 0) then
+            out = out + ch;
+        else
+            if (ch == "(") then
+                ops.push(ch);
+            else
+                if (ch == ")") then
+                    --- AND does not short-circuit: the size guard and the
+                    --- peek are sequenced so .get() never runs on empty.
+                    b: popping = true;
+                    while (popping) do
+                        if (ops.size() > 0) then
+                            if (ops.get(ops.size() - 1) != "(") then
+                                out = out + ops.get(ops.size() - 1);
+                                ops.delete(ops.size() - 1);
+                            else
+                                popping = false;
+                            end
+                        else
+                            popping = false;
+                        end
+                    end
+                    ops.delete(ops.size() - 1);
+                else
+                    b: popping_prec = true;
+                    while (popping_prec) do
+                        if (ops.size() > 0) then
+                            if (prec(ops.get(ops.size() - 1)) >= prec(ch)) then
+                                out = out + ops.get(ops.size() - 1);
+                                ops.delete(ops.size() - 1);
+                            else
+                                popping_prec = false;
+                            end
+                        else
+                            popping_prec = false;
+                        end
+                    end
+                    ops.push(ch);
+                end
+            end
+        end
+        p = p + 1;
+    end
+    while (ops.size() > 0) do
+        out = out + ops.get(ops.size() - 1);
+        ops.delete(ops.size() - 1);
+    end
+    return out;
+}
+
+func eval_rpn(s: rpn -> i) {
+    array:i: st {}
+    i: p = 0;
+    while (p < rpn.length) do
+        s: ch = rpn.slice(p, p + 1);
+        if (digit_alphabet.indexOf(ch) >= 0) then
+            st.push(ch.toInt());
+        else
+            i: b2 = st.get(st.size() - 1);
+            st.delete(st.size() - 1);
+            i: a = st.get(st.size() - 1);
+            st.delete(st.size() - 1);
+            st.push(apply(a, b2, ch));
+        end
+        p = p + 1;
+    end
+    return st.get(0);
+}
+
+expect("rpn simple", to_rpn("3+4") == "34+");
+expect("eval simple", eval_rpn("34+") == 7);
+expect("rpn precedence", to_rpn("3+4*2") == "342*+");
+expect("eval precedence", eval_rpn("342*+") == 11);
+expect("rpn parens", to_rpn("(3+4)*2") == "34+2*");
+expect("eval parens", eval_rpn("34+2*") == 14);
+expect("eval nested", eval_rpn(to_rpn("(8-2)*(3+1)")) == 24);
+expect("eval division", eval_rpn(to_rpn("9/3+1")) == 4);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-93 failed";
+end

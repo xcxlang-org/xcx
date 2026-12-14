@@ -11,7 +11,7 @@
 table: products {
     columns = [ id :: i @auto @pk, name :: s, price :: f, active :: b ]
     rows = [EMPTY]
-};
+}
 
 products.add("Laptop", 2999.99, true);
 products.add("Phone", 1499.50, false);
@@ -20,58 +20,58 @@ products.add("Tablet", 899.00, true);
 --- ── Subtest 1: full serialization ──────────────────────────────────────
 json: j = products.toJson();
 
-if (j.size() == 3) then;
+if (j.size() == 3) then
     >! "[COL-004-1] PASS — toJson() has 3 elements";
-else;
+else
     >! "[COL-004-1] FAIL — toJson() has " + s(j.size()) + " elements";
-end;
+end
 
 json: first_row = j.get(0);
 s: fname; first_row.bind("name", fname);
-if (fname == "Laptop") then;
+if (fname == "Laptop") then
     >! "[COL-004-1] PASS — first element name = Laptop";
-else;
+else
     >! "[COL-004-1] FAIL — first element name = " + fname;
-end;
+end
 
 i: fid; first_row.bind("id", fid);
-if (fid == 1) then;
+if (fid == 1) then
     >! "[COL-004-1] PASS — @auto id = 1";
-else;
+else
     >! "[COL-004-1] FAIL — @auto id = " + s(fid) + " (expected 1)";
-end;
+end
 
 --- ── Subtest 2: empty table → [] ──────────────────────────────────────
-table: empty_t { columns=[x :: i] rows=[EMPTY] };
+table: empty_t { columns=[x :: i] rows=[EMPTY] }
 json: empty_j = empty_t.toJson();
-if (empty_j.size() == 0) then;
+if (empty_j.size() == 0) then
     >! "[COL-004-2] PASS — empty table → [] (size 0)";
-else;
+else
     >! "[COL-004-2] FAIL — empty table size = " + s(empty_j.size());
-end;
+end
 
 --- ── Subtest 3: after .where() — filtered rows only ────────────────────
 table: active_only = products.where(active == true);
 json: filtered_j = active_only.toJson();
-if (filtered_j.size() == 2) then;
+if (filtered_j.size() == 2) then
     >! "[COL-004-3] PASS — after .where(active==true) toJson() has 2 elements";
-else;
+else
     >! "[COL-004-3] FAIL — after .where() toJson() has " + s(filtered_j.size()) + " elements";
-end;
+end
 
 --- ── Subtest 4: float type → JSON number ────────────────────────────────────
 json: row2 = j.get(1);
 f: price; row2.bind("price", price);
-if (price == 1499.50) then;
+if (price == 1499.50) then
     >! "[COL-004-4] PASS — float price correctly serialized";
-else;
+else
     >! "[COL-004-4] FAIL — price = " + s(price);
-end;
+end
 
 --- ── Subtest 5: bool type → JSON boolean ───────────────────────────────────
 b: active_val; first_row.bind("active", active_val);
-if (active_val == true) then;
+if (active_val == true) then
     >! "[COL-004-5] PASS — bool active correctly serialized";
-else;
+else
     >! "[COL-004-5] FAIL — active = " + s(active_val);
-end;
+end

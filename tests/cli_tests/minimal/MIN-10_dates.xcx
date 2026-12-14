@@ -7,13 +7,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 date: d = date("2024-02-28");
 expect("properties", d.year == 2024 && d.month == 2 && d.day == 28);
@@ -24,9 +24,9 @@ expect("format", d2.format("DD/MM/YYYY") == "29/02/2024");
 date: now = date.now();
 expect("now sane", now.year >= 2024);
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "MIN-10 failed";
-end;
+end

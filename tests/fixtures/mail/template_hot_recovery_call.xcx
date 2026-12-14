@@ -1,0 +1,20 @@
+func render_recovery_value(s: source -> s) {
+    json: empty <<< {} >>>;
+    return mail.render(source, empty);
+}
+for warmup in 1 to 200 do
+    s: rendered = render_recovery_value("ready");
+end
+fiber exercise_recovery_call() {
+    s: failed = render_recovery_value("{{missing}}");
+    >! "UNREACHABLE";
+on halt.error as message;
+    >! "CAUGHT=" + message;
+    >! "REUSED=" + render_recovery_value("ready");
+end
+}
+fiber: recovering = exercise_recovery_call();
+while (NOT recovering.isDone()) do
+    recovering.run();
+end
+>! "COMPLETE";

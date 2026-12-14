@@ -1,0 +1,77 @@
+--- TEST: SUITE-60
+--- Area: Applications
+--- Priority: high
+--- Name: Palindrome analysis (cargo-test twin of programs/60_palindromes.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: palindrome analysis — longest odd-center palindromic window
+--- by center expansion, whole-word palindrome checks, reversal as the
+--- oracle. String windowing with slice and reverse comparison.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func reverse_of(s: w -> s) {
+    s: out = "";
+    i: p = w.length - 1;
+    while (p >= 0) do
+        out = out + w.slice(p, p + 1);
+        p = p - 1;
+    end
+    return out;
+}
+
+func is_pal(s: w -> b) {
+    return w == reverse_of(w);
+}
+
+func longest_odd_pal(s: w -> i) {
+    i: best = 1;
+    i: c = 0;
+    while (c < w.length) do
+        i: r = 0;
+        b: broken = false;
+        while (c - r >= 0 AND c + r < w.length AND broken == false) do
+            s: window = w.slice(c - r, c + r + 1);
+            if (window == reverse_of(window)) then
+                if (2 * r + 1 > best) then
+                    best = 2 * r + 1;
+                end
+            else
+                broken = true;
+            end
+            r = r + 1;
+        end
+        c = c + 1;
+    end
+    return best;
+}
+
+expect("kayak is pal", is_pal("kayak"));
+expect("xcx is pal", is_pal("xcx"));
+expect("ab is not", is_pal("ab") == false);
+expect("single is pal", is_pal("z"));
+expect("reverse kayak", reverse_of("kayak") == "kayak");
+expect("reverse abc", reverse_of("abc") == "cba");
+expect("longest in babad", longest_odd_pal("babad") == 3);
+expect("longest in cbbbd", longest_odd_pal("cbbbd") == 3);
+expect("longest in abc", longest_odd_pal("abc") == 1);
+expect("longest all same", longest_odd_pal("aaaaa") == 5);
+expect("even word via is_pal", is_pal("abba"));
+expect("longest in abba center", longest_odd_pal("abba") == 1);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-60 failed";
+end

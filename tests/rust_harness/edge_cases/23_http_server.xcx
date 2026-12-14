@@ -3,7 +3,7 @@ fiber handler(json: req -> json) {
     
     yield net.respond(200, <<< {"success": true} >>>);
     return <<<{}>>>;
-};
+}
 
 serve: api {
     port    = 8080,
@@ -13,4 +13,4 @@ serve: api {
         "GET /" :: handler,
         "*"     :: handler
     ]
-};
+}

@@ -1,0 +1,42 @@
+include "send_dry_run_library.xcx" as messages;
+
+s: evaluated = "";
+
+func mark(s: label, s: value -> s) {
+    evaluated = evaluated + label;
+    return value;
+}
+
+func select_mailer(-> mail) {
+    evaluated = evaluated + "R";
+    return messages.local_relay;
+}
+
+json: direct_receipt = select_mailer().send {
+    subject = mark("S", "Direct message"),
+    bcc = [mark("B", "hidden@example.com")],
+    to = [mark("T", "recipient@example.com")],
+    reply_to = "support@elsewhere.example",
+    text = mark("X", "Direct body"),
+    html = "<p>Direct body</p>",
+    attachments = ["report.bin"]
+};
+>! evaluated;
+>! direct_receipt;
+
+json: included_receipt = messages.record_message("Included message");
+>! included_receipt;
+
+fiber record_delivery(mail: selected_relay) {
+    yield selected_relay.send {
+        to = ["recipient@example.com"],
+        subject = "Fiber message",
+        text = "Recorded from a fiber."
+    } as fiber_receipt;
+    >! fiber_receipt;
+}
+
+fiber: recording = record_delivery(messages.local_relay);
+while (NOT recording.isDone()) do
+    recording.run();
+end

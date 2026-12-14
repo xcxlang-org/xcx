@@ -15,18 +15,18 @@ json: j_data <<<
 }
 >>>;
 
-if (j_data.exists("meta.ver")) then;
+if (j_data.exists("meta.ver")) then
     >! "JSON Raw Block & Exists: OK";
-else;
+else
     halt.error >! "JSON Exists: FAILED";
-end;
+end
 
 i: ver_val;
 j_data.bind("meta.ver", ver_val);
-if (ver_val == 1) then;
+if (ver_val == 1) then
     >! "JSON Bind: OK";
-else;
+else
     halt.error >! "JSON Bind: FAILED";
-end;
+end
 
 >! "15. JSON RAW & BINDING: SUCCESS";

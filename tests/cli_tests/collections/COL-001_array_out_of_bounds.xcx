@@ -1,62 +1,99 @@
 --- TEST: COL-001
+--- Runner: expect_passes = 6
+--- Runner: expect_diagnostic = R303:
 --- Area: Collections
 --- Priority: critical
 --- Name: Array — out-of-bounds → halt.error
 --- Expect:
 ---   get(), insert(), update(), delete() with index out of bounds → halt.error.
----   VM continues after each error (halt.error, not halt.fatal).
+---   Explicit recovery handles each error before the next operation.
 
-array:i: nums {10, 20, 30};
+array:i: nums {10, 20, 30}
 
 --- ── Subtest 1: get() out of bounds ─────────────────────────────────────
 func try_get_oob(-> b) {
     i: val = nums.get(5);
     >! "[COL-001-1] FAIL — get(5) did not trigger halt.error";
     return false;
-};
-try_get_oob();
->! "[COL-001-1] PASS — get(5) triggered halt.error, VM alive";
+}
+fiber check_get_oob() {
+    try_get_oob();
+on halt.error as bounds_message;
+    if (NOT (bounds_message HAS "R303:")) then halt.error >! bounds_message; end
+    >! "[COL-001-1] PASS — get(5) triggered halt.error, VM alive";
+end
+}
+fiber: get_oob_case = check_get_oob();
+get_oob_case.run();
 
 --- ── Subtest 2: get() negative index ─────────────────────────────────
 func try_get_neg(-> b) {
     i: val = nums.get(-1);
     >! "[COL-001-2] FAIL — get(-1) did not trigger halt.error";
     return false;
-};
-try_get_neg();
->! "[COL-001-2] PASS — get(-1) triggered halt.error, VM alive";
+}
+fiber check_get_neg() {
+    try_get_neg();
+on halt.error as bounds_message;
+    if (NOT (bounds_message HAS "R303:")) then halt.error >! bounds_message; end
+    >! "[COL-001-2] PASS — get(-1) triggered halt.error, VM alive";
+end
+}
+fiber: get_neg_case = check_get_neg();
+get_neg_case.run();
 
 --- ── Subtest 3: insert() out of bounds ──────────────────────────────────
 func try_insert_oob(-> b) {
     nums.insert(10, 99);
     >! "[COL-001-3] FAIL — insert(10, 99) did not trigger halt.error";
     return false;
-};
-try_insert_oob();
->! "[COL-001-3] PASS — insert(10, 99) triggered halt.error";
+}
+fiber check_insert_oob() {
+    try_insert_oob();
+on halt.error as bounds_message;
+    if (NOT (bounds_message HAS "R303:")) then halt.error >! bounds_message; end
+    >! "[COL-001-3] PASS — insert(10, 99) triggered halt.error";
+end
+}
+fiber: insert_oob_case = check_insert_oob();
+insert_oob_case.run();
 
 --- ── Subtest 4: update() out of bounds ──────────────────────────────────
 func try_update_oob(-> b) {
     nums.update(100, 5);
     >! "[COL-001-4] FAIL — update(100, 5) did not trigger halt.error";
     return false;
-};
-try_update_oob();
->! "[COL-001-4] PASS — update(100, 5) triggered halt.error";
+}
+fiber check_update_oob() {
+    try_update_oob();
+on halt.error as bounds_message;
+    if (NOT (bounds_message HAS "R303:")) then halt.error >! bounds_message; end
+    >! "[COL-001-4] PASS — update(100, 5) triggered halt.error";
+end
+}
+fiber: update_oob_case = check_update_oob();
+update_oob_case.run();
 
 --- ── Subtest 5: delete() out of bounds ──────────────────────────────────
 func try_delete_oob(-> b) {
     nums.delete(99);
     >! "[COL-001-5] FAIL — delete(99) did not trigger halt.error";
     return false;
-};
-try_delete_oob();
->! "[COL-001-5] PASS — delete(99) triggered halt.error";
+}
+fiber check_delete_oob() {
+    try_delete_oob();
+on halt.error as bounds_message;
+    if (NOT (bounds_message HAS "R303:")) then halt.error >! bounds_message; end
+    >! "[COL-001-5] PASS — delete(99) triggered halt.error";
+end
+}
+fiber: delete_oob_case = check_delete_oob();
+delete_oob_case.run();
 
 --- ── Subtest 6: valid operations for verification ──────────────────────
 i: v = nums.get(0);
-if (v == 10) then;
+if (v == 10) then
     >! "[COL-001-6] PASS — get(0) = 10";
-else;
+else
     >! "[COL-001-6] FAIL — get(0) = " + s(v);
-end;
+end

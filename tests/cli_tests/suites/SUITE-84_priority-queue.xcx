@@ -1,0 +1,74 @@
+--- TEST: SUITE-84
+--- Area: Applications
+--- Priority: high
+--- Name: Priority queue on a sorted array (cargo-test twin of programs/84_priority_queue.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: priority queue on a sorted array — insert keeping descending
+--- order via linear position search + .insert(), pop-max from the head,
+--- FIFO order among equal priorities.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+array:i: pq {}
+
+func push(i: v) {
+    --- No short-circuit in AND: bounds guard and ordering test are
+    --- sequenced so .get() never runs past the end.
+    i: pos = 0;
+    b: scanning = true;
+    while (scanning) do
+        if (pos < pq.size()) then
+            if (pq.get(pos) >= v) then
+                pos = pos + 1;
+            else
+                scanning = false;
+            end
+        else
+            scanning = false;
+        end
+    end
+    pq.insert(pos, v);
+}
+
+func pop_max(-> i) {
+    i: top = pq.get(0);
+    pq.delete(0);
+    return top;
+}
+
+push(5);
+push(9);
+push(1);
+push(9);
+push(3);
+expect("size after pushes", pq.size() == 5);
+expect("head is max", pq.get(0) == 9);
+expect("tail is min", pq.get(pq.size() - 1) == 1);
+
+expect("pop 9", pop_max() == 9);
+expect("pop 9 again", pop_max() == 9);
+expect("pop 5", pop_max() == 5);
+expect("pop 3", pop_max() == 3);
+expect("pop 1", pop_max() == 1);
+expect("emptied", pq.size() == 0);
+
+push(42);
+expect("reusable", pq.get(0) == 42 AND pq.size() == 1);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-84 failed";
+end

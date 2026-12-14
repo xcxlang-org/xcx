@@ -11,90 +11,90 @@
 s: raw = "  XCX Language  ";
 s: trimmed = raw.trim();
 
-if (raw == "  XCX Language  ") then;
+if (raw == "  XCX Language  ") then
     >! "[TYPE-002-1] PASS — raw unchanged after trim()";
-else;
+else
     >! "[TYPE-002-1] FAIL — raw = '" + raw + "'";
-end;
+end
 
-if (trimmed == "XCX Language") then;
+if (trimmed == "XCX Language") then
     >! "[TYPE-002-1] PASS — trimmed = 'XCX Language'";
-else;
+else
     >! "[TYPE-002-1] FAIL — trimmed = '" + trimmed + "'";
-end;
+end
 
 --- ── Subtest 2: lower() does not change original ───────────────────────────
 s: original = "HELLO WORLD";
 s: lowered = original.lower();
 
-if (original == "HELLO WORLD") then;
+if (original == "HELLO WORLD") then
     >! "[TYPE-002-2] PASS — original unchanged after lower()";
-else;
+else
     >! "[TYPE-002-2] FAIL — original = '" + original + "'";
-end;
+end
 
-if (lowered == "hello world") then;
+if (lowered == "hello world") then
     >! "[TYPE-002-2] PASS — lowered = 'hello world'";
-else;
+else
     >! "[TYPE-002-2] FAIL — lowered = '" + lowered + "'";
-end;
+end
 
 --- ── Subtest 3: method chaining trim().lower().replace() ─────────────────
 s: chained = "  XCX-Language  ".trim().lower().replace("-", "_");
-if (chained == "xcx_language") then;
+if (chained == "xcx_language") then
     >! "[TYPE-002-3] PASS — trim().lower().replace() = 'xcx_language'";
-else;
+else
     >! "[TYPE-002-3] FAIL — chain result = '" + chained + "'";
-end;
+end
 
 --- ── Subtest 4: replace() does not change source ───────────────────────────
 s: src = "aabbcc";
 s: replaced = src.replace("bb", "XX");
-if (src == "aabbcc") then;
+if (src == "aabbcc") then
     >! "[TYPE-002-4] PASS — src unchanged after replace()";
-else;
+else
     >! "[TYPE-002-4] FAIL — src = '" + src + "'";
-end;
-if (replaced == "aaXXcc") then;
+end
+if (replaced == "aaXXcc") then
     >! "[TYPE-002-4] PASS — replaced = 'aaXXcc'";
-else;
+else
     >! "[TYPE-002-4] FAIL — replaced = '" + replaced + "'";
-end;
+end
 
 --- ── Subtest 5: .length (without parentheses) ─────────────────────────────────
 s: word = "hello";
 i: len = word.length;
-if (len == 5) then;
+if (len == 5) then
     >! "[TYPE-002-5] PASS — 'hello'.length = 5";
-else;
+else
     >! "[TYPE-002-5] FAIL — .length = " + s(len);
-end;
+end
 
 --- ── Subtest 6: split() ─────────────────────────────────────────────────
 array:s: parts = "a,b,c".split(",");
-if (parts.size() == 3) then;
+if (parts.size() == 3) then
     >! "[TYPE-002-6] PASS — split() gives 3 parts";
-else;
+else
     >! "[TYPE-002-6] FAIL — split() gives " + s(parts.size()) + " parts";
-end;
-if (parts.get(0) == "a" AND parts.get(1) == "b" AND parts.get(2) == "c") then;
+end
+if (parts.get(0) == "a" AND parts.get(1) == "b" AND parts.get(2) == "c") then
     >! "[TYPE-002-6] PASS — split() = ['a','b','c']";
-else;
+else
     >! "[TYPE-002-6] FAIL — split() parts incorrect";
-end;
+end
 
 --- ── Subtest 7: indexOf / slice ────────────────────────────────────────
 s: prog = "Programming";
 i: idx = prog.indexOf("gram");
-if (idx == 3) then;
+if (idx == 3) then
     >! "[TYPE-002-7] PASS — indexOf('gram') = 3";
-else;
+else
     >! "[TYPE-002-7] FAIL — indexOf('gram') = " + s(idx);
-end;
+end
 
 s: sliced = prog.slice(0, 4);
-if (sliced == "Prog") then;
+if (sliced == "Prog") then
     >! "[TYPE-002-7] PASS — slice(0,4) = 'Prog'";
-else;
+else
     >! "[TYPE-002-7] FAIL — slice(0,4) = '" + sliced + "'";
-end;
+end

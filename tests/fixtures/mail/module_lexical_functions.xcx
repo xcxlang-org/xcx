@@ -1,0 +1,27 @@
+func escape_then_local(s: value -> s) {
+    s: escaped = mail.escape(value);
+    s: mail = "local";
+    return escaped + "|" + mail.upper();
+}
+func ordinary_parameter(s: mail -> s) {
+    return mail.upper();
+}
+func namespace_before_global(s: value -> s) {
+    return mail.escape(value);
+}
+fiber render_then_local() {
+    s: escaped = mail.escape("<");
+    s: mail = "fiber";
+    >! "FIBER=" + escaped + "|" + mail.upper();
+}
+s: mail = "global";
+s: last = "";
+for index in 1 to 100 do
+    last = escape_then_local("<") + "|" + ordinary_parameter("parameter") + "|" + namespace_before_global("&");
+end
+>! "FUNCTIONS=" + last;
+fiber: operation = render_then_local();
+while (NOT operation.isDone()) do
+    operation.run();
+end
+>! "GLOBAL=" + mail.upper();

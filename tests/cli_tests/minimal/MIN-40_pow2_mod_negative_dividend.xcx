@@ -1,0 +1,40 @@
+--- TEST: MIN-40_pow2_mod_negative_dividend
+--- Area: minimal
+--- Priority: regression
+--- Name: % by a constant power of two — truncated signed remainder
+
+--- The JIT specialized constant power-of-two divisors. The 2^32 path
+--- returned the UNSIGNED remainder for negative dividends (e.g.
+--- -1 % 4294967296 read as 4294967295) while the interpreter follows
+--- truncated signed semantics (-1). Inherited from 4.4. Every constant
+--- power-of-two divisor must match the interpreter bit for bit.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, i: got, i: want) {
+    checks = checks + 1;
+    if (got == want) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name + " — got " + s(got) + ", want " + s(want);
+    end
+}
+
+i: neg7 = 0 - 7;
+i: neg1 = 0 - 1;
+i: min64 = 0 - 9223372036854775807 - 1;
+
+expect("neg7 % 2^31", neg7 % 2147483648, 0 - 7);
+expect("neg1 % 2^32", neg1 % 4294967296, 0 - 1);
+expect("neg7 % 2^32", neg7 % 4294967296, 0 - 7);
+expect("i64min % 2^31", min64 % 2147483648, 0);
+expect("7 % 2^31", 7 % 2147483648, 7);
+expect("neg7 % 4", neg7 % 4, 0 - 3);
+expect("neg7 % 1024", neg7 % 1024, 0 - 7);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+end

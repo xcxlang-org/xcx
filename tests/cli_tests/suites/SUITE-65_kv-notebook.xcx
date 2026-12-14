@@ -1,0 +1,80 @@
+--- TEST: SUITE-65
+--- Area: Applications
+--- Priority: high
+--- Name: Key-value notebook on the store (cargo-test twin of programs/65_kv_notebook.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: key-value notebook on the store — a one-file journal of
+--- key=value lines with insert/load/rewrite cycles and full
+--- self-cleanup.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+s: file = "prog65_notebook.kv";
+store.delete(file);
+
+map: nb {
+    schema = [s <-> s]
+    data = [EMPTY]
+}
+expect("empty start", nb.size() == 0);
+
+nb.insert("user", "alice");
+nb.insert("role", "admin");
+
+s: out = "";
+array:s: ks = nb.keys();
+i: p = 0;
+while (p < ks.size()) do
+    if (p > 0) then
+        out = out + "\n";
+    end
+    out = out + ks.get(p) + "=" + nb.get(ks.get(p));
+    p = p + 1;
+end
+store.write(file, out);
+
+map: reloaded {
+    schema = [s <-> s]
+    data = [EMPTY]
+}
+s: raw = store.read(file);
+array:s: lines = raw.split("\n");
+p = 0;
+while (p < lines.size()) do
+    s: line = lines.get(p);
+    i: eq = line.indexOf("=");
+    if (eq > 0) then
+        reloaded.insert(line.slice(0, eq), line.slice(eq + 1, line.length));
+    end
+    p = p + 1;
+end
+
+expect("persisted size", reloaded.size() == 2);
+expect("persisted value", reloaded.get("user") == "alice");
+expect("persisted second", reloaded.get("role") == "admin");
+
+store.append(file, "\ncorruptline");
+s: raw2 = store.read(file);
+array:s: lines2 = raw2.split("\n");
+expect("junk line kept as noise", lines2.size() == 3);
+
+store.delete(file);
+expect("cleanup", store.exists(file) == false);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-65 failed";
+end

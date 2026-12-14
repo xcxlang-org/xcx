@@ -1,0 +1,55 @@
+s: binding_url = env.get("XCX_HTTP_BINDING_URL");
+net.request { url = binding_url + "/root" } as root_response;
+
+func require_binding(b: condition, s: detail) {
+    if (NOT condition) then
+        halt.fatal >! detail;
+    end
+}
+
+func observe_root() {
+    require_binding(root_response.body.path == "/root", "top-level response visibility");
+}
+
+func observe_pair(s: base) {
+    net.request { method = "GET", url = base + "/first" } as first_response;
+    net.request { method = "DELETE", url = base + "/second" } as second_response;
+    require_binding(first_response.body.method == "GET", "first response method");
+    require_binding(first_response.body.path == "/first", "first response path");
+    require_binding(second_response.body.method == "DELETE", "second response method");
+    require_binding(second_response.body.path == "/second", "second response path");
+    net.request { method = "PATCH", url = base + "/replacement" } as second_response;
+    require_binding(second_response.body.method == "PATCH", "replacement response");
+    require_binding(first_response.body.path == "/first", "retained response after replacement");
+    if (true) then
+        net.request { url = base + "/nested" } as nested_response;
+        require_binding(nested_response.body.path == "/nested", "nested response");
+        require_binding(first_response.body.path == "/first", "outer response after nested request");
+    end
+    for iteration in 1 to 2 do
+        net.request { url = base + "/loop/" + s(iteration) } as loop_response;
+        require_binding(loop_response.body.path == "/loop/" + s(iteration), "loop response");
+        require_binding(first_response.body.path == "/first", "retained response after loop request");
+    end
+}
+
+fiber observe_suspended_pair(s: base) {
+    net.request { url = base + "/fiber-first" } as fiber_first;
+    yield;
+    net.request { url = base + "/fiber-second" } as fiber_second;
+    require_binding(fiber_first.body.path == "/fiber-first", "response retained across suspension");
+    require_binding(fiber_second.body.path == "/fiber-second", "response after suspension");
+    >! "FIBER_OK";
+}
+
+for invocation in 1 to 3 do
+    observe_pair(binding_url);
+    observe_root();
+end
+fiber: binding_operation = observe_suspended_pair(binding_url);
+binding_operation.run();
+binding_operation.run();
+json: binding_json_control = json.parse("{\"preserved\":true}");
+require_binding(binding_json_control.preserved == true, "JSON builtin preserved");
+observe_root();
+>! "BINDINGS_OK";

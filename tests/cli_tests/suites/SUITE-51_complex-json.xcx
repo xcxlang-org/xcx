@@ -1,0 +1,101 @@
+--- TEST: SUITE-51
+--- Area: Applications
+--- Priority: high
+--- Name: Complex number arithmetic on JSON (cargo-test twin of programs/51_complex_json.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: complex number arithmetic on JSON objects — {re, im} values,
+--- add/multiply builders that return fresh literals, nested access via
+--- paths, modulus squared. Exercises the JSON type as a record.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func cadd(json: a, json: b -> json) {
+    f: re;
+    f: im;
+    a.bind("re", re);
+    a.bind("im", im);
+    f: re2;
+    f: im2;
+    b.bind("re", re2);
+    b.bind("im", im2);
+    json: out <<< {"re": 0.0, "im": 0.0} >>>;
+    out.set("re", re + re2);
+    out.set("im", im + im2);
+    return out;
+}
+
+func cmul(json: a, json: b -> json) {
+    f: re;
+    f: im;
+    a.bind("re", re);
+    a.bind("im", im);
+    f: re2;
+    f: im2;
+    b.bind("re", re2);
+    b.bind("im", im2);
+    json: out <<< {"re": 0.0, "im": 0.0} >>>;
+    out.set("re", re * re2 - im * im2);
+    out.set("im", re * im2 + im * re2);
+    return out;
+}
+
+func mod2(json: a -> f) {
+    f: re;
+    f: im;
+    a.bind("re", re);
+    a.bind("im", im);
+    return re * re + im * im;
+}
+
+func near(f: x, f: y -> b) {
+    f: d = x - y;
+    if (d < 0.0) then
+        d = 0.0 - d;
+    end
+    return d < 0.000000001;
+}
+
+json: one <<< {"re": 1.0, "im": 0.0} >>>;
+json: iu <<< {"re": 0.0, "im": 1.0} >>>;
+
+json: sum = cadd(one, iu);
+f: sr;
+sum.bind("re", sr);
+f: si;
+sum.bind("im", si);
+expect("1 + i re", sr == 1.0);
+expect("1 + i im", si == 1.0);
+
+json: ii = cmul(iu, iu);
+expect("i*i = -1", near(mod2(cadd(ii, one)), 0.0));
+
+json: i4 = cmul(cmul(iu, iu), cmul(iu, iu));
+expect("i^4 = 1", near(mod2(cadd(i4, <<< {"re": -1.0, "im": 0.0} >>>)), 0.0));
+
+json: binom = cmul(cadd(one, iu), cadd(one, iu));
+f: br;
+binom.bind("re", br);
+f: bi;
+binom.bind("im", bi);
+expect("(1+i)^2 re is 0", near(br, 0.0));
+expect("(1+i)^2 im is 2", near(bi, 2.0));
+expect("modulus (1+i)^2", near(mod2(binom), 4.0));
+expect("modulus one", near(mod2(one), 1.0));
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-51 failed";
+end

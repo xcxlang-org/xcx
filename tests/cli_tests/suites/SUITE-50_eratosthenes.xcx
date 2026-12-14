@@ -1,0 +1,90 @@
+--- TEST: SUITE-50
+--- Area: Applications
+--- Priority: high
+--- Name: Sieve of Eratosthenes (cargo-test twin of programs/50_eratosthenes.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: Sieve of Eratosthenes on a boolean array — flag multiples in
+--- one pass, count and spot-check primes, cross-check a window against
+--- trial division. Exercises array:b stores and loads in a hot loop.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+i: limit = 10000;
+array:b: composite {}
+i: fill = 0;
+while (fill < limit) do
+    composite.push(false);
+    fill = fill + 1;
+end
+
+i: p = 2;
+while (p * p < limit) do
+    if (composite.get(p) == false) then
+        i: m = p * p;
+        while (m < limit) do
+            composite.update(m, true);
+            m = m + p;
+        end
+    end
+    p = p + 1;
+end
+
+i: count = 0;
+i: n = 2;
+while (n < limit) do
+    if (composite.get(n) == false) then
+        count = count + 1;
+    end
+    n = n + 1;
+end
+expect("primes below 10000", count == 1229);
+
+expect("2 is prime", composite.get(2) == false);
+expect("9973 is prime", composite.get(9973) == false);
+expect("9972 composite", composite.get(9972) == true);
+expect("7919 is prime", composite.get(7919) == false);
+expect("1 not counted", composite.get(1) == false);
+
+func is_prime(i: n -> b) {
+    if (n < 2) then
+        return false;
+    end
+    i: d = 2;
+    while (d * d <= n) do
+        if (n % d == 0) then
+            return false;
+        end
+        d = d + 1;
+    end
+    return true;
+}
+
+b: window_ok = true;
+i: w = 9900;
+while (w < 10000) do
+    --- composite flag and is_prime must always disagree: exactly one
+    --- of the two holds for every number in the window.
+    if (composite.get(w) == is_prime(w)) then
+        window_ok = false;
+    end
+    w = w + 1;
+end
+expect("window matches trial division", window_ok);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-50 failed";
+end

@@ -4,6 +4,6 @@ func trigger_div_zero() {
     i: zero = 0;
     i: res = num / zero;
     >! res;
-};
+}
 
 trigger_div_zero();

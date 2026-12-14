@@ -1,0 +1,24 @@
+database: db { engine = "sqlite", path = ":memory:" }
+array:b: flags = [true, false];
+array:i: identifiers = [7, 9];
+array:s: labels = ["O'Reilly", "second"];
+array:f: ratios = [1.25, 2.5];
+json: flag_row = db.queryRaw("SELECT ? AS first, ? AS second", flags).first();
+json: id_row = db.queryRaw("SELECT ? AS first, ? AS second", identifiers).first();
+json: label_row = db.queryRaw("SELECT ? AS first, ? AS second", labels).first();
+json: ratio_row = db.queryRaw("SELECT ? AS first, ? AS second", ratios).first();
+>! "BOOL=" + flag_row.toStr();
+>! "INT=" + id_row.toStr();
+>! "STRING=" + label_row.toStr();
+>! "FLOAT=" + ratio_row.toStr();
+db.exec("CREATE TABLE entries (first INTEGER, second INTEGER)");
+db.exec("INSERT INTO entries (first, second) VALUES (?, ?)", flags);
+json: stored = db.queryRaw("SELECT first, second FROM entries").first();
+>! "STORED=" + stored.toStr();
+array:b: empty_flags = [];
+json: empty_json <<< [] >>>;
+json: no_flags = db.queryRaw("SELECT 7 AS value", empty_flags).first();
+json: no_json = db.queryRaw("SELECT 7 AS value", empty_json).first();
+>! "EMPTY_BOOL=" + no_flags.toStr();
+>! "EMPTY_JSON=" + no_json.toStr();
+db.close();

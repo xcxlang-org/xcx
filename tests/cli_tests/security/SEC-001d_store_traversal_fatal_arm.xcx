@@ -1,0 +1,26 @@
+--- TEST: SEC-001d
+--- Area: Security
+--- Priority: high
+--- Name: store — path traversal records halt.fatal; `on halt.fatal` arm runs
+--- Expect:
+---   store.read with ".." records a pending halt.fatal on the executing
+---   frame. The `on halt.fatal as e` arm runs for cleanup — its marker
+---   line carries the payload — and the process still terminates
+---   (nonzero exit). The line after the resume never executes.
+--- Runner: expect_fatal_exit = true
+--- Runner: expect_diagnostic = Security violation - illegal path access:
+
+>! "[SEC-001d] Attempting store.read with path traversal...";
+
+fiber probe(s: p -> i) {
+    s: c = store.read(p);
+    return 1;
+on halt.fatal as e;
+    >! "[SEC-001d] cleanup arm executed: " + e;
+end
+}
+
+fiber:i: f = probe("../secret.txt");
+i: r = f.next();
+
+>! "[SEC-001d] FAIL — path traversal did not trigger halt.fatal";

@@ -1,18 +1,20 @@
 --- TEST: FIB-002
+--- Runner: expect_fatal_exit = true
+--- Runner: expect_passes = 1
+--- Runner: expect_diagnostic = R306: Calling .next()/.run() on finished fiber
 --- Area: Fibers
 --- Priority: high
---- Name: Fiber.next() after isDone() → halt.alert R306
+--- Name: Fiber.next() after isDone() raises R306
 --- Expect:
----   Calling .next() when isDone() == true → halt.alert.
----   halt.alert DOES NOT interrupt the VM (only prints to stderr and continues).
----   Line after invocation must execute.
+---   Calling .next() on a finished fiber raises halt.error with R306.
+---   The unhandled error ends the script with status 1.
 
 fiber:i: small_gen(i: max -> i) {
-    for v in 1 to max do;
+    for v in 1 to max do
         yield v;
-    end;
+    end
     return -1;
-};
+}
 
 fiber:i: fg = small_gen(2);
 
@@ -21,17 +23,11 @@ i: a = fg.next();   --- 1
 i: b = fg.next();   --- 2
 i: c = fg.next();   --- -1 (return value)
 
-if (fg.isDone()) then;
-    >! "[FIB-002] PASS — isDone() = true after exhaustion";
-else;
-    >! "[FIB-002] FAIL — isDone() = false — fiber is not completed";
-end;
+if (a == 1 AND b == 2 AND c == -1 AND fg.isDone()) then
+    >! "[FIB-002] PASS - the fiber yielded both values and reached completion";
+else
+    >! "[FIB-002] FAIL - unexpected fiber results or completion state";
+end
 
---- ── Calling .next() after isDone() ──────────────────────────────────────
---- Expected: halt.alert R306 — but VM continues!
 fg.next();
->! "[FIB-002] PASS — VM continues after halt.alert R306 (next() after isDone())";
-
---- Second time for assurance
-fg.next();
->! "[FIB-002] PASS — VM continues after second halt.alert R306";
+>! "[FIB-002] FAIL - script continued after R306";

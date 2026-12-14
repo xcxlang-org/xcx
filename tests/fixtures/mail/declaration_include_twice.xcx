@@ -1,0 +1,9 @@
+include "declaration_library.xcx" as first_delivery;
+include "declaration_library.xcx" as second_delivery;
+mail: first_export = first_delivery.exported_mail();
+mail: second_export = second_delivery.exported_mail();
+>! first_export == first_delivery.configured;
+>! second_export == second_delivery.configured;
+>! first_export.type();
+>! second_export.type();
+>! "COMPLETE";

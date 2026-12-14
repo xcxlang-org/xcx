@@ -1,5 +1,6 @@
 --- TEST: CTL-001
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = [S102] Redefined variable: x
 --- Area: Control Flow
 --- Priority: high
 --- Name: No variable shadowing — RedefinedVariable → compile error
@@ -12,9 +13,9 @@
 
 i: x = 10;
 
-if (true) then;
+if (true) then
     --- CRITICAL LINE — shadowing not allowed:
     i: x = 20;
-end;
+end
 
 >! "FAIL — RedefinedVariable was not detected";

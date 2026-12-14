@@ -1,0 +1,58 @@
+--- TEST: SUITE-66
+--- Area: Applications
+--- Priority: high
+--- Name: Store filesystem surface (cargo-test twin of programs/66_store_fs.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: store filesystem surface — recursive mkdir, write/read of
+--- several files, list on a directory, glob patterns, isDir and size,
+--- then a full recursive cleanup. Exercises the whole store module.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+s: root = "prog66_tree";
+store.delete(root);
+
+store.mkdir(root + "/data");
+store.mkdir(root + "/logs");
+expect("dirs created", store.isDir(root + "/data"));
+
+store.write(root + "/data/a.txt", "alpha");
+store.write(root + "/data/b.txt", "beta");
+store.write(root + "/logs/run.log", "line1");
+
+expect("read back a", store.read(root + "/data/a.txt") == "alpha");
+expect("read back log", store.read(root + "/logs/run.log") == "line1");
+
+array:s: data_files = store.list(root + "/data");
+expect("list count", data_files.size() == 2);
+
+array:s: logs = store.glob(root + "/logs/*.log");
+expect("glob log", logs.size() == 1);
+
+expect("file is not dir", store.isDir(root + "/data/a.txt") == false);
+expect("size positive", store.size(root + "/data/b.txt") == 4);
+
+store.append(root + "/logs/run.log", "\nline2");
+s: log = store.read(root + "/logs/run.log");
+expect("append visible", log.length == 11);
+
+store.delete(root);
+expect("cleanup removed root", store.exists(root) == false);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-66 failed";
+end

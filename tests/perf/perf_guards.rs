@@ -16,23 +16,23 @@ use crate::common;
 use std::time::{Duration, Instant};
 
 const FIB_SELF_TIMED: &str = r#"func fib(i: n -> i) {
-    if (n < 2) then;
+    if (n < 2) then
         return n;
-    end;
+    end
     return fib(n - 1) + fib(n - 2);
-};
+}
 i: best = 9223372036854775000;
 i: r = 0;
 i: k = 0;
-while (k < 7) do;
+while (k < 7) do
     i: t0 = perf.ns();
     r = fib(25);
     i: dt = perf.ns() - t0;
-    if (dt < best) then;
+    if (dt < best) then
         best = dt;
-    end;
+    end
     k = k + 1;
-end;
+end
 >! r;
 >! best;
 "#;
@@ -88,11 +88,11 @@ fn fib_jit_is_substantially_faster_than_interpreter() {
 const PARSE_ONCE: &str = r#"
 s: payload = "[";
 i: i = 0;
-while (i < 20000) do;
+while (i < 20000) do
     payload = payload + "{\"id\":" + s(i) + ",\"name\":\"User_" + s(i) + "\",\"active\":true,\"tags\":[\"a\",\"b\"]}";
-    if (i < 19999) then; payload = payload + ","; end;
+    if (i < 19999) then payload = payload + ","; end
     i = i + 1;
-end;
+end
 payload = payload + "]";
 json: data = json.parse(payload);
 json: item = data.get(10000);
@@ -104,20 +104,20 @@ item.bind("name", nm);
 const PARSE_FIVE: &str = r#"
 s: payload = "[";
 i: i = 0;
-while (i < 20000) do;
+while (i < 20000) do
     payload = payload + "{\"id\":" + s(i) + ",\"name\":\"User_" + s(i) + "\",\"active\":true,\"tags\":[\"a\",\"b\"]}";
-    if (i < 19999) then; payload = payload + ","; end;
+    if (i < 19999) then payload = payload + ","; end
     i = i + 1;
-end;
+end
 payload = payload + "]";
 i: n = 0;
-while (n < 5) do;
+while (n < 5) do
     json: data = json.parse(payload);
     json: item = data.get(10000);
     s: nm = "";
     item.bind("name", nm);
     n = n + 1;
-end;
+end
 >! "parsed: " + nm;
 "#;
 

@@ -1,0 +1,52 @@
+i: http_port = env.get("XCX_M3C_HTTP_PORT").toInt();
+s: instance_id = env.get("XCX_M3C_INSTANCE");
+
+mail: local_relay {
+    host = "localhost",
+    port = 2525,
+    from = "sender@example.com",
+    allow = ["example.com"],
+    dry_run = true
+}
+
+fiber health(json: req -> json) {
+    yield net.respond(200, instance_id);
+    return <<< {} >>>;
+}
+
+fiber send_message(json: req -> json) {
+    yield local_relay.send { to = ["recipient@example.com"], subject = "Handler message", text = "Recorded by the handler." } as handler_receipt;
+    yield net.respond(200, handler_receipt);
+    return <<< {} >>>;
+}
+
+fiber recover_send(json: req -> json) {
+    s: address = env.get("XCX_M3C_REJECTED_ADDRESS");
+    yield local_relay.send { to = [address], subject = "Handler error", text = "No output." } as rejected_receipt;
+    yield net.respond(200, rejected_receipt);
+    return <<< {} >>>;
+on halt.error as delivery_error;
+    yield net.respond(422, delivery_error);
+end
+}
+
+fiber reject_path(json: req -> json) {
+    yield local_relay.send {
+        to = ["recipient@example.com"],
+        subject = "Path violation",
+        text = "No output.",
+        attachments = ["../outside.bin"]
+    } as unexpected_receipt;
+    yield net.respond(200, unexpected_receipt);
+    return <<< {} >>>;
+on halt.error as unexpected_error;
+    yield net.respond(422, unexpected_error);
+end
+}
+
+serve: messages {
+    host = "127.0.0.1",
+    port = http_port,
+    workers = 2,
+    routes = ["GET /health" :: health, "GET /send" :: send_message, "GET /recover" :: recover_send, "GET /path" :: reject_path]
+}

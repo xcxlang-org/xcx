@@ -1,0 +1,99 @@
+--- TEST: SUITE-83
+--- Area: Applications
+--- Priority: high
+--- Name: Descriptive statistics (cargo-test twin of programs/83_stats.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: descriptive statistics — mean, median (via .sort()), mode
+--- (map counting), variance with the ^ power operator, min/max by
+--- single scan. Float comparison via epsilon, integer stability.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func near(f: x, f: y -> b) {
+    f: d = x - y;
+    if (d < 0.0) then
+        d = 0.0 - d;
+    end
+    return d < 0.000001;
+}
+
+array:i: data {7, 3, 9, 3, 11, 7, 3, 15}
+
+i: sum = 0;
+i: lo = data.get(0);
+i: hi = data.get(0);
+i: p = 0;
+while (p < data.size()) do
+    i: v = data.get(p);
+    sum = sum + v;
+    if (v < lo) then
+        lo = v;
+    end
+    if (v > hi) then
+        hi = v;
+    end
+    p = p + 1;
+end
+f: mean = f(sum) / f(data.size());
+expect("sum", sum == 58);
+expect("mean", near(mean, 7.25));
+expect("min", lo == 3);
+expect("max", hi == 15);
+
+array:i: sorted = data;
+sorted.sort();
+i: mid = sorted.size() / 2;
+i: median = sorted.get(mid);
+if (sorted.size() % 2 == 0) then
+    median = (sorted.get(mid - 1) + sorted.get(mid)) / 2;
+end
+expect("median", median == 7);
+expect("sorted first", sorted.get(0) == 3);
+expect("sorted last", sorted.get(sorted.size() - 1) == 15);
+
+map: counts {
+    schema = [s <-> i]
+    data = [EMPTY]
+}
+p = 0;
+while (p < data.size()) do
+    s: key = s(data.get(p));
+    if (counts.contains(key)) then
+        counts.insert(key, counts.get(key) + 1);
+    else
+        counts.insert(key, 1);
+    end
+    p = p + 1;
+end
+expect("mode is 3", counts.get("3") == 3);
+expect("unique 15", counts.get("15") == 1);
+
+f: variance_sum = 0.0;
+p = 0;
+while (p < sorted.size()) do
+    f: diff = f(sorted.get(p)) - mean;
+    variance_sum = variance_sum + diff * diff;
+    p = p + 1;
+end
+variance_sum = variance_sum / f(sorted.size());
+f: sd = variance_sum ^ 0.5;
+expect("variance", near(variance_sum, 16.4375));
+expect("stdev sane", sd > 4.0 AND sd < 4.1);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-83 failed";
+end

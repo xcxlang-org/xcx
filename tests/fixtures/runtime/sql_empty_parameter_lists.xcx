@@ -1,0 +1,17 @@
+database: db { engine = "sqlite", path = ":memory:" }
+yield db.exec("CREATE TABLE entries (id INTEGER)", []);
+yield db.exec("INSERT INTO entries (id) VALUES (1)");
+json: before = yield db.queryRaw("SELECT COUNT(*) AS total FROM entries", []).first();
+>! "BEFORE=" + s(before.get("total"));
+yield db.exec("DELETE FROM entries", []);
+json: after = yield db.queryRaw("SELECT COUNT(*) AS total FROM entries").first();
+>! "AFTER=" + s(after.get("total"));
+func empty_count(array:i: items, i: value -> i) {
+    return items.size() + value;
+}
+array:i: integers = [];
+array:b: booleans = [];
+>! "INTEGER_SIZE=" + s(integers.size());
+>! "BOOLEAN_SIZE=" + s(booleans.size());
+>! "ARGUMENT=" + s(empty_count([], 7));
+db.close();

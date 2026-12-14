@@ -1,0 +1,30 @@
+func create_preparation_mailer(-> mail) {
+    mail: preparation_mailer {
+        host = "smtp.unreachable.invalid",
+        port = 587,
+        from = "Sender <sender@example.com>",
+        allow = ["example.com"],
+        dry_run = true
+    }
+    return preparation_mailer;
+}
+func preparation_subject(json: template_data -> s) {
+    return mail.render_text("Hello {{name}}", template_data);
+}
+mail: input_mailer = create_preparation_mailer();
+json: input_view <<< {"name": "Åsa"} >>>;
+s: input_subject = "";
+for preparation_iteration in 1 to 100 do
+    input_subject = preparation_subject(input_view);
+end
+array:s: input_to;
+input_to.push("Recipient <recipient@example.com>");
+json: input_cc <<< ["copy@example.com"] >>>;
+array:s: input_bcc;
+input_bcc.push("hidden@example.com");
+s: input_reply_to = "support@other.example";
+s: input_text = "Welcome Åsa";
+s: input_html = mail.render("<p>{{name}}</p>", input_view);
+array:s: input_attachments;
+input_attachments.push("binary.bin");
+>! "MESSAGE_FIELDS_READY";

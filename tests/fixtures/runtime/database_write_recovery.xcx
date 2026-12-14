@@ -1,0 +1,22 @@
+database: db { engine = "sqlite", path = "write_recovery.sqlite" }
+db.exec("CREATE TABLE entries (name TEXT UNIQUE)");
+fiber write_transaction() {
+    db.begin();
+    yield db.exec("INSERT INTO entries (name) VALUES ('duplicate')");
+    yield db.exec("INSERT INTO entries (name) VALUES ('duplicate')");
+    >! "UNREACHABLE_WRITE";
+    db.commit();
+on halt.error as message;
+    >! "CAUGHT=" + message;
+    json: empty = yield db.queryRaw("SELECT COUNT(*) AS total FROM entries").first();
+    >! "COUNT=" + s(empty.get("total"));
+    yield db.exec("INSERT INTO entries (name) VALUES ('reused')");
+    json: reused = yield db.queryRaw("SELECT COUNT(*) AS total FROM entries").first();
+    >! "REUSED=" + s(reused.get("total"));
+end
+}
+fiber: operation = write_transaction();
+while (NOT operation.isDone()) do
+    operation.run();
+end
+>! "COMPLETE";

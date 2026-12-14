@@ -1,0 +1,10 @@
+json: domains = json.parse("[\"EXAMPLE.COM.\",\"example.com\"]");
+mail: configured {
+    host = "localhost",
+    port = 2525,
+    from = "sender@example.com",
+    allow = domains,
+    allow_plaintext = true
+}
+>! configured.type();
+>! "COMPLETE";

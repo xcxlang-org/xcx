@@ -10,13 +10,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 json: doc_a <<< {"name": "app", "version": 3, "db": {"host": "a", "port": 5432}} >>>;
 json: doc_b <<< {"name": "app", "version": 4, "db": {"host": "b", "port": 5432}, "cache": true} >>>;
@@ -26,20 +26,20 @@ array:s: paths_b;
 
 func collect(json: doc, s: prefix, array:s: out) {
     array:s: ks = doc.keys();
-    for k in ks do;
+    for k in ks do
         s: p = k;
-        if (prefix != "") then;
+        if (prefix != "") then
             p = prefix + "." + k;
-        end;
+        end
         json: child = doc.get(p);
         s: as_text = child.toStr();
-        if (as_text HAS "{") then;
+        if (as_text HAS "{") then
             collect(child, p, out);
-        else;
+        else
             out.push(p);
-        end;
-    end;
-};
+        end
+    end
+}
 
 collect(doc_a, "", paths_a);
 collect(doc_b, "", paths_b);
@@ -52,23 +52,23 @@ i: n_rem = 0;
 i: n_chg = 0;
 i: n_same = 0;
 
-for p in paths_b do;
-    if (paths_a.contains(p)) then;
-        if (doc_a.get(p).toStr() == doc_b.get(p).toStr()) then;
+for p in paths_b do
+    if (paths_a.contains(p)) then
+        if (doc_a.get(p).toStr() == doc_b.get(p).toStr()) then
             n_same = n_same + 1;
-        else;
+        else
             n_chg = n_chg + 1;
-        end;
-    else;
+        end
+    else
         n_add = n_add + 1;
-    end;
-end;
+    end
+end
 
-for p in paths_a do;
-    if (!paths_b.contains(p)) then;
+for p in paths_a do
+    if (!paths_b.contains(p)) then
         n_rem = n_rem + 1;
-    end;
-end;
+    end
+end
 
 expect("added = cache", n_add == 1 && paths_b.contains("cache"));
 expect("removed none", n_rem == 0);
@@ -78,9 +78,9 @@ expect("same count", n_same == 2);
 expect("name unchanged", doc_a.get("name").toStr() == doc_b.get("name").toStr());
 expect("port unchanged", doc_a.get("db.port").toStr() == doc_b.get("db.port").toStr());
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "SUITE-31 failed";
-end;
+end

@@ -8,13 +8,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 s: vault_file = "prog44_vault.txt";
 store.delete(vault_file);
@@ -44,9 +44,9 @@ s: persisted = store.read(vault_file);
 expect("vault persisted", persisted == "token=" + token);
 expect("cleanup", store.delete(vault_file));
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "SUITE-44 failed";
-end;
+end

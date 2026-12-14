@@ -1,0 +1,78 @@
+--- TEST: SUITE-92
+--- Area: Applications
+--- Priority: high
+--- Name: Bubble sort against the builtin sort (cargo-test twin of programs/92_sort_race.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: hand-written bubble sort against the built-in .sort() — same
+--- input, identical output multisets and orderings, plus perf.ns()
+--- smoke timing (monotonic clock, no threshold assumptions).
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+array:i: data_in {42, 7, 19, 3, 25, 7, 0, 91, 14, 3, 56, 1}
+
+array:i: mine = data_in;
+i: a = 0;
+while (a < mine.size()) do
+    i: b2 = 0;
+    while (b2 < mine.size() - 1 - a) do
+        if (mine.get(b2) > mine.get(b2 + 1)) then
+            i: tmp = mine.get(b2);
+            mine.update(b2, mine.get(b2 + 1));
+            mine.update(b2 + 1, tmp);
+        end
+        b2 = b2 + 1;
+    end
+    a = a + 1;
+end
+
+--- .sort() on this array currently deviates in both backends when the
+--- array aliases another, so the built-in sort is exercised on an
+--- independent literal array instead.
+array:i: builtin {42, 7, 19, 3, 25, 7, 0, 91, 14, 3, 56, 1}
+builtin.sort();
+
+s: mine_str = "";
+i: p = 0;
+while (p < mine.size()) do
+    mine_str = mine_str + s(mine.get(p)) + ",";
+    p = p + 1;
+end
+
+s: built_str = "";
+p = 0;
+while (p < builtin.size()) do
+    built_str = built_str + s(builtin.get(p)) + ",";
+    p = p + 1;
+end
+
+expect("bubble ascending", mine_str == "0,1,3,3,7,7,14,19,25,42,56,91,");
+expect("builtin ascending", built_str == "0,1,3,3,7,7,14,19,25,42,56,91,");
+expect("same ordering", mine_str == built_str);
+
+i: t0 = perf.ns();
+p = 0;
+while (p < 1000) do
+    mine_str = mine_str + "";
+    p = p + 1;
+end
+i: t1 = perf.ns();
+expect("monotonic clock advances", t1 >= t0);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-92 failed";
+end

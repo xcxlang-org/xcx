@@ -4,36 +4,36 @@
 ---         std lib (crypto, store, env, random), string methods, i/o
 
 func run_assert(b: condition, s: label) {
-    if (condition) then;
+    if (condition) then
         >! "  OK: " + label;
-    else;
+    else
         halt.error >! "  FAIL: " + label;
-    end;
-};
+    end
+}
 
 func run_assert_eq_i(i: actual, i: expected, s: label) {
-    if (actual == expected) then;
+    if (actual == expected) then
         >! "  OK: " + label;
-    else;
+    else
         halt.error >! "  FAIL: " + label + " | got: " + s(actual) + " expected: " + s(expected);
-    end;
-};
+    end
+}
 
 func run_assert_eq_s(s: actual, s: expected, s: label) {
-    if (actual == expected) then;
+    if (actual == expected) then
         >! "  OK: " + label;
-    else;
+    else
         halt.error >! "  FAIL: " + label + " | got: " + actual + " expected: " + expected;
-    end;
-};
+    end
+}
 
 func run_assert_eq_f(f: actual, f: expected, s: label) {
-    if (actual == expected) then;
+    if (actual == expected) then
         >! "  OK: " + label;
-    else;
+    else
         halt.error >! "  FAIL: " + label;
-    end;
-};
+    end
+}
 
 --- ============================================================
 --- SECTION 1: SIMPLE TYPES AND DEFAULT VALUES
@@ -239,15 +239,15 @@ run_assert_eq_s(ra_name, "Bob", "string reassign Alice->Bob");
 i: if_score = 75;
 s: if_grade;
 
-if (if_score >= 90) then;
+if (if_score >= 90) then
     if_grade = "A";
-elif (if_score >= 75) then;
+elif (if_score >= 75) then
     if_grade = "B";
-elseif (if_score >= 60) then;
+elseif (if_score >= 60) then
     if_grade = "C";
-else;
+else
     if_grade = "F";
-end;
+end
 
 run_assert_eq_s(if_grade, "B", "if/elif/else grade B");
 
@@ -255,11 +255,11 @@ run_assert_eq_s(if_grade, "B", "if/elif/else grade B");
 i: nest_val = 5;
 b: nest_result = false;
 
-if (nest_val > 0) then;
-    if (nest_val < 10) then;
+if (nest_val > 0) then
+    if (nest_val < 10) then
         nest_result = true;
-    end;
-end;
+    end
+end
 
 run_assert(nest_result, "nested if both true");
 
@@ -272,10 +272,10 @@ run_assert(nest_result, "nested if both true");
 i: wl_cnt  = 0;
 i: wl_sum  = 0;
 
-while (wl_cnt < 5) do;
+while (wl_cnt < 5) do
     wl_cnt = wl_cnt + 1;
     wl_sum = wl_sum + wl_cnt;
-end;
+end
 
 run_assert_eq_i(wl_cnt, 5,  "while cnt = 5");
 run_assert_eq_i(wl_sum, 15, "while sum 1..5 = 15");
@@ -287,17 +287,17 @@ run_assert_eq_i(wl_sum, 15, "while sum 1..5 = 15");
 >! "=== SECTION 11: FOR RANGE LOOP ===";
 
 i: fr_total = 0;
-for fr_i in 1 to 5 do;
+for fr_i in 1 to 5 do
     fr_total = fr_total + fr_i;
-end;
+end
 
 run_assert_eq_i(fr_total, 15, "for range 1..5 sum = 15");
 
 --- stepped for
 i: step_total = 0;
-for st_j in 0 to 6 @step 2 do;
+for st_j in 0 to 6 @step 2 do
     step_total = step_total + st_j;
-end;
+end
 run_assert_eq_i(step_total, 12, "for step 2: 0+2+4+6 = 12");
 
 --- ============================================================
@@ -307,17 +307,17 @@ run_assert_eq_i(step_total, 12, "for step 2: 0+2+4+6 = 12");
 >! "=== SECTION 12: BREAK AND CONTINUE ===";
 
 i: bc_sum = 0;
-for bc_n in 1 to 10 do;
-    if (bc_n == 6) then; break; end;
+for bc_n in 1 to 10 do
+    if (bc_n == 6) then break; end
     bc_sum = bc_sum + bc_n;
-end;
+end
 run_assert_eq_i(bc_sum, 15, "break at 6: sum 1..5 = 15");
 
 i: cont_sum = 0;
-for cn_n in 1 to 5 do;
-    if (cn_n % 2 == 0) then; continue; end;
+for cn_n in 1 to 5 do
+    if (cn_n % 2 == 0) then continue; end
     cont_sum = cont_sum + cn_n;
-end;
+end
 run_assert_eq_i(cont_sum, 9, "continue skip evens: 1+3+5 = 9");
 
 --- ============================================================
@@ -328,23 +328,23 @@ run_assert_eq_i(cont_sum, 9, "continue skip evens: 1+3+5 = 9");
 
 func fn_add(i: fn_x, i: fn_y -> i) {
     return fn_x + fn_y;
-};
+}
 
 func fn_greet(s: fn_who) {
     >! "Hello " + fn_who;
-};
+}
 
 func fn_get_pi(-> f) {
     return 3.14159;
-};
+}
 
 func fn_factorial(i: fn_n -> i) {
-    if (fn_n <= 1) then;
+    if (fn_n <= 1) then
         return 1;
-    else;
+    else
         return fn_n * fn_factorial(fn_n - 1);
-    end;
-};
+    end
+}
 
 run_assert_eq_i(fn_add(3, 4), 7,   "fn add(3,4) = 7");
 run_assert(fn_get_pi() > 3.14,     "fn get_pi > 3.14");
@@ -358,11 +358,11 @@ fn_greet("World");
 >! "=== SECTION 14: FIBERS - TYPED ===";
 
 fiber fb_counter(i: fb_max -> i) {
-    for fb_ci in 1 to fb_max do;
+    for fb_ci in 1 to fb_max do
         yield fb_ci;
-    end;
+    end
     return 0;
-};
+}
 
 fiber:i: fb_gen = fb_counter(3);
 
@@ -380,9 +380,9 @@ run_assert(fb_gen.isDone(), "fiber isDone after exhausted");
 --- fiber iteration with for loop
 i: fb_sum = 0;
 fiber:i: fb_gen2 = fb_counter(5);
-for fb_val in fb_gen2 do;
+for fb_val in fb_gen2 do
     fb_sum = fb_sum + fb_val;
-end;
+end
 run_assert_eq_i(fb_sum, 15, "fiber for loop sum 1..5 = 15");
 
 --- ============================================================
@@ -395,7 +395,7 @@ fiber fb_void_printer(s: fb_msg) {
     >! "void fiber: " + fb_msg;
     yield;
     >! "void fiber done";
-};
+}
 
 fiber: fb_void = fb_void_printer("test");
 b: fb_run1 = fb_void.run();
@@ -411,18 +411,18 @@ run_assert(fb_void.isDone(), "void fiber done after 2nd run");
 >! "=== SECTION 16: FIBERS - YIELD FROM ===";
 
 fiber yf_base(i: yf_n -> i) {
-    for yf_i in 1 to yf_n do;
+    for yf_i in 1 to yf_n do
         yield yf_i;
-    end;
+    end
     return 0;
-};
+}
 
 fiber yf_delegator(-> i) {
     fiber:i: yf_sub = yf_base(3);
     yield from yf_sub;
     yield 100;
     return 0;
-};
+}
 
 fiber:i: yf_d = yf_delegator();
 i: yfd_a = yf_d.next();
@@ -446,7 +446,7 @@ fiber fc_gen(-> i) {
     yield 2;
     yield 3;
     return 0;
-};
+}
 
 fiber:i: fc_f = fc_gen();
 fc_f.next();
@@ -459,12 +459,12 @@ fiber fc_gen2(-> i) {
     yield 20;
     yield 30;
     return 0;
-};
+}
 
 fiber:i: fc_f2 = fc_gen2();
-for fc_v in fc_f2 do;
-    if (fc_v == 10) then; break; end;
-end;
+for fc_v in fc_f2 do
+    if (fc_v == 10) then break; end
+end
 run_assert(fc_f2.isDone(), "break in for auto-closes fiber");
 
 --- ============================================================
@@ -473,7 +473,7 @@ run_assert(fc_f2.isDone(), "break in for auto-closes fiber");
 >! "";
 >! "=== SECTION 18: ARRAYS ===";
 
-array:i: ar_nums {5, 2, 8, 1, 9};
+array:i: ar_nums {5, 2, 8, 1, 9}
 
 run_assert_eq_i(ar_nums.size(), 5,   "array size = 5");
 run_assert_eq_i(ar_nums.get(0), 5,   "array get(0) = 5");
@@ -510,20 +510,20 @@ i: ar_r0 = ar_nums.get(0);
 run_assert(ar_r0 >= ar_nums.get(1),  "array reversed descending");
 
 --- clear
-array:i: ar_clear {1, 2, 3};
+array:i: ar_clear {1, 2, 3}
 ar_clear.clear();
 run_assert(ar_clear.isEmpty(), "array clear -> isEmpty");
 
 --- for loop over array
 i: ar_iter_sum = 0;
-array:i: ar_iter {10, 20, 30};
-for ar_el in ar_iter do;
+array:i: ar_iter {10, 20, 30}
+for ar_el in ar_iter do
     ar_iter_sum = ar_iter_sum + ar_el;
-end;
+end
 run_assert_eq_i(ar_iter_sum, 60, "array for loop sum = 60");
 
 --- string array
-array:s: ar_strs {"alpha", "beta", "gamma"};
+array:s: ar_strs {"alpha", "beta", "gamma"}
 run_assert_eq_s(ar_strs.get(1), "beta", "string array get(1) = beta");
 
 --- ============================================================
@@ -532,18 +532,18 @@ run_assert_eq_s(ar_strs.get(1), "beta", "string array get(1) = beta");
 >! "";
 >! "=== SECTION 19: SETS ===";
 
-set:N: st_small {1,,5};
+set:N: st_small {1,,5}
 run_assert_eq_i(st_small.size(), 5, "set range 1..5 size = 5");
 run_assert(st_small.contains(3),    "set contains 3");
 run_assert(NOT st_small.contains(6),"set not contains 6");
 run_assert(NOT st_small.isEmpty(),  "set not empty");
 
 --- explicit values and deduplication
-set:Z: st_dedup {1, 2, 2, 3, 3, 3};
+set:Z: st_dedup {1, 2, 2, 3, 3, 3}
 run_assert_eq_i(st_dedup.size(), 3, "set dedup size = 3");
 
 --- add and remove
-set:N: st_mutable {10, 20, 30};
+set:N: st_mutable {10, 20, 30}
 st_mutable.add(40);
 run_assert(st_mutable.contains(40), "set add 40");
 st_mutable.remove(10);
@@ -554,8 +554,8 @@ st_mutable.clear();
 run_assert(st_mutable.isEmpty(), "set clear -> isEmpty");
 
 --- set operations
-set:N: st_a {1,,5};
-set:N: st_b {3,,7};
+set:N: st_a {1,,5}
+set:N: st_b {3,,7}
 
 set:N: st_union   = st_a UNION st_b;
 set:N: st_inter   = st_a INTERSECTION st_b;
@@ -568,33 +568,33 @@ run_assert_eq_i(st_diff.size(), 2,    "DIFFERENCE {1,2} size = 2");
 run_assert_eq_i(st_sym.size(), 4,     "SYM_DIFF {1,2,6,7} size = 4");
 
 --- Unicode operators
-set:N: su_a {1,,3};
-set:N: su_b {2,,4};
+set:N: su_a {1,,3}
+set:N: su_b {2,,4}
 set:N: su_union = su_a ∪ su_b;
 run_assert_eq_i(su_union.size(), 4, "unicode UNION size = 4");
 
 --- string set
-set:S: st_words {"apple", "banana", "cherry"};
+set:S: st_words {"apple", "banana", "cherry"}
 run_assert(st_words.contains("banana"), "string set contains banana");
 
 --- boolean set
-set:B: st_bools {true, false};
+set:B: st_bools {true, false}
 run_assert_eq_i(st_bools.size(), 2, "bool set size = 2");
 
 --- rational set with step
-set:Q: st_halves {0.0,,1.0 @step 0.5};
+set:Q: st_halves {0.0,,1.0 @step 0.5}
 run_assert(st_halves.contains(0.5), "Q set step 0.5 contains 0.5");
 
 --- for loop over set
 i: st_sum = 0;
-set:N: st_iter_set {1,,4};
-for st_p in st_iter_set do;
+set:N: st_iter_set {1,,4}
+for st_p in st_iter_set do
     st_sum = st_sum + st_p;
-end;
+end
 run_assert_eq_i(st_sum, 10, "set for loop 1+2+3+4 = 10");
 
 --- random.choice from set
-set:N: rnd_pool {1,,100};
+set:N: rnd_pool {1,,100}
 i: rnd_picked = random.choice from rnd_pool;
 run_assert(rnd_picked >= 1 AND rnd_picked <= 100, "random.choice in range 1..100");
 
@@ -607,7 +607,7 @@ run_assert(rnd_picked >= 1 AND rnd_picked <= 100, "random.choice in range 1..100
 map: mp_ages {
     schema = [s <-> i]
     data = ["alice" :: 30, "bob" :: 25]
-};
+}
 
 run_assert_eq_i(mp_ages.size(), 2, "map size = 2");
 run_assert(mp_ages.contains("alice"), "map contains alice");
@@ -633,7 +633,7 @@ run_assert_eq_i(mp_vals.size(), 2, "map values size = 2");
 map: mp_empty {
     schema = [s <-> i]
     data = [EMPTY]
-};
+}
 run_assert_eq_i(mp_empty.size(), 0, "empty map size = 0");
 
 --- clear
@@ -650,7 +650,7 @@ run_assert_eq_i(mp_empty.size(), 0, "map clear -> size 0");
 table: tb_products {
     columns = [id :: i @auto, name :: s, price :: f]
     rows = [("Laptop", 2999.99), ("Phone", 1499.50)]
-};
+}
 
 run_assert_eq_i(tb_products.count(), 2, "table count = 2");
 
@@ -691,19 +691,19 @@ run_assert_eq_i(tb_has_name.count(), 1, "table where name HAS Laptop = 1");
 table: tb_logs {
     columns = [id :: i @auto, msg :: s]
     rows = [EMPTY]
-};
+}
 run_assert_eq_i(tb_logs.count(), 0, "empty table count = 0");
 
 --- join
 table: tb_orders {
     columns = [oid :: i @auto, uid :: i, item :: s]
     rows = [(1, "book"), (1, "pen"), (2, "bag")]
-};
+}
 
 table: tb_users {
     columns = [uid :: i, uname :: s]
     rows = [(1, "Alice"), (2, "Bob")]
-};
+}
 
 table: tb_joined = tb_users.join(tb_orders, "uid", "uid");
 run_assert_eq_i(tb_joined.count(), 3, "table join count = 3");
@@ -809,10 +809,10 @@ run_assert_eq_s(dt_fmt2, "25/12/2024", "format DD/MM/YYYY");
 >! "=== SECTION 24: CRYPTO ===";
 
 s: cr_token = crypto.token(32);
-run_assert_eq_i(cr_token.length, 32, "crypto.token(32) length = 32");
+run_assert_eq_i(cr_token.length, 64, "crypto.token(32) length = 64");
 
 s: cr_token64 = crypto.token(64);
-run_assert_eq_i(cr_token64.length, 64, "crypto.token(64) length = 64");
+run_assert_eq_i(cr_token64.length, 128, "crypto.token(64) length = 128");
 
 --- bcrypt hash and verify
 s: cr_pass   = "secret123";
@@ -874,11 +874,11 @@ run_assert(true, "halt.alert does not stop execution");
 --- The following tests valid non-error paths only.
 
 func hl_test_valid(i: hl_n -> i) {
-    if (hl_n > 0) then;
+    if (hl_n > 0) then
         return 100 / hl_n;
-    end;
+    end
     return -1;
-};
+}
 
 i: hl_ok = hl_test_valid(5);
 run_assert_eq_i(hl_ok, 20, "no halt: 100/5 = 20");
@@ -915,21 +915,21 @@ run_assert(op_e, "NOT false AND true = true");
 >! "=== SECTION 28: FOR LOOP COLLECTION TYPES ===";
 
 --- float array
-array:f: fl_arr {1.5, 2.5, 3.0};
+array:f: fl_arr {1.5, 2.5, 3.0}
 f: fl_sum = 0.0;
-for fl_el in fl_arr do;
+for fl_el in fl_arr do
     fl_sum = fl_sum + fl_el;
-end;
+end
 run_assert_eq_f(fl_sum, 7.0, "float array for loop sum = 7.0");
 
 --- bool array
-array:b: bl_arr {true, false, true};
+array:b: bl_arr {true, false, true}
 i: bl_true_count = 0;
-for bl_el in bl_arr do;
-    if (bl_el) then;
+for bl_el in bl_arr do
+    if (bl_el) then
         bl_true_count = bl_true_count + 1;
-    end;
-end;
+    end
+end
 run_assert_eq_i(bl_true_count, 2, "bool array count trues = 2");
 
 --- ============================================================
@@ -943,16 +943,16 @@ fiber fp_source(-> i) {
     yield 20;
     yield 30;
     return 0;
-};
+}
 
 func fp_sum_fiber(fiber:i: fp_f -> i) {
     i: fp_total = 0;
-    while (fp_f.isDone() == false) do;
+    while (fp_f.isDone() == false) do
         i: fp_v = fp_f.next();
         fp_total = fp_total + fp_v;
-    end;
+    end
     return fp_total;
-};
+}
 
 fiber:i: fp_inst = fp_source();
 i: fp_result = fp_sum_fiber(fp_inst);
@@ -964,22 +964,26 @@ run_assert_eq_i(fp_result, 60, "fiber as param sum = 60");
 >! "";
 >! "=== SECTION 30: HTTP CLIENT ===";
 
+s: hc_origin = env.get("XCX_HTTP_ALL_ELEMENTS_ORIGIN");
 >! "  Testing HTTP GET...";
-json: hc_resp = net.get("https://httpbin.org/get");
+json: hc_resp = net.get(hc_origin + "/get");
 b: hc_ok;
 hc_resp.bind("ok", hc_ok);
-run_assert(hc_ok, "net.get httpbin ok = true");
+run_assert(hc_ok, "net.get ok = true");
 
 i: hc_status;
 hc_resp.bind("status", hc_status);
 run_assert_eq_i(hc_status, 200, "net.get status = 200");
+run_assert(hc_resp.body.method == "GET" AND hc_resp.body.path == "/get", "net.get reaches the expected route");
 
 >! "  Testing HTTP POST...";
 json: hc_body <<< {"name": "XCX", "version": 2} >>>;
-json: hc_post_resp = net.post("https://httpbin.org/post", hc_body);
+json: hc_post_resp = net.post(hc_origin + "/post", hc_body);
 b: hc_post_ok;
 hc_post_resp.bind("ok", hc_post_ok);
-run_assert(hc_post_ok, "net.post httpbin ok = true");
+run_assert(hc_post_ok, "net.post ok = true");
+run_assert(hc_post_resp.body.method == "POST" AND hc_post_resp.body.path == "/post", "net.post reaches the expected route");
+run_assert(hc_post_resp.get("body.json.name") == "XCX" AND hc_post_resp.get("body.json.version") == 2, "net.post transmits the JSON payload");
 
 --- ============================================================
 --- SECTION 31: JSON INJECT INTO TABLE
@@ -988,8 +992,8 @@ run_assert(hc_post_ok, "net.post httpbin ok = true");
 >! "=== SECTION 31: JSON INJECT ===";
 
 json: ji_data <<< {"users":[{"uid":1,"uname":"Alice"},{"uid":2,"uname":"Bob"}]} >>>;
-table: ji_table { columns=[uid::i, uname::s] rows=[EMPTY] };
-map: ji_map { schema=[s<->s] data=["uid"::"uid", "uname"::"uname"] };
+table: ji_table { columns=[uid::i, uname::s] rows=[EMPTY] }
+map: ji_map { schema=[s<->s] data=["uid"::"uid", "uname"::"uname"] }
 ji_data.inject("users", ji_map, ji_table);
 run_assert_eq_i(ji_table.count(), 2, "json inject -> 2 rows");
 s: ji_name = ji_table[0].uname;
@@ -1003,13 +1007,14 @@ run_assert_eq_s(ji_name, "Alice", "json inject table[0].uname = Alice");
 
 net.request {
     method  = "GET",
-    url     = "https://httpbin.org/get",
+    url     = hc_origin + "/request",
     timeout = 5000
 } as nr_resp;
 
 b: nr_ok;
 nr_resp.bind("ok", nr_ok);
 run_assert(nr_ok, "net.request GET ok = true");
+run_assert(nr_resp.body.method == "GET" AND nr_resp.body.path == "/request", "net.request reaches the expected route");
 
 --- ============================================================
 --- SECTION 33: WAIT
@@ -1061,9 +1066,9 @@ b: ce_even = (ce_math % 2 == 1);
 run_assert(ce_even, "13 % 2 == 1 (odd)");
 
 --- set operations chain
-set:N: ce_sa {1,,5};
-set:N: ce_sb {4,,8};
-set:N: ce_sc {5,,9};
+set:N: ce_sa {1,,5}
+set:N: ce_sb {4,,8}
+set:N: ce_sc {5,,9}
 set:N: ce_combined = (ce_sa UNION ce_sb) INTERSECTION ce_sc;
 run_assert(ce_combined.contains(5), "chained set ops contains 5");
 run_assert(ce_combined.contains(8), "chained set ops contains 8");
@@ -1074,15 +1079,15 @@ run_assert(ce_combined.contains(8), "chained set ops contains 8");
 >! "";
 >! "=== SECTION 36: RANDOM CHOICE ===";
 
-set:S: rnd_names {"Alice", "Bob", "Carol", "Dave"};
+set:S: rnd_names {"Alice", "Bob", "Carol", "Dave"}
 s: rnd_name = random.choice from rnd_names;
 run_assert(rnd_names.contains(rnd_name), "random.choice from S set valid");
 
-set:Z: rnd_negs {-5,,-1};
+set:Z: rnd_negs {-5,,-1}
 i: rnd_neg = random.choice from rnd_negs;
 run_assert(rnd_neg >= -5 AND rnd_neg <= -1, "random.choice from Z set range");
 
-set:B: rnd_bools {true, false};
+set:B: rnd_bools {true, false}
 b: rnd_bool = random.choice from rnd_bools;
 run_assert(rnd_bool == true OR rnd_bool == false, "random.choice from B set");
 

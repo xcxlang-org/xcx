@@ -1,0 +1,15 @@
+table: people {
+    columns = [id :: i, name :: s]
+    rows = [(1, "ALICE"), (2, "Bob"), (3, "Alice")]
+}
+
+func count_people(s: expected -> i) {
+    table: filtered = people.where(name.lower() == expected);
+    return filtered.count();
+}
+
+table: matching = people.where(name.lower() == "alice");
+>! matching.toJson();
+>! count_people("bob");
+>! count_people("alice");
+>! people.count();

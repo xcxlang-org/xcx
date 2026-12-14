@@ -1,0 +1,15 @@
+include "halt_propagation_functions.xcx";
+
+fiber reraise_halt_value() {
+    i: failed_value = forward_halt_value(-1);
+    >! "UNREACHABLE_BODY";
+on halt.error as recovered_message;
+    >! "CAUGHT=" + recovered_message;
+    halt.error >! "reraised: " + recovered_message;
+    >! "UNREACHABLE_ARM";
+end
+}
+
+fiber: reraising_operation = reraise_halt_value();
+reraising_operation.run();
+>! "AFTER";

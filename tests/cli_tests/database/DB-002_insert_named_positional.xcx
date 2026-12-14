@@ -7,7 +7,7 @@
 ---   r2.insertId = 2, r2.affected = 1
 ---   Table contents identical for both rows (name, age)
 
-database: app { engine = "sqlite", path = "tests_tmp/db002.db" };
+database: app { engine = "sqlite", path = "tests_tmp/db002.db" }
 
 table: users {
     columns = [
@@ -16,62 +16,62 @@ table: users {
         age   :: i
     ]
     rows = [EMPTY]
-};
+}
 
 fiber run(-> b) {
     yield app.sync(users);
 
     yield app.insert(users, "Alice", 30) as r1;
 
-    if (r1.insertId == 1) then;
+    if (r1.insertId == 1) then
         >! "[DB-002] PASS - positional: insertId = 1";
-    else;
+    else
         >! "[DB-002] FAIL - positional: insertId = " + s(r1.insertId) + " (expected 1)";
-    end;
+    end
 
-    if (r1.affected == 1) then;
+    if (r1.affected == 1) then
         >! "[DB-002] PASS - positional: affected = 1";
-    else;
+    else
         >! "[DB-002] FAIL - positional: affected = " + s(r1.affected);
-    end;
+    end
 
     yield app.insert(users, name = "Bob", age = 25) as r2;
 
-    if (r2.insertId == 2) then;
+    if (r2.insertId == 2) then
         >! "[DB-002] PASS - named: insertId = 2";
-    else;
+    else
         >! "[DB-002] FAIL - named: insertId = " + s(r2.insertId) + " (expected 2)";
-    end;
+    end
 
-    if (r2.affected == 1) then;
+    if (r2.affected == 1) then
         >! "[DB-002] PASS - named: affected = 1";
-    else;
+    else
         >! "[DB-002] FAIL - named: affected = " + s(r2.affected);
-    end;
+    end
 
     table: all = yield app.fetch(users);
 
-    if (all.count() == 2) then;
+    if (all.count() == 2) then
         >! "[DB-002] PASS - table has 2 rows";
-    else;
+    else
         >! "[DB-002] FAIL - table has " + s(all.count()) + " rows";
-    end;
+    end
 
-    if (all[0].name == "Alice" AND all[0].age == 30) then;
+    if (all[0].name == "Alice" AND all[0].age == 30) then
         >! "[DB-002] PASS - row 0: Alice, 30";
-    else;
+    else
         >! "[DB-002] FAIL - row 0: " + all[0].name + ", " + s(all[0].age);
-    end;
+    end
 
-    if (all[1].name == "Bob" AND all[1].age == 25) then;
+    if (all[1].name == "Bob" AND all[1].age == 25) then
         >! "[DB-002] PASS - row 1: Bob, 25";
-    else;
+    else
         >! "[DB-002] FAIL - row 1: " + all[1].name + ", " + s(all[1].age);
-    end;
+    end
 
     app.close();
     return true;
-};
+}
 
 fiber:b: f = run();
 f.next();

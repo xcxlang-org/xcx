@@ -1,0 +1,17 @@
+s: effects = "";
+
+func decide(s: marker, b: outcome -> b) {
+    effects = effects + marker;
+    return outcome;
+}
+
+func evaluate_guards() {
+    >! decide("A", false) && decide("B", true);
+    >! decide("C", true) || decide("D", false);
+    >! decide("E", true) AND decide("F", true);
+    >! decide("G", false) OR decide("H", false);
+    >! decide("I", true) AND (decide("J", true) OR decide("K", false));
+}
+
+evaluate_guards();
+>! effects;

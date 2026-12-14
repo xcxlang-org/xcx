@@ -1,0 +1,44 @@
+--- TEST: KV-01
+--- Area: Iteration
+--- Priority: high
+--- Name: json.delete removes fields, returns bool, is idempotent
+--- Expect:
+---   delete of existing field returns true and removes it.
+---   delete of missing path returns false without halting.
+---   nested paths and [index] elements are supported.
+
+json: cfg <<< {"alpha": 1, "nested": {"inner": 7}, "items": [10, 20, 30]} >>>;
+b: r1 = cfg.delete("alpha");
+if (r1 != true) then
+    >! "[KV-01] FAIL - delete of existing field must return true";
+end
+if (cfg.exists("alpha") != false) then
+    >! "[KV-01] FAIL - deleted field must be gone";
+end
+b: r2 = cfg.delete("alpha");
+if (r2 != false) then
+    >! "[KV-01] FAIL - delete of missing field must return false";
+end
+b: r3 = cfg.delete("nested.inner");
+if (r3 != true) then
+    >! "[KV-01] FAIL - nested delete must return true";
+end
+if (cfg.exists("nested.inner") != false) then
+    >! "[KV-01] FAIL - nested field must be gone";
+end
+if (cfg.exists("nested") != true) then
+    >! "[KV-01] FAIL - parent must survive";
+end
+b: r4 = cfg.delete("items[1]");
+if (r4 != true) then
+    >! "[KV-01] FAIL - index delete must return true";
+end
+i: second = cfg.get("items[1]");
+if (second != 30) then
+    >! "[KV-01] FAIL - items must shift, expected 30 at [1]";
+end
+b: r5 = cfg.delete("no.such.path");
+if (r5 != false) then
+    >! "[KV-01] FAIL - deep missing path must return false";
+end
+>! "[KV-01] PASS - json.delete semantics verified";

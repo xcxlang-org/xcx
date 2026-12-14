@@ -12,13 +12,13 @@ fiber mutator(array:i: arr, table: t) {
 
     --- Suspend again
     yield;
-};
+}
 
-array:i: my_arr {10, 20};
+array:i: my_arr {10, 20}
 table: my_table {
     columns = [id::i @auto, name::s]
     rows = [("First"), ("Second")]
-};
+}
 
 fiber: fib = mutator(my_arr, my_table);
 
@@ -26,9 +26,9 @@ fiber: fib = mutator(my_arr, my_table);
 fib.run();
 
 --- Array should still be {10, 20}
-if (my_arr.size() != 2) then;
+if (my_arr.size() != 2) then
     halt.error >! "Array mutated too early";
-end;
+end
 
 --- Resume fiber (mutates and suspends)
 fib.run();
@@ -41,8 +41,8 @@ fib.run();
 >! "Modified table count: " + my_table.count();
 >! "Modified table [2].name: " + my_table.get(2).name;
 
-if (my_arr.get(1) == 99 AND my_table.count() == 3) then;
+if (my_arr.get(1) == 99 AND my_table.count() == 3) then
     >! "MUTATION TEST PASSED";
-else;
+else
     halt.error >! "Mutation failed";
-end;
+end

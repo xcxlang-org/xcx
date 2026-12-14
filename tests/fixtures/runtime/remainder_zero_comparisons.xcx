@@ -1,0 +1,14 @@
+func inspect(i: value, b: replace) {
+    i: remainder = value % 8;
+    remainder = 1;
+    >! remainder == 0;
+    >! 0 != remainder;
+    if (replace) then
+        remainder = value % 8;
+    else
+        remainder = 1;
+    end
+    >! remainder == 0;
+}
+inspect(8, false);
+inspect(8, true);

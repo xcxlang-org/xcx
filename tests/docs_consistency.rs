@@ -6,7 +6,7 @@
 //! `.len()` class of bug), a test here is where it surfaces. Each test
 //! names the document file it guards in its header comment.
 
-mod common;
+pub mod common;
 
 /// types.md + collections.md — Array method table.
 #[test]
@@ -14,7 +14,7 @@ fn docs_collections_arrays() {
     let out = common::expect_success(
         "docs_array_methods",
         r#"
-array:i: nums {5, 2, 8, 1};
+array:i: nums {5, 2, 8, 1}
 >! nums.size();
 >! nums.count();
 >! nums.len();
@@ -55,7 +55,7 @@ fn docs_collections_sets() {
     let out = common::expect_success(
         "docs_set_methods",
         r#"
-set:N: s {1,,5};
+set:N: s {1,,5}
 >! s.size();
 >! s.count();
 >! s.len();
@@ -66,8 +66,8 @@ s.add(9);
 s.remove(1);
 >! s.size();
 >! s.isEmpty();
-set:N: a {1,,4};
-set:N: b {3,,6};
+set:N: a {1,,4}
+set:N: b {3,,6}
 set:N: u = a UNION b;
 set:N: i2 = a INTERSECTION b;
 set:N: d = a DIFFERENCE b;
@@ -93,7 +93,7 @@ fn docs_collections_maps() {
 map: m {
     schema = [s <-> i]
     data = [ "alice" :: 30, "bob" :: 25 ]
-};
+}
 >! m.size();
 >! m.count();
 >! m.len();
@@ -229,12 +229,12 @@ i: t2 = perf.ns();
 array:s: a = env.args();
 i: n = 0;
 i: in_range = 1;
-while (n < 20) do;
+while (n < 20) do
     i: pick = random.int(1, 10);
-    if (pick < 1) then; in_range = 0; end;
-    if (pick > 10) then; in_range = 0; end;
+    if (pick < 1) then in_range = 0; end
+    if (pick > 10) then in_range = 0; end
     n = n + 1;
-end;
+end
 >! in_range;
 s: token = crypto.token(16);
 >! token.length;
@@ -266,7 +266,7 @@ store.delete("docs_probe.txt");
 fn docs_recursion_limit_is_enforced() {
     let run = common::run_nojit(
         "docs_recursion_limit",
-        "func spin(i: n -> i) {\n    return spin(n + 1);\n};\n>! spin(0);",
+        "func spin(i: n -> i) {\n    return spin(n + 1);\n}\n>! spin(0);",
     );
     assert!(
         common::normalize(&run.stderr).contains("Recursion limit exceeded (800 frames)"),

@@ -1,0 +1,5 @@
+include "declaration_library.xcx" as delivery;
+mail: mail = delivery.exported_mail();
+>! mail.type();
+>! mail == delivery.configured;
+>! "COMPLETE";

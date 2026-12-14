@@ -1,0 +1,44 @@
+--- TEST: MIN-42
+--- Area: minimal
+--- Priority: regression
+--- Name: elif chains and plain if statements inside match arms
+
+--- An `elif` inside a match arm body was rejected by the parser, and an
+--- arm body STARTING with an `if` statement was misread as a guard
+--- (`when p if (cond)`). Both forms are documented arm bodies.
+
+str: result = "";
+
+match "b"
+    when "a"
+        result = "A";
+    when "b"
+        if (result == "") then
+            result = "B-if";
+        elif (result == "A") then
+            result = "B-elif";
+        else
+            result = "B-else";
+        end
+    else
+        result = "?";
+end
+
+if (result == "B-if") then
+    >! "[1] PASS elif inside match arm";
+else
+    >! "[1] FAIL elif inside match arm (result=" + result + ")";
+end
+
+str: guard_out = "";
+match "b"
+    when "a" if (false) result = "guard-A";
+    when "b" if (true) guard_out = "guard-B";
+    else guard_out = "guard-?";
+end
+
+if (guard_out == "guard-B") then
+    >! "[2] PASS guard arms parse and run";
+else
+    >! "[2] FAIL guard arms (guard_out=" + guard_out + ")";
+end

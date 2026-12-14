@@ -1,0 +1,39 @@
+func branch_total(i: depth, b: choose -> i) {
+    i: subtotal = 0;
+    if (choose) then
+        subtotal = depth * 2;
+    else
+        for step in 1 to depth do
+            subtotal = subtotal + step;
+        end
+    end
+    if (depth > 0) then
+        return subtotal + branch_total(depth - 1, !choose);
+    end
+    return subtotal;
+}
+func join_owned(s: prefix, s: suffix, b: choose -> s) {
+    s: result = prefix;
+    if (choose) then
+        result = prefix + ":" + suffix;
+    end
+    return result;
+}
+func actual_kind(f: number -> s) {
+    return number.type();
+}
+func widen(f: number -> f) {
+    return number + 0.5;
+}
+i: total = 0;
+s: seed = "seed";
+s: text = "";
+for iteration in 1 to 2 do
+    total = total + branch_total(6, true);
+    text = join_owned(seed, "tail", true);
+end
+>! total;
+>! text;
+>! seed;
+>! actual_kind(2);
+>! widen(2);

@@ -1,0 +1,4 @@
+func mail(s: value -> s) {
+    return value.upper();
+}
+>! "FUNCTION=" + mail("ordinary");

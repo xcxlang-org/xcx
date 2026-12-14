@@ -1,3 +1,14 @@
-set:N: empty_set {};
-i: val = random.choice from empty_set;
->! val;
+set:N: empty_set {}
+fiber check_empty_set(-> i) {
+    i: val = random.choice from empty_set;
+    halt.fatal >! "Empty selection unexpectedly succeeded";
+    return val;
+on halt.error as message;
+    if (message != "Cannot choose from an empty collection") then
+        halt.fatal >! message;
+    end
+    >! "Empty selection rejected";
+end
+}
+fiber:i: empty_check = check_empty_set();
+empty_check.next();

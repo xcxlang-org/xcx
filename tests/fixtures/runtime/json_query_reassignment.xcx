@@ -1,0 +1,30 @@
+database: db { engine = "sqlite", path = ":memory:" }
+json: rows = yield db.queryRaw("SELECT 1 AS value");
+json: original = rows;
+rows = yield db.queryRaw("SELECT 2 AS value");
+>! "GLOBAL=" + rows.first().toStr();
+>! "ORIGINAL=" + original.first().toStr();
+json: data <<< {"value": 0} >>>;
+data = db.queryRaw("SELECT 3 AS value").first();
+>! "DATA=" + data.toStr();
+func load_row(i: value -> json) {
+    json: function_rows = db.queryRaw("SELECT ? AS value", [value]);
+    function_rows = db.queryRaw("SELECT ? AS value", [value + 1]);
+    return function_rows.first();
+}
+for index in 1 to 60 do
+    rows = load_row(index);
+end
+>! "HOT=" + rows.toStr();
+fiber refresh() {
+    json: fiber_rows = yield db.queryRaw("SELECT 4 AS value");
+    if (fiber_rows.size() > 0) then
+        fiber_rows = yield db.queryRaw("SELECT 5 AS value");
+    end
+    >! "LOCAL=" + fiber_rows.first().toStr();
+}
+fiber: operation = refresh();
+while (NOT operation.isDone()) do
+    operation.run();
+end
+db.close();

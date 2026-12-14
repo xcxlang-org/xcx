@@ -7,13 +7,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 json: bad = net.get("http://127.0.0.1:59999/health");
 expect("closed port flag", !bad.ok);
@@ -24,9 +24,9 @@ expect("error text", err.length > 0);
 json: body = bad.get("body");
 expect("body false shape", body.toStr() == "false");
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "MIN-18 failed";
-end;
+end

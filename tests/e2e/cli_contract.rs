@@ -4,20 +4,13 @@
 
 use crate::common;
 
-/// errors_halt.md: `halt.error` prints an error to stderr and aborts the
-/// current stack frame; execution continues after the call site returns.
-///
-/// Documented scope only: the process exit code for a program that used
-/// `halt.error` and recovered is not defined in errors_halt.md, so it is
-/// deliberately not asserted here (it is 0 today — the error-count/exit-code
-/// mechanism is a separate, unconfirmed contract).
 #[test]
-fn halt_error_aborts_frame_and_reports() {
+fn halt_error_propagates_through_callers_and_reports() {
     let src = r#"
 func risky() {
     halt.error >! "boom";
     >! "unreachable";
-};
+}
 >! "before";
 risky();
 >! "after";
@@ -25,8 +18,8 @@ risky();
     let jit = common::run_jit("cli_halt_error_jit", src);
     let nojit = common::run_nojit("cli_halt_error_nojit", src);
 
-    assert!(jit.ok(), "halt.error must not terminate the process");
-    assert!(nojit.ok(), "halt.error must not terminate the process");
+    assert_eq!(jit.code, Some(1), "an unhandled halt must fail the process: {}", jit.stderr);
+    assert_eq!(nojit.code, Some(1), "an unhandled halt must fail the process: {}", nojit.stderr);
     assert!(
         common::normalize(&jit.stderr).contains("XCX Error: boom"),
         "expected the halt.error diagnostic on stderr (JIT), got: {}",
@@ -47,9 +40,10 @@ risky();
             "halt.error must abort the current frame"
         );
         assert!(
-            run.stdout.contains("after"),
-            "execution must continue after the aborted frame returns"
+            !run.stdout.contains("after"),
+            "the caller must stop after an unhandled callee halt"
         );
+        assert!(run.stderr.contains("Process failed with 1 errors."), "{}", run.stderr);
     }
 }
 
@@ -96,10 +90,8 @@ fn break_outside_loop_is_semantic_error_s106() {
     );
 }
 
-/// errors_halt.md: R305 — malformed JSON in `json.parse()` raises
-/// `halt.fatal` (immediate exit).
 #[test]
-fn invalid_json_is_fatal_r305() {
+fn uncaught_invalid_json_fails_with_r305() {
     let src = r#"
 >! "before";
 s: bad = "definitely not json";
@@ -107,10 +99,10 @@ json: p = json.parse(bad);
 >! "after";
 "#;
     let run = common::run_nojit("cli_r305_json", src);
-    assert_eq!(run.code, Some(1), "R305 must be halt.fatal (exit code 1)");
+    assert_eq!(run.code, Some(1), "uncaught R305 must fail (exit code 1)");
     assert!(
-        run.stderr.contains("XCX Fatal:"),
-        "expected the fatal diagnostic on stderr, got: {}",
+        !run.stderr.contains("XCX Fatal:"),
+        "R305 must remain recoverable, got: {}",
         run.stderr
     );
     assert!(

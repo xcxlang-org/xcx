@@ -1,17 +1,4 @@
-//! Shared harness for the XCX regression suites (`tests/*.rs`).
-//!
-//! Rules baked in here:
-//! - every program is written to `target/xcx_regression/<name>.xcx` and run
-//!   through the real CLI binary (subprocess), so tests exercise exactly what
-//!   users run;
-//! - JIT/interpreter parity compares the full stdout of the *same file* run
-//!   in both modes;
-//! - a failing test copies its program to `target/xcx_test_fail/` and panics
-//!   with the source, the file path and both output streams attached — no
-//!   fixture-directory hunting;
-//! - performance guards never assert absolute wall-clock thresholds; they use
-//!   self-timed programs (`perf.ns()`) and ratio assertions, which hold on
-//!   any hardware.
+pub mod artifacts;
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};

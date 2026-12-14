@@ -1,28 +1,51 @@
 use std::process::Command;
 
-/// Regression (ISSUE-007): when `halt.error` aborts a frame, top-level
-/// recovery must hand the call site the callee's declared return type's
-/// default (`0` for `-> i`, `""` for `-> s`) — never an untyped boolean
-/// `false` leaking from an untouched register.
-fn run_halt_recovery(tag: &str, engine_flag: Option<&str>) -> (String, bool) {
-    let src = "func divide(i: a, i: b -> i) {\n\
-               if (b == 0) then;\n\
-               halt.error >! \"Division by zero!\";\n\
-               return 0;\n\
-               end;\n\
-               return a / b;\n\
-               };\n\
-               func greet_or_fail(i: mode -> s) {\n\
-               if (mode == 0) then;\n\
-               halt.error >! \"greet failed\";\n\
-               return \"x\";\n\
-               end;\n\
-               return \"hi\";\n\
-               };\n\
-               >! \"INT_OK=\" + divide(10, 2);\n\
-               >! \"INT_REC=\" + divide(5, 0);\n\
-               s: g = greet_or_fail(0);\n\
-               >! \"STR_REC=[\" + g + \"]\";\n";
+fn run_halt_recovery(tag: &str, engine_flag: Option<&str>) -> (String, String, bool) {
+    let src = r#"
+func divide(i: a, i: b -> i) {
+    if (b == 0) then
+        halt.error >! "Division by zero!";
+        return 0;
+    end
+    return a / b;
+}
+func greet_or_fail(i: mode -> s) {
+    if (mode == 0) then
+        halt.error >! "greet failed";
+        return "x";
+    end
+    return "hi";
+}
+fiber recover_integer(-> i) {
+    i: computed = divide(5, 0);
+    return computed;
+on halt.error as integer_message;
+    if (integer_message != "Division by zero!") then
+        halt.error >! integer_message;
+    end
+    yield 0;
+end
+}
+fiber recover_string(-> s) {
+    s: computed = greet_or_fail(0);
+    return computed;
+on halt.error as string_message;
+    if (string_message != "greet failed") then
+        halt.error >! string_message;
+    end
+    yield "";
+end
+}
+>! "INT_OK=" + s(divide(10, 2));
+fiber:i: integer_recovery = recover_integer();
+i: integer_replacement = integer_recovery.next();
+>! "INT_REC=" + s(integer_replacement);
+integer_recovery.next();
+fiber:s: string_recovery = recover_string();
+s: string_replacement = string_recovery.next();
+>! "STR_REC=[" + string_replacement + "]";
+string_recovery.next();
+"#;
 
     let dir = std::env::temp_dir().join("xcx_halt_error_recovery_test");
     std::fs::create_dir_all(&dir).expect("create temp dir");
@@ -38,7 +61,8 @@ fn run_halt_recovery(tag: &str, engine_flag: Option<&str>) -> (String, bool) {
     let out = cmd.output().expect("failed to run xcx binary");
 
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
-    (stdout, out.status.success())
+    let stderr = String::from_utf8_lossy(&out.stderr).to_string();
+    (stdout, stderr, out.status.success())
 }
 
 fn assert_halt_recovery_output(stdout: &str) {
@@ -49,12 +73,12 @@ fn assert_halt_recovery_output(stdout: &str) {
     );
     assert!(
         stdout.contains("INT_REC=0"),
-        "recovered `-> i` call must yield the typed default 0; stdout: {}",
+        "explicit integer recovery must yield 0; stdout: {}",
         stdout
     );
     assert!(
         stdout.contains("STR_REC=[]"),
-        "recovered `-> s` call must yield the typed default empty string; stdout: {}",
+        "explicit string recovery must yield an empty string; stdout: {}",
         stdout
     );
     assert!(
@@ -65,15 +89,19 @@ fn assert_halt_recovery_output(stdout: &str) {
 }
 
 #[test]
-fn halt_error_recovery_returns_typed_default() {
-    let (stdout, success) = run_halt_recovery("jit", None);
-    assert!(success, "xcx exited with failure; stdout: {}", stdout);
+fn explicit_halt_recovery_yields_typed_replacements() {
+    let (stdout, stderr, success) = run_halt_recovery("jit", None);
+    assert!(success, "xcx exited with failure: {stdout}\n{stderr}");
     assert_halt_recovery_output(&stdout);
+    assert!(stderr.contains("Division by zero!") && stderr.contains("greet failed"), "{stderr}");
+    assert!(!stderr.contains("Process failed"), "{stderr}");
 }
 
 #[test]
-fn halt_error_recovery_returns_typed_default_no_jit() {
-    let (stdout, success) = run_halt_recovery("nojit", Some("--no-jit"));
-    assert!(success, "xcx exited with failure; stdout: {}", stdout);
+fn explicit_halt_recovery_yields_typed_replacements_no_jit() {
+    let (stdout, stderr, success) = run_halt_recovery("nojit", Some("--no-jit"));
+    assert!(success, "xcx exited with failure: {stdout}\n{stderr}");
     assert_halt_recovery_output(&stdout);
+    assert!(stderr.contains("Division by zero!") && stderr.contains("greet failed"), "{stderr}");
+    assert!(!stderr.contains("Process failed"), "{stderr}");
 }

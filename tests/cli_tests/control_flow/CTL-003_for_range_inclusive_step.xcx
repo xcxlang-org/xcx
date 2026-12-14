@@ -8,61 +8,61 @@
 ---   Stepped backward (6 to 0 @step -2) → [6, 4, 2, 0] if supported.
 
 --- ── Subtest 1: standard range 1 to 3 ────────────────────────────────
-array:i: r1 {};
-for i in 1 to 3 do;
+array:i: r1 {}
+for i in 1 to 3 do
     r1.push(i);
-end;
+end
 
-if (r1.size() == 3) then;
+if (r1.size() == 3) then
     >! "[CTL-003-1] PASS — 1 to 3 gives 3 elements";
-else;
+else
     >! "[CTL-003-1] FAIL — 1 to 3 gives " + s(r1.size()) + " elements (expected 3)";
-end;
+end
 
-if (r1.get(0) == 1 AND r1.get(2) == 3) then;
+if (r1.get(0) == 1 AND r1.get(2) == 3) then
     >! "[CTL-003-1] PASS — range [1, 2, 3] — double-sided inclusive";
-else;
+else
     >! "[CTL-003-1] FAIL — first=" + s(r1.get(0)) + " last=" + s(r1.get(2));
-end;
+end
 
 --- ── Subtest 2: stepped range 0 to 6 @step 2 ────────────────────────────
-array:i: r2 {};
-for j in 0 to 6 @step 2 do;
+array:i: r2 {}
+for j in 0 to 6 @step 2 do
     r2.push(j);
-end;
+end
 
-if (r2.size() == 4) then;
+if (r2.size() == 4) then
     >! "[CTL-003-2] PASS — 0 to 6 @step 2 gives 4 elements";
-else;
+else
     >! "[CTL-003-2] FAIL — gives " + s(r2.size()) + " elements (expected 4)";
-end;
+end
 
-if (r2.get(0) == 0 AND r2.get(1) == 2 AND r2.get(2) == 4 AND r2.get(3) == 6) then;
+if (r2.get(0) == 0 AND r2.get(1) == 2 AND r2.get(2) == 4 AND r2.get(3) == 6) then
     >! "[CTL-003-2] PASS — stepped: 0, 2, 4, 6";
-else;
+else
     >! "[CTL-003-2] FAIL — stepped: " + s(r2.get(0)) + ", " + s(r2.get(1)) + ", " + s(r2.get(2)) + ", " + s(r2.get(3));
-end;
+end
 
 --- ── Subtest 3: single-element range ──────────────────────────────────
-array:i: r3 {};
-for k in 5 to 5 do;
+array:i: r3 {}
+for k in 5 to 5 do
     r3.push(k);
-end;
+end
 
-if (r3.size() == 1 AND r3.get(0) == 5) then;
+if (r3.size() == 1 AND r3.get(0) == 5) then
     >! "[CTL-003-3] PASS — range 5 to 5 gives [5]";
-else;
+else
     >! "[CTL-003-3] FAIL — range 5 to 5: size=" + s(r3.size());
-end;
+end
 
 --- ── Subtest 4: while loop with counter as reference ───────────────────────
 i: cnt = 0;
-while (cnt < 3) do;
+while (cnt < 3) do
     cnt = cnt + 1;
-end;
+end
 
-if (cnt == 3) then;
+if (cnt == 3) then
     >! "[CTL-003-4] PASS — while loop: cnt = 3";
-else;
+else
     >! "[CTL-003-4] FAIL — cnt = " + s(cnt);
-end;
+end

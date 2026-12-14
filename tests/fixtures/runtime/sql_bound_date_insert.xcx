@@ -1,0 +1,19 @@
+database: db { engine = "sqlite", path = "bound_date.sqlite" }
+table: events {
+    columns = [id :: i @pk, moment :: date]
+    rows = [EMPTY]
+}
+date: moment = date.now();
+db.sync(events);
+events.add(1, moment);
+table: loaded = db.fetch(events);
+for row in loaded do
+    >! "TYPE=" + row.moment.type();
+    >! "EQUAL=" + s(row.moment == moment);
+end
+json: expected <<< {"moment": ""} >>>;
+expected.set("moment", moment);
+json: actual = db.queryRaw("SELECT moment FROM events WHERE id = 1").first();
+>! "EXPECTED=" + expected.toStr();
+>! "ACTUAL=" + actual.toStr();
+db.close();

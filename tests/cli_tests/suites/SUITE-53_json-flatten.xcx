@@ -1,0 +1,113 @@
+--- TEST: SUITE-53
+--- Area: Applications
+--- Priority: high
+--- Name: JSON flatten and restore (cargo-test twin of programs/53_json_flatten.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: JSON flatten and restore over a schema-described tree — a
+--- recursive walk driven by an explicit list of object paths, dotted
+--- leaf paths verified with exists()/get(), and a tree rebuilt from
+--- leaf paths via path set(). Uses only documented JSON operations
+--- (keys()/size() are called on objects only).
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+json: tree <<< {"db": {"host": "h", "port": 5432}, "app": {"name": "xcx", "flags": {"tls": true}}, "top": 7} >>>;
+
+--- Object paths are visited recursively; everything else is a leaf.
+array:s: obj_paths {"db", "app", "app.flags"}
+array:s: leaf_paths {"db.host", "db.port", "app.name", "app.flags.tls", "top"}
+
+b: all_obj = true;
+i: o = 0;
+while (o < obj_paths.size()) do
+    s: op = obj_paths.get(o);
+    if (tree.exists(op) == false) then
+        all_obj = false;
+    else
+        json: node = tree.get(op);
+        if (node.size() == 0) then
+            all_obj = false;
+        end
+    end
+    o = o + 1;
+end
+expect("all object paths resolve", all_obj);
+
+b: all_leaves = true;
+i: l = 0;
+while (l < leaf_paths.size()) do
+    if (tree.exists(leaf_paths.get(l)) == false) then
+        all_leaves = false;
+    end
+    l = l + 1;
+end
+expect("all leaf paths resolve", all_leaves);
+
+map: flat {
+    schema = [s <-> i]
+    data = [EMPTY]
+}
+l = 0;
+while (l < leaf_paths.size()) do
+    flat.insert(leaf_paths.get(l), l);
+    l = l + 1;
+end
+expect("flat holds every leaf", flat.size() == 5);
+expect("flat keyed by path", flat.contains("app.flags.tls"));
+
+--- Restore: a fresh object gets the same leaf paths set with the same
+--- values; every leaf must read back identical.
+json: rebuilt <<< {} >>>;
+json: mirror <<< {} >>>;
+l = 0;
+while (l < leaf_paths.size()) do
+    s: p = leaf_paths.get(l);
+    json: v = tree.get(p);
+    rebuilt.set(p, v);
+    mirror.set(p, tree.get(p));
+    l = l + 1;
+end
+
+b: roundtrip = true;
+l = 0;
+while (l < leaf_paths.size()) do
+    s: p = leaf_paths.get(l);
+    if (rebuilt.exists(p) == false) then
+        roundtrip = false;
+    else
+        s: a = rebuilt.get(p).toStr();
+        s: b2 = tree.get(p).toStr();
+        if (a != b2) then
+            roundtrip = false;
+        end
+    end
+    l = l + 1;
+end
+expect("rebuild roundtrip via toStr", roundtrip);
+
+i: port;
+rebuilt.bind("db.port", port);
+expect("rebuilt db.port", port == 5432);
+b: tls;
+rebuilt.bind("app.flags.tls", tls);
+expect("rebuilt tls", tls);
+expect("rebuilt top size", rebuilt.size() == 3);
+expect("rebuilt flags size", rebuilt.get("app.flags").size() == 1);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-53 failed";
+end

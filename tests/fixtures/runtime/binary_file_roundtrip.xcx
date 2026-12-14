@@ -1,0 +1,26 @@
+s: encoded = env.get("XCX_TEST_BINARY");
+s: bytes = crypto.hash(encoded, "base64_decode");
+b: written = store.write("payload.bin", bytes);
+s: loaded = store.read("payload.bin");
+>! "WRITE=" + s(written);
+>! "SIZE=" + s(loaded.length);
+>! "EQUAL=" + s(loaded == bytes);
+>! "ENCODED=" + crypto.hash(loaded, "base64_encode");
+b: appended = store.append("payload.bin", bytes);
+s: doubled = store.read("payload.bin");
+>! "APPEND=" + s(appended);
+>! "APPEND_SIZE=" + s(doubled.length);
+>! "APPEND_EQUAL=" + s(doubled == bytes + bytes);
+>! "APPEND_ENCODED=" + crypto.hash(doubled, "base64_encode");
+func write_bytes(s: content -> b) {
+    return store.write("function.bin", content);
+}
+for index in 1 to 60 do
+    write_bytes(bytes);
+end
+s: hot_loaded = store.read("function.bin");
+>! "HOT_EQUAL=" + s(hot_loaded == bytes);
+>! "HOT_ENCODED=" + crypto.hash(hot_loaded, "base64_encode");
+s: different = crypto.hash("ig==", "base64_decode");
+s: original = crypto.hash("iQ==", "base64_decode");
+>! "DISTINCT=" + s(original != different);

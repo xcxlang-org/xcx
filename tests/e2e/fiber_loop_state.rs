@@ -7,29 +7,29 @@ use std::process::Command;
 /// "Method call on non-object receiver".
 fn run_sequential_fiber_loops(tag: &str, engine_flag: Option<&str>) -> (String, bool) {
     let src = "fiber gen(i: max -> i) {\n\
-               for i in 1 to max do;\n\
+               for i in 1 to max do\n\
                yield i;\n\
-               end;\n\
+               end\n\
                return 0;\n\
-               };\n\
+               }\n\
                fiber limited(i: max -> i) {\n\
-               for i in 1 to max do;\n\
-               if (i == 3) then;\n\
+               for i in 1 to max do\n\
+               if (i == 3) then\n\
                return 99;\n\
-               end;\n\
+               end\n\
                yield i;\n\
-               end;\n\
+               end\n\
                return 0;\n\
-               };\n\
+               }\n\
                fiber:i: lim = limited(10);\n\
-               for v in lim do;\n\
+               for v in lim do\n\
                >! \"lim: \" + v;\n\
-               end;\n\
+               end\n\
                fiber:i: big = gen(100);\n\
-               for v in big do;\n\
+               for v in big do\n\
                >! \"big: \" + v;\n\
-               if (v == 2) then; break; end;\n\
-               end;\n\
+               if (v == 2) then break; end\n\
+               end\n\
                >! \"BIG_DONE=\" + big.isDone();\n";
 
     let dir = std::env::temp_dir().join("xcx_fiber_loop_state_test");

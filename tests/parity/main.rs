@@ -3,6 +3,6 @@
 //! by definition — see tests/parity/lang_parity.rs for the programs.
 
 #[path = "../common/mod.rs"]
-mod common;
+pub mod common;
 
 mod lang_parity;

@@ -1,0 +1,3 @@
+s: mail = mail.escape("<&");
+>! "INITIALIZER=" + mail;
+>! "VALUE=" + mail.upper();

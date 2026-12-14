@@ -1,0 +1,47 @@
+--- TEST: MIN-28
+--- Area: Smoke
+--- Priority: regression
+--- Name: map keys are always literal (D1 — path-like key semantics removed in 5.0a)
+---
+--- Keys containing `.`, `[` or starting with `/` are stored verbatim.
+--- Nothing may create nested maps implicitly; nested access belongs to
+--- the `json` type.
+
+map: m {
+    schema = [s <-> s]
+    data = [EMPTY]
+}
+
+m.insert("a.b", "dotted");
+m.insert("/root", "slash");
+m.insert("arr[0]", "bracket");
+m.insert("plain", "normal");
+
+if (m.size() != 4) then
+    halt.error >! "expected 4 literal keys, got " + s(m.size());
+end
+if (!m.contains("a.b")) then
+    halt.error >! "literal key 'a.b' missing";
+end
+if (!m.contains("/root")) then
+    halt.error >! "literal key '/root' missing";
+end
+if (!m.contains("arr[0]")) then
+    halt.error >! "literal key 'arr[0]' missing";
+end
+if (m.contains("a")) then
+    halt.error >! "implicit nesting created key 'a'";
+end
+if (m.get("a.b") != "dotted") then
+    halt.error >! "literal read of 'a.b' wrong";
+end
+if (m.get("/root") != "slash") then
+    halt.error >! "literal read of '/root' wrong";
+end
+m.remove("a.b");
+if (m.contains("a.b") || m.size() != 3) then
+    halt.error >! "literal remove of 'a.b' wrong";
+end
+>! "PASS: map keys are literal (6 checks)";
+
+>! "SUITE RESULT: PASS";

@@ -1,0 +1,7 @@
+table: entries {
+    columns = [item_id :: i]
+    rows = [(1), (2)]
+}
+>! entries.count();
+>! entries.size();
+>! entries.len();

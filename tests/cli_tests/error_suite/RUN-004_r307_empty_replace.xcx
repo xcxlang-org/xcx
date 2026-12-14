@@ -5,8 +5,9 @@
 --- Expect:
 ---   File returns 1 and exits with an error, runner treats it as success.
 --- Runner: expect_fatal_exit = true
+--- Runner: expect_diagnostic = R307:
 
 func trigger_replace(s: target) {
     s: result = target.replace("", "x"); --- Halt (R307)
-};
+}
 trigger_replace("hello");

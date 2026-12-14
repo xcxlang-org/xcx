@@ -1,0 +1,27 @@
+func dynamic_mail(i: selected_port -> mail) {
+    mail: configured {
+        host = "localhost",
+        port = selected_port,
+        from = "sender@example.com",
+        allow = ["example.com"],
+        dry_run = true
+    }
+    return configured;
+}
+for warmup in 1 to 200 do
+    mail: warming = dynamic_mail(587);
+end
+fiber recover_declaration() {
+    mail: invalid = dynamic_mail(0);
+    >! "UNREACHABLE";
+on halt.error as message;
+    >! "CAUGHT=" + message;
+    mail: recovered = dynamic_mail(587);
+    >! recovered.type();
+end
+}
+fiber: recovery = recover_declaration();
+while (NOT recovery.isDone()) do
+    recovery.run();
+end
+>! "COMPLETE";

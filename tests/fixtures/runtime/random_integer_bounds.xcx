@@ -1,0 +1,43 @@
+func draw(i: first, i: last, i: stride -> i) {
+    return random.int(first, last @step stride);
+}
+
+func draw_default(i: first, i: last -> i) {
+    return random.int(first, last);
+}
+
+func require_sample(b: condition, s: message) {
+    if (NOT condition) then
+        halt.fatal >! message;
+    end
+}
+
+i: lowest = -9223372036854775807 - 1;
+i: highest = 9223372036854775807;
+
+for attempt in 1 to 32 do
+    i: wide_ascending = draw(lowest + 1, 1, 1);
+    i: wide_descending = draw(1, lowest + 1, 1);
+    require_sample(wide_ascending >= lowest + 1 AND wide_ascending <= 1, "Wide ascending range");
+    require_sample(wide_descending >= lowest + 1 AND wide_descending <= 1, "Wide descending range");
+
+    i: full_ascending = draw_default(lowest, highest);
+    i: full_descending = draw_default(highest, lowest);
+    require_sample(full_ascending >= lowest AND full_ascending <= highest, "Full ascending range");
+    require_sample(full_descending >= lowest AND full_descending <= highest, "Full descending range");
+
+    i: sparse = draw(lowest, highest, highest);
+    require_sample(sparse == lowest OR sparse == -1 OR sparse == highest - 1, "Full range with a large positive step");
+
+    i: lowest_step_up = draw(lowest, highest, lowest);
+    i: lowest_step_down = draw(highest, lowest, lowest);
+    require_sample(lowest_step_up == lowest OR lowest_step_up == 0, "Ascending range with the minimum step");
+    require_sample(lowest_step_down == highest OR lowest_step_down == -1, "Descending range with the minimum step");
+
+    i: zero_step = draw(highest - 1, highest, 0);
+    require_sample(zero_step == highest - 1 OR zero_step == highest, "Zero step uses unit stride");
+end
+
+require_sample(draw_default(lowest, lowest) == lowest, "Minimum singleton");
+require_sample(draw(highest, highest, lowest) == highest, "Maximum singleton");
+>! "random.int bounds passed";

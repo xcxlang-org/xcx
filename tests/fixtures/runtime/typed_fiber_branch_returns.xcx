@@ -1,0 +1,78 @@
+fiber choose(i: mode, b: flag -> i) {
+    yield 7;
+    if (mode == 0) then
+        if (flag) then
+            return 10;
+        else
+            return 11;
+        end
+    elseif (mode == 1) then
+        return 12;
+    else
+        return 13;
+    end
+}
+
+fiber classify(i: input -> i) {
+    match input
+        when 0 return 20;
+        when item if (item < 0) return 21;
+        when remaining return remaining;
+        else >! "UNREACHABLE_ARM";
+    end
+}
+
+fiber with_else(i: value -> i) {
+    match value
+        when 0 return 30;
+        else return 31;
+    end
+}
+
+fiber inside_loop(b: flag -> i) {
+    while (true) do
+        while (true) do
+            break;
+        end
+        if (flag) then
+            return 40;
+        elseif (true) then
+            return 41;
+        end
+        break;
+    end
+}
+
+fiber return_or_halt(b: stop -> i) {
+    if (stop) then
+        halt.error >! "not called";
+    else
+        return 50;
+    end
+}
+
+fiber suspend() {
+    yield;
+}
+
+fiber:i: selected_zero = choose(0, true);
+fiber:i: selected_one = choose(1, false);
+fiber:i: selected_other = choose(2, false);
+fiber:i: classified = classify(-1);
+fiber:i: default_arm = with_else(1);
+fiber:i: loop_result = inside_loop(false);
+fiber:i: normal_path = return_or_halt(false);
+fiber: untyped = suspend();
+>! selected_zero.next();
+>! selected_zero.next();
+>! selected_zero.isDone();
+>! selected_one.next();
+>! selected_one.next();
+>! selected_other.next();
+>! selected_other.next();
+>! classified.next();
+>! default_arm.next();
+>! loop_result.next();
+>! normal_path.next();
+>! untyped.run();
+>! untyped.run();

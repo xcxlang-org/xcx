@@ -1,0 +1,15 @@
+--- TEST: MIN-36
+--- Area: Smoke
+--- Priority: high
+--- Name: halt recovery - 'return' inside an 'on halt.error' arm is rejected
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = 'return' is not allowed inside an 'on halt.level' arm
+--- The arm's terminator is implicit (HaltRecover + fiber end); an explicit
+--- return could bypass it or leak the pending halt state
+
+fiber f() {
+    yield 1;
+on halt.error as e;
+    return;
+end
+}

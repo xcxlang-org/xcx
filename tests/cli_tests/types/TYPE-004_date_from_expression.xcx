@@ -1,0 +1,72 @@
+--- TEST: TYPE-004
+--- Area: Types
+--- Priority: high
+--- Name: date() construction from a computed string expression
+--- Expect:
+---   date(<expression>) builds a date at run time in every compiler
+---   path (top-level AST, function HIR, inside loops), with and without
+---   a custom format; the literal form keeps its exact behavior.
+---   Date arithmetic uses January pairs only (no DST transition).
+
+--- ── Subtest 1: literal form unchanged ─────────────────────────────
+date: lit = date("2024-12-25");
+if (lit.year == 2024 AND lit.month == 12 AND lit.day == 25) then
+    >! "[TYPE-004-1] PASS — literal date() unchanged";
+else
+    >! "[TYPE-004-1] FAIL — literal: " + s(lit.year) + "/" + s(lit.month) + "/" + s(lit.day);
+end
+
+--- ── Subtest 2: expression form, top level (AST path) ──────────────
+i: y = 2020;
+date: d = date(y.toStr() + "-06-01");
+if (d.year == 2020 AND d.month == 6 AND d.day == 1) then
+    >! "[TYPE-004-2] PASS — date(expression) at top level";
+else
+    >! "[TYPE-004-2] FAIL — top level: " + s(d.year) + "/" + s(d.month) + "/" + s(d.day);
+end
+
+--- ── Subtest 3: expression form inside a function (HIR path) ───────
+func build_date(i: yr -> date) {
+    return date(yr.toStr() + "-06-01");
+}
+date: fd = build_date(2021);
+if (fd.year == 2021 AND fd.month == 6 AND fd.day == 1) then
+    >! "[TYPE-004-3] PASS — date(expression) in function";
+else
+    >! "[TYPE-004-3] FAIL — function: " + s(fd.year) + "/" + s(fd.month) + "/" + s(fd.day);
+end
+
+--- ── Subtest 4: custom format with an expression value ─────────────
+func build_custom(i: day -> date) {
+    return date(day.toStr() + "/03/2022", "DD/MM/YYYY");
+}
+date: cd = build_custom(7);
+if (cd.year == 2022 AND cd.month == 3 AND cd.day == 7) then
+    >! "[TYPE-004-4] PASS — date(expression, format)";
+else
+    >! "[TYPE-004-4] FAIL — custom: " + s(cd.year) + "/" + s(cd.month) + "/" + s(cd.day);
+end
+
+--- ── Subtest 5: construction inside a loop, midnight local ─────────
+i: ok_count = 0;
+for m in 1 to 3 do
+    date: ld = date("2019-0" + s(m) + "-15");
+    if (ld.year == 2019 AND ld.month == m AND ld.day == 15) then
+        ok_count = ok_count + 1;
+    end
+end
+if (ok_count == 3) then
+    >! "[TYPE-004-5] PASS — date(expression) in loop, 3/3 correct";
+else
+    >! "[TYPE-004-5] FAIL — loop: " + s(ok_count) + " of 3 correct";
+end
+
+--- ── Subtest 6: literal and expression forms agree; arithmetic ─────
+date: a = date("2024-01-15");
+date: b = date("2024-01-01");
+i: diff = a - b;
+if (diff == 14) then
+    >! "[TYPE-004-6] PASS — date subtraction returns integer days";
+else
+    >! "[TYPE-004-6] FAIL — diff = " + s(diff) + " (expected 14)";
+end

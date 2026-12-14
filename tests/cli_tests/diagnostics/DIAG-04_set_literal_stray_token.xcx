@@ -1,0 +1,11 @@
+--- TEST: DIAG-04
+--- Area: Diagnostics
+--- Priority: high
+--- Name: stray token in a set literal is a syntax error
+--- Expect:
+---   A non-comma unparseable token inside a literal must not hang or panic the parser.
+---   The file must not compile; exit code 1 with the set-literal diagnostic.
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = Invalid element in set literal.
+
+set:N: s {1, ) }

@@ -1,0 +1,84 @@
+--- TEST: SUITE-54
+--- Area: Applications
+--- Priority: high
+--- Name: Anagram grouping (cargo-test twin of programs/54_anagrams.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: anagram grouping — canonical key as the sorted letter run of
+--- a word, map from key to group size, sibling detection. Exercises
+--- string slicing, manual sorting, and map-of-counters patterns.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func sort_word(s: w -> s) {
+    array:s: chars {}
+    i: p = 0;
+    while (p < w.length) do
+        chars.push(w.slice(p, p + 1));
+        p = p + 1;
+    end
+    i: a = 0;
+    while (a < chars.size()) do
+        i: b2 = 0;
+        while (b2 < chars.size() - 1 - a) do
+            if (chars.get(b2) > chars.get(b2 + 1)) then
+                s: tmp = chars.get(b2);
+                chars.update(b2, chars.get(b2 + 1));
+                chars.update(b2 + 1, tmp);
+            end
+            b2 = b2 + 1;
+        end
+        a = a + 1;
+    end
+    s: out = "";
+    i: c = 0;
+    while (c < chars.size()) do
+        out = out + chars.get(c);
+        c = c + 1;
+    end
+    return out;
+}
+
+expect("sort listen", sort_word("listen") == "eilnst");
+expect("sort silent", sort_word("silent") == "eilnst");
+expect("sort empty", sort_word("") == "");
+expect("sort single", sort_word("z") == "z");
+
+array:s: words {"listen", "silent", "enlist", "google", "banana", "inlets"}
+map: groups {
+    schema = [s <-> i]
+    data = [EMPTY]
+}
+i: w = 0;
+while (w < words.size()) do
+    s: key = sort_word(words.get(w));
+    if (groups.contains(key)) then
+        groups.insert(key, groups.get(key) + 1);
+    else
+        groups.insert(key, 1);
+    end
+    w = w + 1;
+end
+
+expect("groups formed", groups.size() == 3);
+expect("listen family", groups.get("eilnst") == 4);
+expect("google alone", groups.get("eggloo") == 1);
+expect("banana alone", groups.get("aaabnn") == 1);
+expect("largest family", groups.get("eilnst") == groups.get(sort_word("inlets")));
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-54 failed";
+end

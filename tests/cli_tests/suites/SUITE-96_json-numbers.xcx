@@ -1,0 +1,74 @@
+--- TEST: SUITE-96
+--- Area: Applications
+--- Priority: high
+--- Name: JSON numeric pipeline (cargo-test twin of programs/96_json_numbers.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: JSON numeric pipeline — build a report object from computed
+--- values, serialize and re-parse it, verify numeric fidelity through
+--- the toStr/parse boundary, nested objects and arrays of objects.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+json: report <<< {"title": "q3", "metrics": [], "meta": {"generated": true, "units": "ms"}} >>>;
+
+i: m = 0;
+while (m < 4) do
+    json: metric <<< {"name": "", "value": 0} >>>;
+    metric.set("name", "m" + s(m));
+    metric.set("value", (m + 1) * 111);
+    report.get("metrics").push(metric);
+    m = m + 1;
+end
+
+expect("metrics count", report.get("metrics").size() == 4);
+
+s: ser = report.toStr();
+json: reparsed = json.parse(ser);
+
+expect("reparsed title", reparsed.exists("title"));
+s: title;
+reparsed.bind("title", title);
+expect("title value", title == "q3");
+
+json: metrics = reparsed.get("metrics");
+i: total = 0;
+i: p = 0;
+while (p < metrics.size()) do
+    json: row = metrics.get(p);
+    i: v;
+    row.bind("value", v);
+    total = total + v;
+    p = p + 1;
+end
+expect("metric total survives boundary", total == 111 + 222 + 333 + 444);
+
+b: generated;
+reparsed.bind("meta.generated", generated);
+expect("nested flag survives", generated);
+
+s: units;
+reparsed.bind("meta.units", units);
+expect("nested units survives", units == "ms");
+
+json: scalar_wrapped <<< {"n": 777} >>>;
+i: round_number;
+scalar_wrapped.bind("n", round_number);
+expect("scalar parse", round_number == 777);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-96 failed";
+end

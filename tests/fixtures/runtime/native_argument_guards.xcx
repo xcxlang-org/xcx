@@ -1,0 +1,46 @@
+func classify_number(f: number -> s) {
+    return number.type();
+}
+func pass_integer(i: number -> s) {
+    return classify_number(number);
+}
+func recursive_number(f: number, i: depth -> s) {
+    if (depth == 0) then
+        return number.type();
+    end
+    return recursive_number(number, depth - 1);
+}
+func describe_value(json: item -> s) {
+    return item.type();
+}
+func relay_value(json: item -> s) {
+    return describe_value(item);
+}
+func left_branch(i: depth, json: item -> s) {
+    if (depth == 0) then
+        return item.type();
+    end
+    return right_branch(depth - 1, item);
+}
+func right_branch(i: depth, json: item -> s) {
+    if (depth == 0) then
+        return item.type();
+    end
+    return left_branch(depth - 1, item);
+}
+json: scalar = json.parse("42");
+json: text = json.parse("\"held\"");
+json: flag = json.parse("true");
+json: object = json.parse("{\"key\":7}");
+>! pass_integer(7);
+>! classify_number(7.5);
+>! recursive_number(7, 3);
+>! recursive_number(7.5, 3);
+>! relay_value(scalar);
+>! relay_value(text);
+>! relay_value(flag);
+>! relay_value(object);
+>! left_branch(5, object);
+>! text;
+>! flag;
+>! scalar;

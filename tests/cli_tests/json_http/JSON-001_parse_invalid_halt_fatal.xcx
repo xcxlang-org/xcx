@@ -1,14 +1,15 @@
 --- TEST: JSON-001
 --- Area: JSON/HTTP
 --- Priority: critical
---- Name: json.parse() — halt.fatal on invalid JSON (R305)
+--- Name: json.parse() — uncaught halt.error on invalid JSON (R305)
 --- Expect:
----   json.parse() with invalid string → immediate halt.fatal.
+---   json.parse() with invalid string raises halt.error.
 ---   VM terminates — line after invocation will NOT execute.
 --- Runner: expect_fatal_exit = true
+--- Runner: expect_diagnostic = Invalid JSON (R305):
 
 s: bad_json = "{invalid: json, no quotes}";
 >! "[JSON-001] Attempting to parse invalid JSON...";
 json: p = json.parse(bad_json);
 
->! "[JSON-001] FAIL — json.parse() did not trigger halt.fatal (R305)";
+>! "[JSON-001] FAIL — json.parse() did not trigger halt.error (R305)";

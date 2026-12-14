@@ -1,10 +1,10 @@
 
 func fib(i: n -> i) {
-    if (n <= 1) then;
+    if (n <= 1) then
         return n;
-    end;
+    end
     return fib(n - 1) + fib(n - 2);
-};
+}
 
 i: f0 = fib(0);
 >! "fib(0) = " + f0;

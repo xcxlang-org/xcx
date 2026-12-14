@@ -1,0 +1,3 @@
+func welcome(json: value -> s) {
+    return mail.render("Hello {{name}}", value);
+}

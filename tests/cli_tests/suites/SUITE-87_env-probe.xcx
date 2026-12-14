@@ -1,0 +1,56 @@
+--- TEST: SUITE-87
+--- Area: Applications
+--- Priority: high
+--- Name: Environment surface (cargo-test twin of programs/87_env_probe.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: environment surface — env.args() carries the script path and
+--- env.get() on a guaranteed-absent name raises the documented
+--- catchable halt.error. The twin observes the raise through a
+--- recovery arm, which also undoes the error tally so the corpus run
+--- exits clean.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+array:s: args = env.args();
+expect("args non-empty", args.size() >= 1);
+
+s: first_arg = args.get(0);
+expect("first arg mentions binary", first_arg HAS "xcx");
+
+s: saw = "";
+b: reached_after = false;
+
+fiber probe_absent() {
+    s: absent = env.get("XCX_DEFINITELY_UNSET_ENV_777");
+    reached_after = true;
+on halt.error as e;
+    saw = e;
+end
+}
+
+fiber: probe = probe_absent();
+probe.run();
+expect("absent env.get raises", saw.length > 0);
+expect("raise is the env error", saw HAS "XCX_DEFINITELY_UNSET_ENV_777");
+expect("post-halt line skipped", reached_after == false);
+
+s: present = env.get("PATH");
+expect("PATH readable", present.length > 0);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-87 failed";
+end

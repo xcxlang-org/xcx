@@ -1,0 +1,20 @@
+s: field_order = "";
+func record_string(s: marker, s: field_value -> s) {
+    field_order = field_order + marker;
+    return field_value;
+}
+func record_port(-> i) {
+    field_order = field_order + "P";
+    return 587;
+}
+mail: ordered_mail {
+    from = record_string("F", "sender@example.com"),
+    pass = env.get(record_string("S", "XCX_MAIL_ABSENT_PASS")),
+    host = record_string("H", "smtp.unreachable.invalid"),
+    user = env.get(record_string("U", "XCX_MAIL_ABSENT_USER")),
+    allow = [record_string("A", "EXAMPLE.COM.")],
+    port = record_port()
+}
+>! field_order;
+>! ordered_mail.type();
+>! "COMPLETE";

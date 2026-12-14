@@ -1,5 +1,6 @@
 --- TEST: JSON-003
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = Expected ';' at the end of the statement.
 --- Area: JSON/HTTP
 --- Priority: high
 --- Name: .bind() — inline declaration → compile error; pre-declaration → OK

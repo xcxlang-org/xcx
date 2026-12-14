@@ -1,0 +1,25 @@
+--- TEST: MIN-41
+--- Area: minimal
+--- Priority: regression
+--- Name: comment markers inside string literals survive a bare --- line
+
+--- A bare `---` line followed by a string containing `*---` previously
+--- split the literal at the `*---` (inherited from 4.4): the tail leaked
+--- as code and the build failed with phantom errors. The string must
+--- survive intact and the program must run.
+
+---
+
+str: r = "aaa*---bbb";
+if (r == "aaa*---bbb") then
+    >! "[1] PASS dashes-in-string intact after bare --- line";
+else
+    >! "[1] FAIL dashes-in-string";
+end
+
+str: h = "---\nPAX Project Configuration\n*---\n/\n";
+if (h.length == 37 AND h.startsWith("---") AND (h HAS "*---") AND (h HAS "/")) then
+    >! "[2] PASS serializer-header-shaped string intact";
+else
+    >! "[2] FAIL serializer-header-shaped string";
+end

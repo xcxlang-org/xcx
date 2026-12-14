@@ -1,0 +1,7 @@
+s: response;
+>! "CHILD_READY";
+>? response;
+if (response != "terminal-check") then
+    halt.fatal @code 7 >! "Child did not receive the supplied input";
+end
+>! "CHILD_RECEIVED";

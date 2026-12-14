@@ -16,29 +16,29 @@ data.bind("age", age);
 data.bind("active", active);
 data.bind("score", score);
 
-if (name == "Alice") then;
+if (name == "Alice") then
     >! "[JSON-003b] PASS — bind(name) = Alice";
-else;
+else
     >! "[JSON-003b] FAIL — bind(name) = " + name;
-end;
+end
 
-if (age == 30) then;
+if (age == 30) then
     >! "[JSON-003b] PASS — bind(age) = 30";
-else;
+else
     >! "[JSON-003b] FAIL — bind(age) = " + s(age);
-end;
+end
 
-if (active == true) then;
+if (active == true) then
     >! "[JSON-003b] PASS — bind(active) = true";
-else;
+else
     >! "[JSON-003b] FAIL — bind(active) = " + s(active);
-end;
+end
 
-if (score == 98.5) then;
+if (score == 98.5) then
     >! "[JSON-003b] PASS — bind(score) = 98.5";
-else;
+else
     >! "[JSON-003b] FAIL — bind(score) = " + s(score);
-end;
+end
 
 --- ── Nested path ────────────────────────────────────────────────────────
 json: nested <<< {"server": {"host": "localhost", "port": 8080}} >>>;
@@ -47,14 +47,14 @@ i: port;
 nested.bind("server.host", host);
 nested.bind("server.port", port);
 
-if (host == "localhost") then;
+if (host == "localhost") then
     >! "[JSON-003b] PASS — nested bind host = localhost";
-else;
+else
     >! "[JSON-003b] FAIL — nested bind host = " + host;
-end;
+end
 
-if (port == 8080) then;
+if (port == 8080) then
     >! "[JSON-003b] PASS — nested bind port = 8080";
-else;
+else
     >! "[JSON-003b] FAIL — nested bind port = " + s(port);
-end;
+end

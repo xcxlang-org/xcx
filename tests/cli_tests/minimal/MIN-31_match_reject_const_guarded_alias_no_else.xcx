@@ -1,0 +1,11 @@
+--- TEST: MIN-31
+--- Area: Smoke
+--- Priority: high
+--- Name: match — const from a match whose only always-matching arm is guard-gated is rejected (S113)
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S113]
+--- A guarded alias arm can miss, so without else the const has no definite value
+
+const i: C = match 7
+    when v if (v > 100)   1;
+end

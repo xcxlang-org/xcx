@@ -7,19 +7,19 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
-set:N: s {1,,5};
+set:N: s {1,,5}
 expect("range size", s.size() == 5);
 expect("add dup", s.add(3) == false && s.size() == 5);
 expect("contains", s.contains(3));
-set:N: t {4,,8};
+set:N: t {4,,8}
 set:N: u = s UNION t;
 expect("union", u.size() == 8);
 set:N: x = s INTERSECTION t;
@@ -27,14 +27,14 @@ expect("intersection", x.size() == 2);
 set:N: d = s DIFFERENCE t;
 expect("difference", d.size() == 3);
 i: cnt = 0;
-for v in s do;
+for v in s do
     cnt = cnt + 1;
-end;
+end
 expect("iterate", cnt == 5);
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "MIN-04 failed";
-end;
+end

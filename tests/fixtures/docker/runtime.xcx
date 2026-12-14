@@ -1,0 +1,83 @@
+include "math.xcx" as math;
+
+func checksum(i: count -> i) {
+    i: total = 0;
+    for n in 1 to count do
+        total = total + n;
+    end
+    return total;
+}
+
+i: combined = 0;
+for call in 1 to 100 do
+    combined = combined + checksum(1000);
+end
+if (combined != 50050000 OR math.abs_i(-7) != 7) then
+    halt.fatal >! "Runtime arithmetic or bundled library check failed";
+end
+
+store.mkdir("data");
+database: app { engine = "sqlite", path = "data/runtime.db" }
+yield app.exec("CREATE TABLE IF NOT EXISTS entries (value INTEGER NOT NULL)");
+
+fiber health(json: req -> json) {
+    yield net.respond(200, <<< {"ok": true} >>>);
+    return <<< {} >>>;
+}
+
+fiber echo(json: req -> json) {
+    json: body;
+    req.bind("body", body);
+    yield net.respond(200, body);
+    return <<< {} >>>;
+}
+
+fiber count_entries(json: req -> json) {
+    json: row = yield app.queryRaw("SELECT COUNT(*) AS n FROM entries").first();
+    yield net.respond(200, row);
+    return <<< {} >>>;
+}
+
+fiber integrity(json: req -> json) {
+    json: row = yield app.queryRaw("PRAGMA integrity_check").first();
+    yield net.respond(200, row);
+    return <<< {} >>>;
+}
+
+fiber admitted(json: req -> json) {
+    s: path;
+    req.bind("path", path);
+    if (path == "/first") then
+        store.write("data/first.started", "yes");
+    else
+        store.write("data/second.started", "yes");
+    end
+    while (store.exists("data/release") == false) do
+        @wait 10;
+    end
+    yield app.exec("INSERT INTO entries VALUES (1)");
+    yield net.respond(200, <<< {"drained": true} >>>);
+    return <<< {} >>>;
+}
+
+fiber force_rollback(json: req -> json) {
+    app.begin();
+    yield app.exec("INSERT INTO entries VALUES (99)");
+    store.write("data/forced.started", "yes");
+    @wait 60000;
+    app.commit();
+    yield net.respond(200, <<< {"unexpected": true} >>>);
+    return <<< {} >>>;
+}
+
+>! "runtime-check-ready checksum=" + s(combined);
+serve: runtime_check {
+    host = "0.0.0.0",
+    port = 8080,
+    workers = 2,
+    max_body = 4096,
+    routes = ["GET /health" :: health, "POST /echo" :: echo,
+              "GET /count" :: count_entries, "GET /integrity" :: integrity,
+              "GET /first" :: admitted, "GET /second" :: admitted,
+              "GET /force" :: force_rollback]
+}

@@ -1,0 +1,51 @@
+--- TEST: SUITE-63
+--- Area: Applications
+--- Priority: high
+--- Name: Weekday from date arithmetic (cargo-test twin of programs/63_weekday.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: weekday computation from date arithmetic — day differences
+--- between dates drive a mod-7 index into a weekday-name array,
+--- anchored on a known weekday. Date subtraction, comparisons, format.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+array:s: days {"Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"}
+
+--- 2000-01-01 was a Saturday: index 5 in the Monday-first table.
+i: anchor_off = 5;
+date: anchor = date("2000-01-01");
+date: probe = date("2024-01-01");
+i: diff = probe - anchor;
+expect("days in 24 years incl 6 leap days", diff == 8766);
+expect("weekday 2024-01-01", days.get((anchor_off + diff) % 7) == "Monday");
+
+date: d2 = date("2026-11-13");
+i: diff2 = d2 - anchor;
+expect("weekday 2026-11-13", days.get((anchor_off + diff2) % 7) == "Friday");
+
+expect("same day", (date("2024-01-01") - date("2024-01-01")) == 0);
+expect("one day apart", (date("2024-01-02") - date("2024-01-01")) == 1);
+expect("negative order", (date("2024-01-01") - date("2024-01-02")) == 0 - 1);
+expect("format tokens", date("2024-12-25").format("DD/MM/YYYY") == "25/12/2024");
+expect("format month no pad", date("2024-02-05").format("M/D") == "2/5");
+
+b: cmp = date("2024-12-25") > date("2024-01-01");
+expect("date comparison", cmp);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-63 failed";
+end

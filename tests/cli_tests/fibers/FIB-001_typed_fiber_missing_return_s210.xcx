@@ -1,5 +1,6 @@
 --- TEST: FIB-001
 --- Runner: expect_compile_error = true
+--- Runner: expect_diagnostic = [S210]
 --- Area: Fibers
 --- Priority: critical
 --- Name: Typed fiber — missing return at the end → compile error S210
@@ -14,6 +15,6 @@ fiber:i gen(-> i) {
     yield 1;
     yield 2;
     --- missing return — must be S210
-};
+}
 
 >! "FAIL — S210 was not detected";

@@ -1,0 +1,2 @@
+s: mail = "ordinary";
+s: invalid = mail.escape("<");

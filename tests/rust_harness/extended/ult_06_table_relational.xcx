@@ -5,7 +5,7 @@ func parse_user(s: raw -> s) {
     s: role;
     data.bind("role", role);
     return name + ":" + role;
-};
+}
 
 s: result = parse_user("{\"name\":\"Alice\",\"role\":\"admin\"}");
 >! result;

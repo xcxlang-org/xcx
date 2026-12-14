@@ -27,16 +27,16 @@ raw.bind("user.nested.score", score);
 raw.bind("user.nested.flags[0]", flag0);
 raw.bind("user.nested.flags[1]", flag1);
 
-if (uid == 101 AND uname == "HardeningTest" AND score == 98.5 AND flag0 == true AND flag1 == false) then;
+if (uid == 101 AND uname == "HardeningTest" AND score == 98.5 AND flag0 == true AND flag1 == false) then
     >! "[Hardening] JSON Nested Binding: PASS";
-else;
+else
     halt.error >! "[Hardening] JSON Nested Binding: FAIL";
-end;
+end
 
 table: logs {
     columns = [ id :: i, msg :: s, level :: i ]
     rows = [EMPTY]
-};
+}
 
 json: log_data <<< {
     "items": [
@@ -49,28 +49,28 @@ json: log_data <<< {
 map: log_map {
     schema = [s <-> s]
     data = ["id"::"id", "msg"::"m", "level"::"l"]
-};
+}
 
 log_data.inject("items", log_map, logs);
 
-if (logs.count() == 3 AND logs.get(1).msg == "start") then;
+if (logs.count() == 3 AND logs.get(1).msg == "start") then
     >! "[Hardening] JSON Table Injection: PASS";
-else;
+else
     halt.error >! "[Hardening] JSON Table Injection: FAIL";
-end;
+end
 
 json: dyn <<< {"data": []} >>>;
-for i in 0 to 9 do;
+for i in 0 to 9 do
     dyn.set("data[" + i + "]", i * 10);
-end;
+end
 
 i: d_val;
 dyn.bind("data[5]", d_val);
 
-if (dyn.count() == 1 AND d_val == 50) then;
+if (dyn.count() == 1 AND d_val == 50) then
     >! "[Hardening] JSON Dynamic Array Set: PASS";
-else;
+else
     halt.error >! "[Hardening] JSON Dynamic Array Set: FAIL. Count: " + dyn.count() + ", val: " + d_val;
-end;
+end
 
 >! "[Hardening] All Complex Binding Tests: PASS";

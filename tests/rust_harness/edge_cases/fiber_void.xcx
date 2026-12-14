@@ -6,7 +6,7 @@ fiber ticker() {
     >! "tick 2";
     yield;
     >! "tick 3";
-};
+}
 
 fiber: t = ticker();
 
@@ -14,8 +14,8 @@ t.run();
 t.run();
 t.run();
 
-if (t.isDone()) then;
+if (t.isDone()) then
     >! "FIBER DONE TEST: PASSED";
-else;
+else
     >! "FIBER DONE TEST: FAILED";
-end;
+end

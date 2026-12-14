@@ -1,0 +1,80 @@
+--- TEST: MIN-39_while_limit_nested_for_reassignment
+--- Area: control
+--- Priority: regression
+--- Name: while limit rewritten inside a nested for body re-evaluates live
+
+--- The F18 invariance gate decides between the limit-snapshot fast path
+--- and the live-condition path. Its body scan must descend into nested
+--- for bodies: a rewrite there makes the snapshot silently wrong
+--- (loop ran to the snapshot instead of the live limit).
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+--- HIR path: limit decremented in a nested for. Live semantics: the
+--- loop stops when c reaches the decremented n (10 -> 7 -> 4 -> 1,
+--- c ends at 3, n ends at 1). Snapshot semantics wrongly runs to 10.
+func count_for(i: n -> i) {
+    i: c = 0;
+    while (c < n) do
+        for j in 1 to 3 do
+            n = n - 1;
+        end
+        c = c + 1;
+    end
+    return c;
+}
+expect("nested for rewrite stops at live limit", count_for(10) == 3);
+
+--- AST path: same shape at top level.
+i: top_c = 0;
+i: top_n = 10;
+while (top_c < top_n) do
+    for j2 in 1 to 3 do
+        top_n = top_n - 1;
+    end
+    top_c = top_c + 1;
+end
+expect("nested for rewrite stops at live limit (top level)", top_c == 3);
+
+--- Controls: shapes the gate already classifies correctly.
+func count_while(i: n -> i) {
+    i: c = 0;
+    while (c < n) do
+        i: k = 0;
+        while (k < 3) do
+            n = n - 1;
+            k = k + 1;
+        end
+        c = c + 1;
+    end
+    return c;
+}
+expect("nested while rewrite stops at live limit", count_while(10) == 3);
+
+func count_if(i: n -> i) {
+    i: c = 0;
+    while (c < n) do
+        if (true) then
+            n = n - 1;
+        end
+        c = c + 1;
+    end
+    return c;
+}
+expect("if-arm rewrite stops at live limit", count_if(10) == 5);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+end

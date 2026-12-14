@@ -1,0 +1,39 @@
+--- TEST: HALT-004
+--- Runner: expect_passes = 2
+--- Runner: expect_diagnostic = HALT.ERROR: environment variable 'XCX_DEFINITELY_UNSET_ENV_HALT004' is not set
+--- Area: Error Handling
+--- Priority: high
+--- Name: env.get() on an absent name raises the documented halt.error
+--- Expect:
+---   env.get() of a set name returns the value (no halt).
+---   env.get() of an absent name raises a catchable halt.error
+---   (library_modules.md: "halt.error if not set") — never a silent
+---   default value; an explicit recovery arm handles the failure.
+
+--- ── Subtest 1: set name returns the value ─────────────────────────
+array:s: a = env.args();
+s: argv0 = a.get(0);
+if (argv0 HAS "xcx") then
+    >! "[HALT-004-1] PASS — env.args() carries the binary name";
+else
+    >! "[HALT-004-1] FAIL — env.args() first entry is " + argv0;
+end
+
+--- ── Subtest 2: absent name raises halt.error ──────────────────────
+func try_absent_get(-> b) {
+    s: absent = env.get("XCX_DEFINITELY_UNSET_ENV_HALT004");
+    >! "[HALT-004-2] FAIL — env.get() of an absent name did not raise (value: " + absent + ")";
+    return false;
+}
+
+fiber check_absent_environment() {
+    try_absent_get();
+on halt.error as environment_message;
+    if (environment_message != "HALT.ERROR: environment variable 'XCX_DEFINITELY_UNSET_ENV_HALT004' is not set") then
+        halt.error >! environment_message;
+    end
+    >! "[HALT-004-2] PASS — absent-name env.get() raised halt.error, VM alive";
+end
+}
+fiber: absent_environment_case = check_absent_environment();
+absent_environment_case.run();

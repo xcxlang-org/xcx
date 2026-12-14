@@ -1,0 +1,59 @@
+--- TEST: SUITE-68
+--- Area: Applications
+--- Priority: high
+--- Name: Relational joins over local tables (cargo-test twin of programs/68_table_join.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: relational joins over local tables — key-based join with
+--- automatic column prefixing, lambda join with a compound predicate,
+--- chained .where() on the joined result.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+table: users {
+    columns = [ uid :: i, name :: s ]
+    rows = [ (1, "alice"), (2, "bob"), (3, "cara") ]
+}
+
+table: orders {
+    columns = [ oid :: i, user_id :: i, amount :: f ]
+    rows = [ (10, 1, 5.0), (11, 1, 7.5), (12, 3, 2.0), (13, 3, 9.0) ]
+}
+
+table: joined = users.join(orders, "uid", "user_id");
+expect("join row count", joined.count() == 4);
+
+json: js = joined.toJson();
+expect("join serialized", js.size() == 4);
+
+json: first = js.first();
+s: uname;
+first.bind("name", uname);
+expect("joined carries user name", uname == "alice");
+
+table: big = joined.where(amount > 6.0);
+expect("filtered join", big.count() == 2);
+
+table: pairs = users.join(orders, (a, b) -> a.uid == b.user_id AND b.amount > 6.0);
+expect("lambda join count", pairs.count() == 2);
+
+--- With unique join keys a self join matches each row to itself once.
+table: cross = users.join(users, "uid", "uid");
+expect("self join pairs", cross.count() == 3);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-68 failed";
+end

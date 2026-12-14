@@ -7,13 +7,13 @@ i: checks = 0;
 i: failures = 0;
 func expect(s: name, b: ok) {
     checks = checks + 1;
-    if (ok) then;
+    if (ok) then
         >! "PASS: " + name;
-    else;
+    else
         failures = failures + 1;
         >! "FAIL: " + name;
-    end;
-};
+    end
+}
 
 s: h = crypto.hash("pass123", "argon2");
 expect("argon2 verify", crypto.verify("pass123", h, "argon2"));
@@ -25,9 +25,9 @@ expect("token length", tok.length == 32);
 s: enc = crypto.hash("hello", "base64_encode");
 expect("base64 roundtrip", crypto.hash(enc, "base64_decode") == "hello");
 
-if (failures == 0) then;
+if (failures == 0) then
     >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
-else;
+else
     >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
     halt.error >! "MIN-11 failed";
-end;
+end

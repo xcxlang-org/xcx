@@ -1,0 +1,36 @@
+--- Runner: expect_passes = 4
+
+json: request_data <<< {"query":{"page":"7","get":"field"},"body":{"query":{"page":"8"}}} >>>;
+if (request_data.query.page != "7" OR request_data.query.get != "field") then
+    halt.error >! "JSON member access lost a query field";
+end
+>! "PASS: top-level query object";
+
+func read_query_page(json: message -> s) {
+    return s(message.body.query.page);
+}
+
+for attempt in 1 to 80 do
+    if (read_query_page(request_data) != "8") then
+        halt.error >! "Nested query field returned the wrong value";
+    end
+end
+>! "PASS: nested query in a function";
+
+fiber read_query(json: message -> json) {
+    return message.query;
+}
+
+fiber:json: query_task = read_query(request_data);
+json: query_data = query_task.next();
+if (query_data.page != "7" OR query_data.get("page") != "7") then
+    halt.error >! "Query member and explicit JSON method returned different values";
+end
+>! "PASS: query object in a fiber";
+
+json: scalar_query <<< {"query":"search term"} >>>;
+json: missing_query <<< {} >>>;
+if (scalar_query.query != "search term" OR missing_query.query != false) then
+    halt.error >! "Query member changed scalar or missing-field semantics";
+end
+>! "PASS: scalar and missing query";

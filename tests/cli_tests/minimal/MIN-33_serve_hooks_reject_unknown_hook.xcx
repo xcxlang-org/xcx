@@ -1,0 +1,20 @@
+--- TEST: MIN-33
+--- Area: Smoke
+--- Priority: high
+--- Name: serve @before with an unknown hook fiber name is rejected (S101)
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = [S101] Undefined variable: no_such_hook
+--- Hook names in @before(...) must refer to declared fibers, like route handlers
+
+fiber handle(json: req -> json) {
+    yield net.respond(200, <<< {"ok": true} >>>);
+    return <<< {} >>>;
+}
+
+serve: api {
+    host = "127.0.0.1",
+    port = 47790,
+    routes = [
+        "GET /x" :: handle @before(no_such_hook)
+    ]
+}

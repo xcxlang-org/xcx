@@ -6,6 +6,7 @@
 ---   store.write("/tmp/evil.txt", ...) → halt.fatal, VM terminates.
 ---   Line AFTER invocation will NOT execute.
 --- Runner: expect_fatal_exit = true
+--- Runner: expect_diagnostic = Security violation - illegal path access:
 
 >! "[SEC-001b] Attempting store.write with absolute path...";
 store.write("/tmp/xcx_evil_test.txt", "pwned");

@@ -1,16 +1,16 @@
 func makePath(i: mode -> s) {
-    if (mode == 0) then; return ""; end;
+    if (mode == 0) then return ""; end
 
     s: result = "";
     i: j;
-    for j in 0 to 2 do;
-        if (result != "") then;
+    for j in 0 to 2 do
+        if (result != "") then
             result = result + "/";
-        end;
+        end
         result = result + "X";
-    end;
+    end
     return result;
-};
+}
 
 s: v1 = makePath(0);
 assert(v1 == "");

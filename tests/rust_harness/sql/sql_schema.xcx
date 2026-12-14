@@ -1,7 +1,7 @@
 database: db {
     engine = "sqlite",
     path   = "test_schema.db"
-};
+}
 
 table: logs {
     columns = [
@@ -10,26 +10,26 @@ table: logs {
         lvl :: i
     ]
     rows = [EMPTY]
-};
+}
 
 fiber run(-> b) {
     yield db.drop(logs);
 
     b: exists_before;
     exists_before = db.has(logs);
-    if (exists_before) then;
+    if (exists_before) then
         >! "FAIL: table should not exist before sync";
         return false;
-    end;
+    end
     >! "PASS: has() before sync = false";
 
     yield db.sync(logs);
     b: exists_after;
     exists_after = db.has(logs);
-    if (NOT exists_after) then;
+    if (NOT exists_after) then
         >! "FAIL: table should exist after sync";
         return false;
-    end;
+    end
     >! "PASS: has() after sync = true";
 
     yield db.insert(logs, "start", 1);
@@ -37,36 +37,39 @@ fiber run(-> b) {
     yield db.insert(logs, "error", 2);
 
     table: all = yield db.fetch(logs);
-    if (all.count() != 3) then;
+    if (all.count() != 3) then
         >! "FAIL: should be 3 logs, is " + s(all.count());
         return false;
-    end;
+    end
     >! "PASS: 3 logs inserted";
 
     yield db.drop(logs);
     b: exists_dropped;
     exists_dropped = db.has(logs);
-    if (exists_dropped) then;
+    if (exists_dropped) then
         >! "FAIL: table should be removed after drop";
         return false;
-    end;
+    end
     >! "PASS: has() after drop = false";
 
     yield db.sync(logs);
     table: fresh = yield db.fetch(logs);
-    if (fresh.count() != 0) then;
+    if (fresh.count() != 0) then
         >! "FAIL: new table should be empty, has " + s(fresh.count());
         return false;
-    end;
+    end
     >! "PASS: second sync - table empty";
 
     return true;
-};
+}
 
 fiber:b: f = run();
-b: ok = f.next();
-if (ok) then;
+b: ok = false;
+while (NOT f.isDone()) do
+    ok = f.next();
+end
+if (ok) then
     >! "=== sql_schema: ALL TESTS PASSED ===";
-else;
+else
     >! "=== sql_schema: ERROR ===";
-end;
+end

@@ -1,0 +1,98 @@
+--- TEST: SUITE-81
+--- Area: Applications
+--- Priority: high
+--- Name: Text dedent and greedy wrap (cargo-test twin of programs/81_text_wrap.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: text utilities — common-indentation stripping (dedent) and
+--- greedy word wrap to a width. Split/indexOf/concat discipline, line
+--- and length invariants.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+s: block = "    alpha\n    beta gamma\n      delta";
+
+array:s: lines = block.split("\n");
+expect("line count", lines.size() == 3);
+expect("first line raw", lines.get(0) == "    alpha");
+
+i: min_indent = 999;
+i: p = 0;
+while (p < lines.size()) do
+    s: line = lines.get(p);
+    i: ind = 0;
+    while (ind < line.length AND line.slice(ind, ind + 1) == " ") do
+        ind = ind + 1;
+    end
+    if (ind < min_indent) then
+        min_indent = ind;
+    end
+    p = p + 1;
+end
+expect("common indent", min_indent == 4);
+
+s: dedented = "";
+p = 0;
+while (p < lines.size()) do
+    if (p > 0) then
+        dedented = dedented + "\n";
+    end
+    dedented = dedented + lines.get(p).slice(min_indent, lines.get(p).length);
+    p = p + 1;
+end
+expect("dedent first", dedented.slice(0, 5) == "alpha");
+expect("dedent keeps deeper", dedented HAS "  delta");
+
+--- Greedy wrap at width 10.
+s: words = "the quick brown fox jumps high";
+array:s: wl = words.split(" ");
+s: wrapped = "";
+s: cur = "";
+i: w2 = 0;
+while (w2 < wl.size()) do
+    s: word = wl.get(w2);
+    if (cur == "") then
+        cur = word;
+    else
+        if (cur.length + 1 + word.length <= 10) then
+            cur = cur + " " + word;
+        else
+            if (wrapped == "") then
+                wrapped = cur;
+            else
+                wrapped = wrapped + "\n" + cur;
+            end
+            cur = word;
+        end
+    end
+    w2 = w2 + 1;
+end
+if (cur != "") then
+    if (wrapped == "") then
+        wrapped = cur;
+    else
+        wrapped = wrapped + "\n" + cur;
+    end
+end
+
+array:s: out_lines = wrapped.split("\n");
+expect("wrap produced 3 lines", out_lines.size() == 3);
+expect("line1 within width", out_lines.get(0).length <= 10);
+expect("line1 content", out_lines.get(0) == "the quick");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-81 failed";
+end

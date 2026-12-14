@@ -1,0 +1,90 @@
+i: isolation_port = env.get("XCX_TEST_PORT").toInt();
+i: isolation_workers = env.get("XCX_TEST_WORKERS").toInt();
+s: isolation_identity = env.get("XCX_TEST_INSTANCE");
+i: request_visits = 0;
+array:i: request_numbers {5}
+array:i: request_alias = request_numbers;
+map: request_map { schema = [s <-> i] data = ["count" :: 0] }
+set:Z: request_tags {1}
+table: request_rows { columns = [name :: s] rows = [EMPTY] }
+json: request_json <<< {"count":0} >>>;
+
+fiber isolation_sequence(-> i) {
+    yield 11;
+    yield 22;
+    return 99;
+}
+fiber:i: request_sequence = isolation_sequence();
+
+func mutate_request_state() {
+    request_visits = request_visits + 1;
+    request_numbers.push(7);
+    request_map.insert("count", 1);
+    request_tags.add(2);
+    request_rows.insert("private");
+    request_json.set("count", 1);
+}
+
+func request_state(-> json) {
+    json: state_result <<< {} >>>;
+    state_result.set("visits", request_visits);
+    state_result.set("array", request_alias.size());
+    state_result.set("map", request_map.get("count"));
+    state_result.set("set", request_tags.size());
+    state_result.set("table", request_rows.count());
+    state_result.set("json", request_json.get("count"));
+    return state_result;
+}
+
+func advance_request_sequence(-> i) {
+    return request_sequence.next();
+}
+
+fiber isolation_health(json: req -> json) {
+    yield net.respond(200, isolation_identity);
+    return <<< {} >>>;
+}
+
+fiber isolation_mutate(json: req -> json) {
+    mutate_request_state();
+    yield net.respond(200, request_state());
+    return <<< {} >>>;
+}
+
+fiber isolation_read(json: req -> json) {
+    yield net.respond(200, request_state());
+    return <<< {} >>>;
+}
+
+fiber isolation_hook(json: req -> json) {
+    mutate_request_state();
+    req.set("hook", "visible");
+    return <<< {} >>>;
+}
+
+fiber isolation_hooked(json: req -> json) {
+    json: hook_result = request_state();
+    hook_result.set("hook", req.get("hook"));
+    yield net.respond(200, hook_result);
+    return <<< {} >>>;
+}
+
+fiber isolation_fiber(json: req -> json) {
+    json: sequence_result <<< {} >>>;
+    sequence_result.set("value", advance_request_sequence());
+    yield net.respond(200, sequence_result);
+    return <<< {} >>>;
+}
+
+serve: isolation_server {
+    host = "127.0.0.1",
+    port = isolation_port,
+    workers = isolation_workers,
+    routes = [
+        "GET /health" :: isolation_health,
+        "GET /mutate" :: isolation_mutate,
+        "GET /read" :: isolation_read,
+        "GET /hooked" :: isolation_hooked @before(isolation_hook),
+        "GET /fiber" :: isolation_fiber
+    ]
+}

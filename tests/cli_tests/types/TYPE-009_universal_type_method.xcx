@@ -1,0 +1,59 @@
+--- TEST: TYPE-009
+--- Area: Types
+--- Priority: high
+--- Name: universal `.type()` method — runtime type name of any value
+--- Expect:
+---   `.type()` works on every value (no method table, like .toStr())
+---   and returns the documented type-name string: int, float, bool,
+---   string, date, array, map, set, json, row, fiber, database.
+---   json scalars report their raw type (int/bool/string); json
+---   objects/arrays report "json" — enabling safe discrimination
+---   without R308 probes.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, s: got, s: want) {
+    checks = checks + 1;
+    if (got == want) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name + " — got " + got + ", want " + want;
+    end
+}
+
+i: n = 5;
+f: x = 2.5;
+b: flag = true;
+s: txt = "abc";
+date: dt = date("2025-06-01");
+array:i: arr {1, 2}
+json: j <<< {"a": 1, "list": [1, 2], "flag": true, "name": "nx"} >>>;
+
+expect("int", n.type(), "int");
+expect("float", x.type(), "float");
+expect("bool", flag.type(), "bool");
+expect("string", txt.type(), "string");
+expect("date", dt.type(), "date");
+expect("array", arr.type(), "array");
+expect("json container", j.type(), "json");
+expect("json int scalar", j.get("a").type(), "int");
+expect("json list", j.get("list").type(), "json");
+expect("json bool scalar", j.get("flag").type(), "bool");
+expect("json string scalar", j.get("name").type(), "string");
+
+--- the discrimination use case: branch on container vs scalar
+func describe(json: v -> s) {
+    if (v.type() == "json") then
+        return "container: " + s(v.size());
+    end
+    return "scalar(" + v.type() + ")";
+}
+expect("discriminate scalar", describe(j.get("a")), "scalar(int)");
+expect("discriminate container", describe(j.get("list")), "container: 2");
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+end

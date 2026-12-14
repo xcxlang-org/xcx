@@ -1,0 +1,41 @@
+func create_collection_mail(i: relay_port -> mail) {
+    mail: collection_mail {
+        host = "localhost",
+        port = relay_port,
+        from = "sender@example.com",
+        allow = ["example.com"],
+        dry_run = true
+    }
+    return collection_mail;
+}
+func first_collection_mail(array:mail: incoming_handles -> mail) {
+    return incoming_handles.get(0);
+}
+func collection_prefix(array:mail: original_handles -> array:mail) {
+    return original_handles.slice(0, 2);
+}
+mail: first_collection_handle = create_collection_mail(587);
+mail: second_collection_handle = create_collection_mail(2465);
+array:mail: collection_handles;
+collection_handles.push(first_collection_handle);
+collection_handles.push(second_collection_handle);
+mail: removed_collection_handle = collection_handles.pop();
+>! removed_collection_handle == second_collection_handle;
+collection_handles.insert(0, second_collection_handle);
+collection_handles.update(1, first_collection_handle);
+array:mail: sliced_collection_handles = collection_prefix(collection_handles);
+collection_handles.clear();
+>! first_collection_mail(sliced_collection_handles) == second_collection_handle;
+mail: popped_slice_handle = sliced_collection_handles.pop();
+>! popped_slice_handle == first_collection_handle;
+sliced_collection_handles.delete(0);
+>! sliced_collection_handles.isEmpty();
+mail: reassigned_collection_handle = first_collection_handle;
+reassigned_collection_handle = removed_collection_handle;
+>! reassigned_collection_handle == second_collection_handle;
+collection_handles.push(first_collection_handle);
+collection_handles.push(second_collection_handle);
+>! collection_handles.contains(first_collection_handle) AND collection_handles.find(second_collection_handle) == 1;
+collection_handles.reverse();
+>! collection_handles.get(0) == second_collection_handle;
+>! "COMPLETE";

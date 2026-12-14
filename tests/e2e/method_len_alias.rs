@@ -9,12 +9,12 @@ fn array_len_alias_works() {
                arr.push(7);\n\
                arr.push(8);\n\
                i: ok = 0;\n\
-               if (arr.len() == 2 && arr.size() == 2 && arr.count() == 2) then;\n\
+               if (arr.len() == 2 && arr.size() == 2 && arr.count() == 2) then\n\
                ok = 1;\n\
-               end;\n\
-               if (ok == 1) then;\n\
+               end\n\
+               if (ok == 1) then\n\
                >! \"LEN_ALIAS_OK\";\n\
-               end;\n";
+               end\n";
 
     let dir = std::env::temp_dir().join("xcx_len_alias_test");
     std::fs::create_dir_all(&dir).expect("create temp dir");
@@ -46,12 +46,12 @@ fn array_len_alias_works_no_jit() {
     let src = "array:i: arr;\n\
                arr.push(5);\n\
                i: ok = 0;\n\
-               if (arr.len() == 1) then;\n\
+               if (arr.len() == 1) then\n\
                ok = 1;\n\
-               end;\n\
-               if (ok == 1) then;\n\
+               end\n\
+               if (ok == 1) then\n\
                >! \"LEN_ALIAS_OK_NO_JIT\";\n\
-               end;\n";
+               end\n";
 
     let dir = std::env::temp_dir().join("xcx_len_alias_test");
     std::fs::create_dir_all(&dir).expect("create temp dir");

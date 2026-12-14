@@ -3,6 +3,6 @@
 //! wall-clock thresholds, so the guards hold on any hardware.
 
 #[path = "../common/mod.rs"]
-mod common;
+pub mod common;
 
 mod perf_guards;

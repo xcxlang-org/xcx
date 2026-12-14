@@ -1,0 +1,92 @@
+--- TEST: SUITE-59
+--- Area: Applications
+--- Priority: high
+--- Name: Minesweeper hint counting (cargo-test twin of programs/59_minesweeper.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: minesweeper hint counting — mine positions on a flat grid,
+--- per-cell neighbor counts with explicit bounds guards, perimeters of
+--- the grid and of mines. Deterministic, bounds-check heavy.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+i: w = 5;
+i: h = 4;
+array:i: mines {}
+mines.push(0);
+mines.push(7);
+mines.push(17);
+mines.push(18);
+
+func is_mine(i: idx -> b) {
+    i: k = 0;
+    while (k < mines.size()) do
+        if (mines.get(k) == idx) then
+            return true;
+        end
+        k = k + 1;
+    end
+    return false;
+}
+
+func neighbors(i: idx -> i) {
+    i: row = idx / w;
+    i: col = idx % w;
+    i: count = 0;
+    i: dr = 0 - 1;
+    while (dr <= 1) do
+        i: dc = 0 - 1;
+        while (dc <= 1) do
+            if (dr != 0 OR dc != 0) then
+                i: nr = row + dr;
+                i: nc = col + dc;
+                if (nr >= 0 AND nr < h AND nc >= 0 AND nc < w) then
+                    if (is_mine(nr * w + nc)) then
+                        count = count + 1;
+                    end
+                end
+            end
+            dc = dc + 1;
+        end
+        dr = dr + 1;
+    end
+    return count;
+}
+
+expect("corner next to mine", neighbors(1) == 2);
+expect("adjacent to 0", neighbors(1 * w + 1) == 2);
+expect("mine cell itself", neighbors(7) == 0);
+expect("between two mines", neighbors(16) == 1);
+expect("far corner empty", neighbors(19) == 1);
+expect("center away", neighbors(13) == 3);
+expect("cell 12", neighbors(12) == 3);
+expect("cell 2 sees mine below", neighbors(2) == 1);
+
+b: guard_ok = true;
+i: idx2 = 0;
+while (idx2 < w * h) do
+    i: n = neighbors(idx2);
+    if (n < 0 OR n > 8) then
+        guard_ok = false;
+    end
+    idx2 = idx2 + 1;
+end
+expect("all counts in range", guard_ok);
+expect("mine count total", mines.size() == 4);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-59 failed";
+end

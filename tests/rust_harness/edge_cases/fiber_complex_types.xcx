@@ -2,10 +2,10 @@
 
 --- 1. Array
 fiber yield_array(-> array:i) {
-    array:i: arr {10, 20, 30};
+    array:i: arr {10, 20, 30}
     yield arr;
     return {};
-};
+}
 
 fiber:array:i: fa = yield_array();
 array:i: res_arr = fa.next();
@@ -14,10 +14,10 @@ array:i: res_arr = fa.next();
 
 --- 2. Set
 fiber yield_set(-> set:N) {
-    set:N: s {1, 2, 3, 2, 1};
+    set:N: s {1, 2, 3, 2, 1}
     yield s;
     return {};
-};
+}
 
 fiber:set:N: fs = yield_set();
 set:N: res_set = fs.next();
@@ -29,10 +29,10 @@ fiber yield_map(-> map) {
     map: m {
         schema = [i <-> i]
         data = [1 :: 30, 2 :: 25]
-    };
+    }
     yield m;
     return m;
-};
+}
 
 fiber:map: fm = yield_map();
 map: res_map = fm.next();
@@ -43,7 +43,7 @@ fiber yield_date(-> date) {
     date: d = date("2024-12-25");
     yield d;
     return d;
-};
+}
 
 fiber:date: fd = yield_date();
 date: res_date = fd.next();
@@ -59,7 +59,7 @@ fiber yield_json(-> json) {
     >>>;
     yield j;
     return <<<{}>>>;
-};
+}
 
 fiber:json: fj = yield_json();
 json: res_json = fj.next();
@@ -72,10 +72,10 @@ fiber yield_table(-> table) {
     table: t {
         columns = [id::i @auto, name::s]
         rows = [("First"), ("Second")]
-    };
+    }
     yield t;
     return t;
-};
+}
 
 fiber:table: ft = yield_table();
 table: res_table = ft.next();

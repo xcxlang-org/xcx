@@ -1,0 +1,99 @@
+--- TEST: SUITE-57
+--- Area: Applications
+--- Priority: high
+--- Name: Run-length encoding (cargo-test twin of programs/57_run_length.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: run-length encoding and decoding — compress repeated
+--- characters into count-suffixed runs, expand back, boundary cases
+--- (single chars, multi-digit runs, repeat-free strings).
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+func rle_encode(s: text -> s) {
+    if (text.length == 0) then
+        return "";
+    end
+    s: out = "";
+    s: cur = text.slice(0, 1);
+    i: run = 1;
+    i: p = 1;
+    while (p < text.length) do
+        s: ch = text.slice(p, p + 1);
+        if (ch == cur) then
+            run = run + 1;
+        else
+            out = out + cur + s(run);
+            cur = ch;
+            run = 1;
+        end
+        p = p + 1;
+    end
+    out = out + cur + s(run);
+    return out;
+}
+
+s: digits10 = "0123456789";
+
+func rle_decode(s: enc -> s) {
+    s: out = "";
+    i: p = 0;
+    while (p < enc.length) do
+        s: ch = enc.slice(p, p + 1);
+        i: num_start = p + 1;
+        i: num_end = num_start;
+        --- No short-circuit in AND: the bounds guard and the digit test
+        --- are sequenced through a flag instead of one condition.
+        b: scanning = true;
+        while (scanning) do
+            if (num_end < enc.length) then
+                if (digits10.indexOf(enc.slice(num_end, num_end + 1)) >= 0) then
+                    num_end = num_end + 1;
+                else
+                    scanning = false;
+                end
+            else
+                scanning = false;
+            end
+        end
+        i: count = enc.slice(num_start, num_end).toInt();
+        i: k = 0;
+        while (k < count) do
+            out = out + ch;
+            k = k + 1;
+        end
+        p = num_end;
+    end
+    return out;
+}
+
+expect("encode AAABBC", rle_encode("AAABBC") == "A3B2C1");
+expect("decode A3B2C1", rle_decode("A3B2C1") == "AAABBC");
+expect("single char", rle_encode("W") == "W1");
+expect("long run", rle_encode("AAAAAAAAAA") == "A10");
+expect("decode A10", rle_decode("A10") == "AAAAAAAAAA");
+expect("no repeats", rle_encode("ABC") == "A1B1C1");
+expect("identity roundtrip", rle_decode(rle_encode("MISSISSIPPI")) == "MISSISSIPPI");
+
+--- A literal long input with real runs exercises multi-digit counts in
+--- both directions.
+s: big = "aaaaaaaaaabbbbbbbbbbccccccccccdddddddddd";
+expect("40-char roundtrip", rle_decode(rle_encode(big)) == big);
+expect("compression happened", rle_encode(big).length == 12);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-57 failed";
+end

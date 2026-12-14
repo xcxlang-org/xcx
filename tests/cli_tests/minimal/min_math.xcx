@@ -2,4 +2,4 @@
 const f: TAU = 6.283185307179586;
 func square(i: x -> i) {
     return x * x;
-};
+}

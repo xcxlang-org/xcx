@@ -1,0 +1,11 @@
+--- TEST: MIN-31
+--- Area: Smoke
+--- Priority: high
+--- Name: match — a match with no arms is rejected
+--- Runner: expect_compile_error
+--- Runner: expect_diagnostic = Expected 'when' to open the first match arm.
+--- The arm list starts with 'when'; an empty match must not compile
+
+i: x = 1;
+match x
+end

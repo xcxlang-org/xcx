@@ -1,0 +1,21 @@
+i: listen_port = env.get("XCX_TEST_PORT").toInt();
+i: worker_count = env.get("XCX_TEST_WORKERS").toInt();
+s: instance = env.get("XCX_TEST_INSTANCE");
+fiber health(json: request -> json) {
+    yield net.respond(200, instance);
+    return <<< {} >>>;
+}
+fiber hold_request(json: request -> json) {
+    while (store.exists("release.flag") == false) do
+        @wait 1;
+    end
+    yield net.respond(200, <<< {"released": true} >>>);
+    return <<< {} >>>;
+}
+serve: app {
+    host = "127.0.0.1",
+    port = listen_port,
+    workers = worker_count,
+    max_body = 16,
+    routes = ["GET /health" :: health, "GET /hold" :: hold_request, "POST /hold" :: hold_request]
+}

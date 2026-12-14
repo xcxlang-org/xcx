@@ -1,0 +1,61 @@
+--- TEST: SUITE-88
+--- Area: Applications
+--- Priority: high
+--- Name: Crypto hash/verify contract (cargo-test twin of programs/88_crypto_roundtrip.xcx)
+--- Note: exits nonzero via halt.error when any check fails
+
+--- GOAL: crypto module contract — argon2 and bcrypt hash/verify
+--- roundtrips (correct and wrong passwords), hash non-determinism
+--- (salted), token length arithmetic. No timing assumptions.
+
+i: checks = 0;
+i: failures = 0;
+func expect(s: name, b: ok) {
+    checks = checks + 1;
+    if (ok) then
+        >! "PASS: " + name;
+    else
+        failures = failures + 1;
+        >! "FAIL: " + name;
+    end
+}
+
+s: pw = "correct horse battery";
+
+s: h1 = crypto.hash(pw, "argon2");
+expect("argon2 hash non-empty", h1.length > 0);
+expect("argon2 verify ok", crypto.verify(pw, h1, "argon2"));
+expect("argon2 reject wrong", crypto.verify("wrong pw", h1, "argon2") == false);
+
+s: h2 = crypto.hash(pw, "bcrypt");
+expect("bcrypt hash non-empty", h2.length > 0);
+expect("bcrypt verify ok", crypto.verify(pw, h2, "bcrypt"));
+expect("bcrypt reject wrong", crypto.verify("trebuchet", h2, "bcrypt") == false);
+
+s: h3 = crypto.hash(pw, "argon2");
+expect("salted hashes differ", h1 != h3);
+expect("salted still verify", crypto.verify(pw, h3, "argon2"));
+
+s: tok = crypto.token(16);
+expect("token length 2x bytes", tok.length == 32);
+s: tok2 = crypto.token(32);
+expect("token length 64", tok2.length == 64);
+expect("tokens differ", tok != tok2);
+
+b: hex_only = true;
+i: p = 0;
+while (p < tok.length) do
+    s: ch = tok.slice(p, p + 1);
+    if ("0123456789abcdef".indexOf(ch) < 0) then
+        hex_only = false;
+    end
+    p = p + 1;
+end
+expect("token is hex", hex_only);
+
+if (failures == 0) then
+    >! "SUITE RESULT: PASS (" + s(checks) + " checks)";
+else
+    >! "SUITE RESULT: FAIL (" + s(failures) + " of " + s(checks) + " checks failed)";
+    halt.error >! "SUITE-88 failed";
+end
