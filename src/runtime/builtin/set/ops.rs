@@ -66,8 +66,6 @@ impl Executor {
                         unsafe { arr.dec_ref(); }
                     }
                 } else {
-                    // Duplicate insert: the set kept its own reference, so the
-                    // caller-transferred one has to be released.
                     unsafe { val.dec_ref(); }
                 }
                 let res = Value::from_bool(inserted);
@@ -119,9 +117,7 @@ impl Executor {
                 locals[dst as usize] = res;
             }
             _ => {
-                eprintln!("Method {:?} not supported for Set{}", kind, self.current_span_info(ip));
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                return OpResult::Halt;
+                return self.raise_runtime_error(format!("Method {:?} not supported for Set", kind), ip);
             }
         }
         OpResult::Continue
