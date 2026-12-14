@@ -6,6 +6,8 @@ use crate::vm::{VM, SharedContext, OpResult, Chunk, Value, OpCode, MethodKind};
 pub static SHUTDOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 pub const RECURSION_LIMIT: usize = 800;
 
+pub(crate) const NO_NATIVE_SPAN: usize = usize::MAX;
+
 pub struct Executor {
     pub vm: Arc<VM>,
     pub ctx: Arc<SharedContext>,
@@ -17,17 +19,19 @@ pub struct Executor {
     pub stack: Vec<Value>,
     pub stack_ptr: usize,
     pub call_depth: usize,
+    pub entry_call_depth: usize,
     pub in_fiber: bool,
     pub globals_raw: *mut Value,
     pub row_cache: std::collections::HashMap<usize, Vec<Value>>,
-    /// Lazily materialized constant-pool names, mirroring the row_cache
-    /// pattern. GetMember/SetMember/StrAppendMember, named/custom method
-    /// dispatch and SetName resolve the same constant index into a String
-    /// allocation on every execution; the resolved value is cached here once
-    /// per index. The constant pool is immutable after compilation, so a
-    /// cached name can never go stale.
     pub member_name_strings: std::collections::HashMap<u32, Arc<String>>,
     pub method_name_lists: std::collections::HashMap<u32, Option<Arc<Vec<String>>>>,
+    pub halt_state: Option<(u8, String)>,
+    pub halt_pending: i64,
+    pub halt_tallied: bool,
+    pub halt_exit_code: i64,
+    pub main_frame_bcp: usize,
+    pub(crate) jit_span_info: usize,
+    pub current_halt_pads: Arc<Vec<(u8, usize)>>,
 }
 
 impl Executor {
@@ -41,9 +45,22 @@ impl Executor {
 
 
         let stack_size = if vm.disable_jit.load(Ordering::Acquire) {
-            1024 * 64 // 64K values (1MB) for fast interpreter cache locality
+            1024 * 64
         } else {
-            1024 * 512 // 512K values (8MB) for deeper JIT execution frames
+            1024 * 512
+        };
+
+        let stack = {
+            let mut pool = vm.stack_pool.lock();
+            match pool.iter().position(|s| s.capacity() >= stack_size) {
+                Some(idx) => {
+                    let mut s = pool.swap_remove(idx);
+                    s.clear();
+                    s.resize(stack_size, Value::from_bool(false));
+                    s
+                }
+                None => vec![Value::from_bool(false); stack_size],
+            }
         };
 
         Self {
@@ -54,15 +71,117 @@ impl Executor {
             terminal_raw_enabled: false,
             fiber_next_ip: 0,
             current_bytecode_ptr: 0,
-            stack: vec![Value::from_bool(false); stack_size],
+            stack,
             stack_ptr: 0,
             call_depth: 0,
+            entry_call_depth: 0,
             in_fiber: false,
             globals_raw,
             row_cache: std::collections::HashMap::new(),
             member_name_strings: std::collections::HashMap::new(),
             method_name_lists: std::collections::HashMap::new(),
+            halt_state: None,
+            halt_pending: -1,
+            halt_tallied: false,
+            halt_exit_code: 1,
+            main_frame_bcp: 0,
+            jit_span_info: 0,
+            current_halt_pads: Arc::new(Vec::new()),
         }
+    }
+
+    #[inline]
+    pub fn halt_landing_offset(&self) -> Option<usize> {
+        let (level, _) = self.halt_state.as_ref()?;
+        let pads = self.current_halt_pads.as_ref();
+        pads.iter().find(|(l, _)| l == level).map(|(_, off)| *off)
+    }
+
+
+    pub fn consume_halt_pad(&mut self) {
+        let level = match self.halt_state.as_ref() {
+            Some((l, _)) => *l,
+            None => return,
+        };
+        let pads = self.current_halt_pads.as_ref();
+        if pads.iter().any(|(l, _)| *l == level) {
+            let filtered: Vec<(u8, usize)> =
+                pads.iter().copied().filter(|(l, _)| *l != level).collect();
+            self.current_halt_pads = Arc::new(filtered);
+            self.halt_pending = -1;
+        }
+    }
+
+
+    pub fn raise_runtime_error(&mut self, message: String, ip: usize) -> OpResult {
+        let printed = format!("{}{}", message, self.current_span_info(ip));
+        crate::runtime::builtin::io::eprint_buffered(&printed);
+        self.vm.error_count.fetch_add(1, Ordering::SeqCst);
+        self.halt_state = Some((crate::vm::opcode::chunk::HALT_LEVEL_ERROR, message));
+        self.halt_pending = crate::vm::opcode::chunk::HALT_LEVEL_ERROR as i64;
+        self.halt_tallied = true;
+        OpResult::Halt
+    }
+
+    pub fn raise_runtime_error_active(message: String) {
+        Self::raise_runtime_error_at_active(message, 0);
+    }
+
+    pub fn raise_runtime_error_at_active(message: String, ip: usize) {
+        let ptr = crate::vm::core::vm::active_executor();
+        if ptr.is_null() {
+            eprintln!("{}", message);
+            crate::vm::core::vm::increment_error_count();
+            return;
+        }
+        unsafe { (*ptr).raise_runtime_error(message, ip); }
+    }
+
+    pub fn ensure_halt_diagnosed(&mut self, message: String) {
+        if self.halt_state.is_none() {
+            self.raise_runtime_error(message, 0);
+        }
+    }
+
+
+    pub fn raise_runtime_fatal(&mut self, message: String, ip: usize) -> OpResult {
+        let printed = format!("{}{}", message, self.current_span_info(ip));
+        crate::runtime::builtin::io::eprint_buffered(&printed);
+        self.halt_state = Some((crate::vm::opcode::chunk::HALT_LEVEL_FATAL, message));
+        self.halt_pending = crate::vm::opcode::chunk::HALT_LEVEL_FATAL as i64;
+        OpResult::Halt
+    }
+
+    pub fn raise_runtime_fatal_active(message: String, ip: usize) {
+        let ptr = crate::vm::core::vm::active_executor();
+        if ptr.is_null() {
+            eprintln!("XCX Fatal: {}", message);
+            std::process::exit(1);
+        }
+        unsafe { (*ptr).raise_runtime_fatal(message, ip); }
+    }
+
+
+    pub fn raise_fatal_silent(&mut self, message: String, code: i64) {
+        let (message, code) = if (1..=255).contains(&code) {
+            (message, code)
+        } else {
+            (format!("Invalid halt exit code {code}: expected 1 through 255. {message}"), 1)
+        };
+        self.halt_state = Some((crate::vm::opcode::chunk::HALT_LEVEL_FATAL, message));
+        self.halt_pending = crate::vm::opcode::chunk::HALT_LEVEL_FATAL as i64;
+        self.halt_tallied = false;
+        self.halt_exit_code = code;
+        crate::vm::core::vm::bump_fatal_epoch();
+    }
+
+    pub fn raise_fatal_silent_active(message: String) {
+        let ptr = crate::vm::core::vm::active_executor();
+        if ptr.is_null() {
+            eprintln!("XCX Fatal: {}", message);
+            std::process::exit(1);
+        }
+        unsafe { (*ptr).raise_fatal_silent(message, 1); }
     }
 
     #[inline(always)]
@@ -75,6 +194,7 @@ impl Executor {
         old_stack_ptr: usize,
     ) -> OpResult {
         let _guard = crate::vm::core::vm::ActiveVmGuard::new(Arc::as_ptr(vm_arc) as *const crate::vm::VM);
+        let _exec_guard = crate::vm::core::vm::ActiveExecutorGuard::new(self as *mut Executor);
         let jit_fn: crate::jit::abi::MethodJitFunction = unsafe { std::mem::transmute(jit_ptr) };
 
         let globals_ptr = self.globals_raw;
@@ -89,16 +209,24 @@ impl Executor {
         self.current_spans = old_spans;
         self.stack_ptr = old_stack_ptr;
         self.call_depth -= 1;
+        self.jit_span_info = 0;
 
         if status == 1 {
             OpResult::Halt
         } else {
-            if out_val.is_ptr() { unsafe { out_val.inc_ref(); } }
             OpResult::Return(Some(out_val))
         }
     }
 
     pub fn current_span_info(&self, ip: usize) -> String {
+        match self.jit_span_info {
+            0 => {}
+            NO_NATIVE_SPAN => return String::new(),
+            address => {
+                let span = unsafe { &*(address as *const crate::error::Span) };
+                return format!(" [line: {}, col: {}]", span.line, span.col);
+            }
+        }
         if let Some(spans) = &self.current_spans {
             if ip > 0 && ip <= spans.len() {
                 let s = &spans[ip - 1];
@@ -108,10 +236,7 @@ impl Executor {
         "".to_string()
     }
 
-    /// Unsynchronized access to the fixed-size globals array. This mirrors the
-    /// JIT access model exactly: the Vec is allocated once in VM::new with a
-    /// fixed 65536 slots and is only ever indexed, never resized, so the raw
-    /// pointer cached in Executor::new stays valid for the executor's lifetime.
+
     #[inline(always)]
     pub(crate) unsafe fn get_global_raw(&self, idx: usize) -> Value {
         if idx >= 65536 {
@@ -120,9 +245,7 @@ impl Executor {
         unsafe { *self.globals_raw.add(idx) }
     }
 
-    /// Write side of `get_global_raw`, preserving the refcount discipline of
-    /// `VM::set_global` (increment the incoming pointer value, decrement the
-    /// displaced one) without taking the globals lock.
+
     #[inline(always)]
     pub(crate) unsafe fn set_global_raw(&mut self, idx: usize, val: Value) {
         if idx >= 65536 {
@@ -137,10 +260,6 @@ impl Executor {
         }
     }
 
-    /// Resolves a constant-pool index into its String form once, then serves
-    /// further lookups from the per-executor cache (same lifetime pattern as
-    /// row_cache). Returns an owned Arc so no borrow of the executor outlives
-    /// the call.
     #[inline]
     pub(crate) fn const_string(&mut self, idx: u32) -> Arc<String> {
         if let Some(s) = self.member_name_strings.get(&idx) {
@@ -151,8 +270,6 @@ impl Executor {
         s
     }
 
-    /// Cached `Option` form of a string-array constant used by named method
-    /// dispatch; `None` is cached too, so a non-array constant pays once.
     #[inline]
     pub(crate) fn const_name_list(&mut self, idx: u32) -> Option<Arc<Vec<String>>> {
         if let Some(v) = self.method_name_lists.get(&idx) {
@@ -215,12 +332,15 @@ impl Executor {
         func_idx: u32,
         vm_arc: &Arc<VM>,
     ) -> *mut std::ffi::c_void {
+        if chunk.is_fiber {
+            return std::ptr::null_mut();
+        }
         let mut jit_ptr = chunk.jit_ptr.load(Ordering::Acquire);
         if !vm_arc.disable_jit.load(Ordering::Acquire) && jit_ptr.is_null() {
             let count = chunk.call_count.fetch_add(1, Ordering::Relaxed) + 1;
             if count == vm_arc.jit_threshold as usize {
                 let mut jit = vm_arc.jit.lock();
-                let func_id_idx = chunk.bytecode.as_ptr() as usize;
+            let func_id_idx = chunk.id;
                 let func_name = chunk.name.clone();
                 match jit.compile_method(func_id_idx, func_idx, chunk, &self.ctx.constants, &self.ctx.functions, &func_name) {
                     Ok(ptr) => {
@@ -260,15 +380,23 @@ impl Executor {
         vm_arc: &Arc<VM>
     ) -> Option<Value> {
         let _guard = crate::vm::core::vm::ActiveVmGuard::new(Arc::as_ptr(vm_arc) as *const crate::vm::VM);
+        let _exec_guard = crate::vm::core::vm::ActiveExecutorGuard::new(self as *mut Executor);
         let (locals_start, old_spans, old_stack_ptr) = match self.prepare_frame(&chunk, params, vm_arc, "") {
             Ok(res) => res,
             Err(()) => return Some(Value::from_bool(false)),
         };
 
         let chunk_bytecode_ptr = chunk.bytecode.as_ptr() as usize;
+        let is_entry_frame = self.main_frame_bcp == 0;
+        if is_entry_frame {
+            self.main_frame_bcp = chunk_bytecode_ptr;
+        }
         let old_bytecode_ptr = std::mem::replace(&mut self.current_bytecode_ptr, chunk_bytecode_ptr);
 
         let jit_ptr = self.check_jit_warmup(&chunk, u32::MAX, vm_arc);
+        if is_entry_frame {
+            self.entry_call_depth = self.call_depth + usize::from(!jit_ptr.is_null());
+        }
 
         if !jit_ptr.is_null() {
             self.call_depth += 1;
@@ -285,7 +413,8 @@ impl Executor {
         let ores = {
             let lp = self.stack.as_mut_ptr();
             let locals = unsafe { std::slice::from_raw_parts_mut(lp.add(locals_start), chunk.max_locals) };
-            self.execute_bytecode_inner(&chunk.bytecode, &mut ip, locals, vm_arc)
+            let halt_pads = chunk.halt_pads.clone();
+            self.execute_bytecode_inner(&chunk.bytecode, &mut ip, locals, vm_arc, halt_pads)
         };
 
         let res = match ores {
@@ -303,18 +432,9 @@ impl Executor {
         chunk: Arc<Chunk>,
         args: &[Value],
         vm_arc: &Arc<VM>,
+        ip: usize,
     ) -> OpResult {
-        self.handle_call_inner(Some(func_idx), chunk, args, vm_arc, " in handle_call")
-    }
-
-    pub fn handle_call_no_jit(
-        &mut self,
-        chunk: Arc<Chunk>,
-        args: &[Value],
-        vm_arc: &Arc<VM>,
-    ) -> OpResult {
-        let _guard = crate::vm::core::vm::ActiveVmGuard::new(Arc::as_ptr(vm_arc) as *const crate::vm::VM);
-        self.handle_call_inner(None, chunk, args, vm_arc, " in handle_call_no_jit")
+        self.handle_call_inner(Some(func_idx), chunk, args, vm_arc, " in handle_call", ip)
     }
 
     fn handle_call_inner(
@@ -324,11 +444,13 @@ impl Executor {
         args: &[Value],
         vm_arc: &Arc<VM>,
         loc: &'static str,
+        ip: usize,
     ) -> OpResult {
         if self.call_depth >= RECURSION_LIMIT {
-            let err = format!("ERROR halt: Recursion limit exceeded ({} frames)\n", RECURSION_LIMIT);
-            crate::runtime::builtin::io::eprint_buffered(&err);
-            return OpResult::Halt;
+            return self.raise_runtime_error(
+                format!("ERROR halt: Recursion limit exceeded ({} frames)", RECURSION_LIMIT),
+                ip,
+            );
         }
         self.call_depth += 1;
 
@@ -357,7 +479,8 @@ impl Executor {
         let ores = {
             let lp = self.stack.as_mut_ptr();
             let locals = unsafe { std::slice::from_raw_parts_mut(lp.add(locals_start), chunk.max_locals) };
-            self.execute_bytecode_inner(&chunk.bytecode, &mut ip, locals, vm_arc)
+            let halt_pads = chunk.halt_pads.clone();
+            self.execute_bytecode_inner(&chunk.bytecode, &mut ip, locals, vm_arc, halt_pads)
         };
 
         self.cleanup_frame(locals_start, &chunk, old_spans, old_stack_ptr, old_bptr);
@@ -380,11 +503,44 @@ impl Executor {
         ip: &mut usize,
         locals: &mut [Value],
         vm_arc: &Arc<VM>,
+        halt_pads: Arc<Vec<(u8, usize)>>,
     ) -> OpResult {
-        // The shutdown flag lives on a shared cache line; polling it every
-        // instruction costs a load the CPU cannot cache across iterations.
-        // A 1 us granularity (1024 ops) is still far below human perception
-        // and below any meaningful Ctrl-C latency for scripts.
+        let saved_pads = std::mem::replace(&mut self.current_halt_pads, halt_pads);
+        let res = self.execute_bytecode_loop(bytecode, ip, locals, vm_arc);
+        self.current_halt_pads = saved_pads;
+        res
+    }
+
+    pub(crate) fn interpret_prepared_call(&mut self, chunk: &Chunk, locals_ptr: *mut Value) -> OpResult {
+        let size = std::mem::size_of::<Value>();
+        let byte_offset = (locals_ptr as usize).checked_sub(self.stack.as_ptr() as usize);
+        let Some(locals_start) = byte_offset.filter(|offset| offset % size == 0).map(|offset| offset / size)
+            .filter(|&start| start <= self.stack.len() && chunk.max_locals <= self.stack.len() - start)
+        else {
+            return self.raise_runtime_error("Invalid native call frame".to_owned(), 0);
+        };
+        let old_stack_ptr = self.stack_ptr;
+        self.stack_ptr = locals_start + chunk.max_locals;
+        let old_spans = self.current_spans.replace(chunk.spans.clone());
+        let old_bytecode_ptr = std::mem::replace(&mut self.current_bytecode_ptr, chunk.bytecode.as_ptr() as usize);
+        let old_jit_span = std::mem::take(&mut self.jit_span_info);
+        let vm = Arc::clone(&self.vm);
+        let locals = unsafe { std::slice::from_raw_parts_mut(locals_ptr, chunk.max_locals) };
+        locals[chunk.arity..].fill(Value::from_bool(false));
+        let mut ip = 0;
+        let result = self.execute_bytecode_inner(&chunk.bytecode, &mut ip, locals, &vm, chunk.halt_pads.clone());
+        self.cleanup_frame(locals_start, chunk, old_spans, old_stack_ptr, old_bytecode_ptr);
+        self.jit_span_info = old_jit_span;
+        result
+    }
+
+    fn execute_bytecode_loop(
+        &mut self,
+        bytecode: &[OpCode],
+        ip: &mut usize,
+        locals: &mut [Value],
+        vm_arc: &Arc<VM>,
+    ) -> OpResult {
         let mut shutdown_poll: u32 = 0;
         while *ip < bytecode.len() {
             shutdown_poll += 1;
@@ -397,8 +553,41 @@ impl Executor {
             let op = bytecode[current_ip];
             *ip += 1;
 
-            match self.execute_step(op, locals, vm_arc, ip) {
+            let res = match op {
+                OpCode::IncVarLoopNext { g_idx, reg, limit_reg, target } => {
+                    crate::vm::core::step::control::inc_var_loop_next(self, locals, ip, g_idx, reg, limit_reg, target)
+                }
+                OpCode::DecVarLoopPrev { g_idx, reg, limit_reg, target } => {
+                    crate::vm::core::step::control::dec_var_loop_prev(self, locals, ip, g_idx, reg, limit_reg, target)
+                }
+                OpCode::IncLocalLoopNext { inc_reg, reg, limit_reg, target } => {
+                    crate::vm::core::step::control::inc_local_loop_next(locals, ip, inc_reg, reg, limit_reg, target)
+                }
+                OpCode::DecLocalLoopPrev { dec_reg, reg, limit_reg, target } => {
+                    crate::vm::core::step::control::dec_local_loop_prev(locals, ip, dec_reg, reg, limit_reg, target)
+                }
+                _ => self.execute_step(op, locals, vm_arc, ip),
+            };
+            match res {
                 Some(OpResult::Continue) => {}
+                Some(OpResult::Halt) => {
+
+                    if self.halt_state.is_none() || self.halt_pending < 0 {
+                        self.halt_state = Some((
+                            crate::vm::opcode::chunk::HALT_LEVEL_ERROR,
+                            "runtime error".to_string(),
+                        ));
+                        self.halt_pending =
+                            crate::vm::opcode::chunk::HALT_LEVEL_ERROR as i64;
+                        self.halt_tallied = false;
+                    }
+                    if let Some(off) = self.halt_landing_offset() {
+                        self.consume_halt_pad();
+                        *ip = off;
+                        continue;
+                    }
+                    return OpResult::Halt;
+                }
                 Some(res) => return res,
                 None => {
                     eprintln!("Unhandled opcode at IP {}: {:?}", current_ip, op);
@@ -414,7 +603,7 @@ impl Executor {
         let kind_enum = match MethodKind::from_u8(kind) {
             Some(k) => k,
             None => {
-                eprintln!("R501: Invalid method kind index: {}", kind);
+                self.raise_runtime_error(format!("R501: Invalid method kind index: {}", kind), 0);
                 return Err(());
             }
         };
@@ -427,7 +616,10 @@ impl Executor {
 
         match result {
             OpResult::Continue => Ok(locals[0]),
-            _ => Err(()),
+            _ => {
+                self.ensure_halt_diagnosed("R502: method call aborted without a result".to_string());
+                Err(())
+            }
         }
     }
 
@@ -490,6 +682,11 @@ impl Drop for Executor {
                     unsafe { v.dec_ref(); }
                 }
             }
+        }
+        let mut pool = self.vm.stack_pool.lock();
+        if pool.len() < 16 {
+            let stack = std::mem::replace(&mut self.stack, Vec::new());
+            pool.push(stack);
         }
     }
 }
