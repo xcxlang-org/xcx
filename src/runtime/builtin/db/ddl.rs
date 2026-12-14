@@ -5,6 +5,7 @@ use crate::vm::Executor;
 use crate::vm::value::Value;
 use crate::vm::opcode::MethodKind;
 use crate::vm::object::{DatabaseObj, TableObj, VMColumn};
+use crate::vm::object::sql_filter::quote_identifier;
 
 impl Executor {
     pub fn handle_database_ddl(&mut self, dst: u8, db_rc: Arc<DatabaseObj>, name: String, ip: usize, locals: &mut [Value]) -> OpResult {
@@ -17,9 +18,9 @@ impl Executor {
             let conn_clone = db_rc.conn.clone();
             let mut cols = Vec::new();
             {
-                let conn_guard = conn_clone.lock();
-                let Some(conn) = conn_guard.as_ref() else {
-                    return OpResult::Continue;
+                let conn = match conn_clone.open() {
+                    Ok(connection) => connection,
+                    Err(error) => return self.raise_runtime_error(error, ip),
                 };
                 let sql = format!("PRAGMA table_info([{}])", name);
                 if let Ok(mut stmt) = conn.prepare(&sql) {
@@ -31,10 +32,7 @@ impl Executor {
                                 else if ctype.to_uppercase().contains("FLOAT") || ctype.to_uppercase().contains("REAL") { crate::frontend::ast::Type::Float }
                                 else if ctype.to_uppercase().contains("BOOL") { crate::frontend::ast::Type::Bool }
                                 else { crate::frontend::ast::Type::String };
-                        // SQLite column defaults cannot be recovered from PRAGMA
-                        // table_info, so tables loaded back from the database
-                        // carry no default and must not be re-synced.
-                        Ok(VMColumn { name: cname, ty, is_pk: is_pk != 0, is_auto: is_pk != 0 && ctype.to_uppercase().contains("INTEGER"), is_unique: false, default_sql: None, default_const: None, default_str: None })
+                        Ok(VMColumn { ty, is_pk: is_pk != 0, is_auto: is_pk != 0 && ctype.to_uppercase().contains("INTEGER"), ..VMColumn::untyped(cname) })
                     }) {
                         for r in rows { if let Ok(info) = r { cols.push(info); } }
                     }
@@ -54,9 +52,7 @@ impl Executor {
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = res;
             } else {
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                eprintln!("R401: Table not found in database: {}{}", name, self.current_span_info(ip));
-                return OpResult::Halt;
+                return self.raise_runtime_error(format!("R401: Table not found in database: {}", name), ip);
             }
         }
         OpResult::Continue
@@ -66,15 +62,13 @@ impl Executor {
         if args.is_empty() { return OpResult::Continue; }
         let table_val = &args[0];
         if !table_val.is_table() {
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            eprintln!("R405: Sync expects a Table object as first argument{}", self.current_span_info(ip));
-            return OpResult::Halt;
+            return self.raise_runtime_error("R405: Sync expects a Table object as first argument".to_string(), ip);
         }
         
         let table_rc = table_val.as_table();
         let mut table = table_rc.write();
         
-        let mut sql = format!("CREATE TABLE IF NOT EXISTS [{}] (", table.table_name);
+        let mut sql = format!("CREATE TABLE IF NOT EXISTS {} (", quote_identifier(&table.table_name));
         for (i, col) in table.columns.iter().enumerate() {
             if i > 0 { sql.push_str(", "); }
             let ty_str = match col.ty {
@@ -83,7 +77,7 @@ impl Executor {
                 crate::frontend::ast::Type::Bool => "INTEGER",
                 _ => "TEXT",
             };
-            sql.push_str(&format!("[{}] {}", col.name, ty_str));
+            sql.push_str(&format!("{} {}", quote_identifier(&col.name), ty_str));
             if col.is_pk {
                 sql.push_str(" PRIMARY KEY");
                 if col.is_auto && col.ty == crate::frontend::ast::Type::Int {
@@ -93,41 +87,59 @@ impl Executor {
             if col.is_unique {
                 sql.push_str(" UNIQUE");
             }
-            // A declared @default(v) must live in the SQL schema: inserts that
-            // omit the column rely on the database to fill it, and XCX-side
-            // omission rules (database.md, column omission) are defined in
-            // terms of that server-side DEFAULT.
+
             if let Some(d) = &col.default_sql {
                 sql.push_str(" DEFAULT ");
                 sql.push_str(d);
             }
+            if let Some((referenced_table, referenced_column)) = &col.foreign_key {
+                sql.push_str(&format!(" REFERENCES {}({})",
+                    quote_identifier(referenced_table), quote_identifier(referenced_column)));
+            }
         }
         sql.push(')');
 
-        let conn_guard = db_rc.conn.lock();
-        let Some(conn) = conn_guard.as_ref() else {
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            eprintln!("R401: database connection is closed{}", self.current_span_info(ip));
-            return OpResult::Halt;
+        let conn = match db_rc.conn.open() {
+            Ok(connection) => connection,
+            Err(error) => return self.raise_runtime_error(error, ip),
         };
         match conn.execute(&sql, []) {
             Ok(_) => {
+                for column in &table.columns {
+                    let Some((target, field)) = &column.foreign_key else { continue; };
+                    let declared = conn.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM pragma_foreign_key_list(?1)
+                            WHERE \"from\" = ?2 COLLATE NOCASE AND \"table\" = ?3 COLLATE NOCASE
+                              AND \"to\" = ?4 COLLATE NOCASE)",
+                        [&table.table_name, &column.name, target, field],
+                        |row| row.get::<_, bool>(0),
+                    );
+                    match declared {
+                        Ok(true) => {}
+                        Ok(false) => return self.raise_runtime_error(
+                            format!("R406: existing SQLite table {} lacks the foreign key on {}", table.table_name, column.name), ip),
+                        Err(error) => return self.raise_runtime_error(
+                            format!("R406: failed to verify SQLite foreign keys: {error}"), ip),
+                    }
+                }
                 table.sql_binding = Some(crate::vm::object::SqlBinding {
                     table_name: table.table_name.clone(),
                     db_conn: db_rc.conn.clone(),
                 });
                 let tbl_name = table.table_name.clone();
                 drop(table);
-                db_rc.tables.write().insert(tbl_name, table_val.clone());
-                
+                drop(conn);
+                unsafe { table_val.inc_ref(); }
+                if let Some(previous) = db_rc.tables.write().insert(tbl_name, *table_val) {
+                    unsafe { previous.dec_ref(); }
+                }
+
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = Value::from_bool(true);
                 OpResult::Continue
             }
             Err(e) => {
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                eprintln!("R406: Failed to sync table {}: {}{}", table.table_name, e, self.current_span_info(ip));
-                OpResult::Halt
+                return self.raise_runtime_error(format!("R406: Failed to sync table {}: {}", table.table_name, e), ip);
             }
         }
     }
@@ -139,16 +151,12 @@ impl Executor {
         } else if args[0].is_table() {
             args[0].as_table().read().table_name.clone()
         } else {
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            eprintln!("R407: Method {:?} expects a table name or table object{}", kind, self.current_span_info(ip));
-            return OpResult::Halt;
+            return self.raise_runtime_error(format!("R407: Method {:?} expects a table name or table object", kind), ip);
         };
 
-        let conn_guard = db_rc.conn.lock();
-        let Some(conn) = conn_guard.as_ref() else {
-            self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            eprintln!("R401: database connection is closed{}", self.current_span_info(ip));
-            return OpResult::Halt;
+        let conn = match db_rc.conn.open() {
+            Ok(connection) => connection,
+            Err(error) => return self.raise_runtime_error(error, ip),
         };
         match kind {
             MethodKind::Drop => {
@@ -160,16 +168,17 @@ impl Executor {
                         OpResult::Continue
                     }
                     Err(e) => {
-                        self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                        eprintln!("R408: Failed to drop table {}: {}{}", table_name, e, self.current_span_info(ip));
-                        OpResult::Halt
+                        return self.raise_runtime_error(format!("R408: Failed to drop table {}: {}", table_name, e), ip);
                     }
                 }
             }
             MethodKind::Has => {
                 let sql = "SELECT name FROM sqlite_master WHERE type='table' AND name=?";
                 let mut stmt = conn.prepare(sql).unwrap();
-                let exists = stmt.exists([&table_name]).unwrap_or(false);
+                let exists = match stmt.exists([&table_name]) {
+                    Ok(v) => v,
+                    Err(e) => return self.raise_runtime_error(format!("R413: db.has failed: {}", e), ip),
+                };
                 unsafe { locals[dst as usize].dec_ref(); }
                 locals[dst as usize] = Value::from_bool(exists);
                 OpResult::Continue
