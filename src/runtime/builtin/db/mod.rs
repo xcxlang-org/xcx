@@ -4,6 +4,7 @@ pub mod read;
 pub mod write;
 pub mod delete;
 pub mod transaction;
+pub(crate) mod parameters;
 
 use std::sync::Arc;
 
@@ -55,10 +56,8 @@ impl Executor {
             MethodKind::Close | MethodKind::IsOpen => {
                 self.handle_database_maintenance(dst, db_rc, kind, ip, locals)
             }
-            _ => { 
-                eprintln!("Method {:?} not supported for Database{}", kind, self.current_span_info(ip)); 
-                self.vm.error_count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-                OpResult::Halt 
+            _ => {
+                self.raise_runtime_error(format!("Method {:?} not supported for Database", kind), ip)
             }
         }
     }
