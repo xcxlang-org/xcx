@@ -209,6 +209,7 @@ mod unix {
         while Instant::now() < deadline {
             match connect(port) {
                 Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => return,
+                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => {},
                 Err(error) => panic!("unexpected listener probe failure: {error}"),
                 Ok(_) => {}
             }

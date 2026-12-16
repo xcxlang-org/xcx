@@ -31,6 +31,18 @@ impl Drop for TerminalCleanup {
 fn main() {
     let _cleanup = TerminalCleanup;
 
+    let arguments: Vec<_> = env::args_os().collect();
+    if arguments.get(1).is_some_and(|argument| argument == "deploy") {
+        match xcx::deploy::run(&arguments[2..]) {
+            Ok(report) => print!("{report}"),
+            Err(error) => {
+                eprintln!("{}", error.diagnostic());
+                std::process::exit(error.exit_code());
+            }
+        }
+        return;
+    }
+
     let cli = CliArgs::parse(env::args()).unwrap_or_else(|error| {
         eprintln!("Error: {error}");
         std::process::exit(1);
@@ -55,6 +67,8 @@ fn main() {
         println!("Tools:");
         println!("  xcx pax                Package manager for XCX projects");
         println!("  xcx doc <CODE>         Offline error code reference\n");
+        println!("  xcx deploy docker <file> --name <name>");
+        println!("                         Export a Docker Compose deployment bundle\n");
         println!("Use '--' before script arguments that would be read as execution options.");
         println!("Inside REPL, type !help for REPL commands.\n");
         println!("Website: xcxlang.com | Email: contact@xcxlang.com");

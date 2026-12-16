@@ -114,11 +114,6 @@ tool-specific exit behavior.
 
 ## Docker deployment
 
-The current executable has a confirmed
-[command-dispatch issue](../known_issues.md#docker-deployment-command).
-The deployment interface below is implemented in the deployment module but
-is not reached through `xcx deploy` in this build.
-
 ```sh
 xcx deploy docker app.xcx --name my-app --dry-run
 xcx deploy docker app.xcx --name my-app
@@ -127,6 +122,11 @@ xcx deploy docker app.xcx --name my-app
 Export a Docker Compose bundle to `deploy/docker`. `--dry-run` validates the
 inputs and destination without writing files. From the bundle directory,
 run `docker compose up -d --build` to build and start the application.
+
+Put `deploy` immediately after `xcx`. Deployment arguments are handled
+separately from file-execution options and preserve native file paths.
+Use `xcx deploy docker --help` for deployment help. Exporting does not require
+a local Docker daemon; building and starting the bundle do.
 
 See [Docker deployment](../deployment/docker/README.md) for application
 requirements and examples, [options and limits](../deployment/export/options-and-limits.md)

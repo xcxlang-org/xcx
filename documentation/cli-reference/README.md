@@ -28,8 +28,8 @@ xcx "my project/main.xcx"
 Executable options can precede `pax` or `doc`. All arguments after the tool
 name belong to that tool, which has its own argument handling and exit codes.
 
-See the [deployment command issue](../known_issues.md#docker-deployment-command)
-before using `xcx deploy docker` with the current executable.
+Put `deploy` immediately after `xcx` to use the Docker deployment command.
+Its options and exit codes belong to the deployment interface.
 
 ## Global options
 

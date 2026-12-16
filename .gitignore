@@ -4,6 +4,7 @@
 /bugs/
 /test_output/
 /lib_backup/
+/lib/*/pax-*.zip
 *.db
 *.db-journal
 *.db-wal
