@@ -8,7 +8,7 @@ current executable and its terminal commands.
 
 ```text
 xcx
-xcx <file.xcx> [options]
+xcx [options] <file.xcx> [options] [--] [arguments...]
 xcx pax <command> [arguments]
 xcx doc <CODE>
 xcx doc list
@@ -25,8 +25,11 @@ Quote a file path containing spaces:
 xcx "my project/main.xcx"
 ```
 
-Put `pax` or `doc` immediately after `xcx`. Each bundled tool has its own
-argument handling and exit codes.
+Executable options can precede `pax` or `doc`. All arguments after the tool
+name belong to that tool, which has its own argument handling and exit codes.
+
+See the [deployment command issue](../known_issues.md#docker-deployment-command)
+before using `xcx deploy docker` with the current executable.
 
 ## Global options
 

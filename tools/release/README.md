@@ -9,7 +9,6 @@ Release publication is a separate maintainer action.
 | --- | --- | --- |
 | [Test XCX](../../.github/workflows/tests.yml) | Manual | Complete release tests on Windows x86-64, Linux x86-64/ARM64 and macOS ARM64; optional FreeBSD tests |
 | [Build XCX distribution](../../.github/workflows/ci.yml) | Manual | Native installers/binaries on Windows x86-64, Linux x86-64/ARM64 and macOS ARM64; collect checksums and combined ZIP |
-| [macOS HTTP transport deadlines](../../.github/workflows/macos-http-deadlines.yml) | Manual | Run `http_transport_deadlines` on macOS ARM64 and record test output in the job log |
 | [Docker runtime packages](../../.github/workflows/check-docker-runtime.yml) | Manual or selected in Build XCX distribution | Build/export/import and qualify both native Linux runtime images |
 | [Experimental FreeBSD package](../../.github/workflows/build-freebsd.yml) | Manual or called by the test/distribution workflow | FreeBSD release tests with `tests_only`, or installer and standalone binary |
 
@@ -31,10 +30,6 @@ automatically enforce a previous passing test run.
 Select Docker and FreeBSD in the distribution workflow if their packages are needed. A failed selected job
 prevents collection. Standalone Docker and FreeBSD runs upload platform assets.
 Collection downloads assets from the same CI run only.
-
-Use **Actions > macOS HTTP transport deadlines > Run workflow** to check the
-HTTP timeout contract on a single runner. The job uses the same pinned Rust
-toolchain and release flags as the full macOS job.
 
 Rust 1.93.1 and `Cargo.lock` are used for the four native jobs; FreeBSD uses
 the VM's package-manager Rust. Every Cargo build/test uses `--release --locked`.

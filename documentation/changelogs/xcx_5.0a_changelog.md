@@ -1,7 +1,7 @@
 # XCX 5.0a - Changelog (4.4.1 to 5.0a)
 **Type: RELEASE**
 
-**Released December 16, 2026.**
+**Released December 17, 2026.**
 
 The `a` is the first letter in the release sequence, not an alpha label.
 See the [versioning scheme](../../VERSIONING.md#letter-scheme-current).

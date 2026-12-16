@@ -14,7 +14,7 @@
 XCX is a statically typed language for backend services and command-line tools.
 It includes HTTP, SQLite, JSON, SMTP, cryptography, file I/O and cooperative fibers.
 
-**XCX 5.0a is the current release (December 16, 2026).**
+**XCX 5.0a is the current release (December 17, 2026).**
 The `a` is the first letter in the release sequence, not an alpha label.
 See the [versioning scheme](VERSIONING.md#letter-scheme-current).
 Follow the [4.4.1 to 5.0a migration guide](documentation/migration_4_4_1_to_5_0a.md)

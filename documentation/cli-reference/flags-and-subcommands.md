@@ -21,10 +21,11 @@ xcx --help
 
 Print executable usage and exit successfully. Aliases: `-h`, `help`.
 
-For ordinary file invocations, help and version are recognized anywhere
-in the argument list, before opening the file or initializing runtime
-shutdown handling. Help takes precedence if both are supplied. These global
-checks do not replace the bundled tools' own help handling.
+Help and version are executable options only before the file or tool name.
+After a file name, `--help` and `--version` are script arguments. With valid
+option values, help takes precedence if both executable options are supplied;
+it exits before opening a file or initializing runtime shutdown handling.
+Arguments after `pax` or `doc` use that tool's own help handling.
 
 ## Disable JIT
 
@@ -64,13 +65,15 @@ JIT explicitly uses `--no-jit`.
 xcx app.xcx --check
 ```
 
-`--check` reads and expands source, then validates syntax and types without
-compiling executable bytecode or running the application. Successful
-validation exits `0`; source or input failures exit `1`.
+`--check` reads and expands source, validates syntax and types, and checks
+that the program compiles, including function size limits. It does not
+execute the application. Successful validation exits `0`; source or input
+failures exit `1`.
 
-The option applies to file invocations, not PAX/doc command dispatch. Source
-files must be readable and includes must resolve. If both `--check` and
-`--bytecode` are supplied, `--check` takes precedence.
+Source files must be readable and includes must resolve. If both `--check`
+and `--bytecode` are supplied, `--check` takes precedence. Placing `--check`
+before `pax` or `doc` validates the bundled tool's source instead of running
+its command; placing it after the tool name passes it to the tool.
 
 ## Bytecode output
 
@@ -80,8 +83,8 @@ xcx app.xcx --bytecode
 
 `--bytecode` compiles source, prints its constants and bytecode, then exits
 without running the application. Successful output exits `0`; source or
-input failures exit `1`. This option applies to file invocations, not PAX/doc
-command dispatch.
+input failures exit `1`. Place this option before `pax` or `doc` to inspect
+the bundled tool's bytecode instead of running its command.
 
 The output is a diagnostic representation. It may contain source constant
 values and native pointer values; it is not a portable executable or stable
@@ -93,8 +96,8 @@ serialization format.
 xcx pax <command> [arguments]
 ```
 
-Run the bundled PAX project and package manager. Put `pax` immediately after
-`xcx`. PAX owns its subcommands, arguments and command-specific exit codes.
+Run the bundled PAX project and package manager. Executable options can precede
+`pax`; PAX owns all subsequent arguments and command-specific exit codes.
 See the [PAX manual](../tooling/pax_manual.md) for the complete command reference.
 
 ## Offline diagnostic reference
@@ -105,11 +108,16 @@ xcx doc list
 ```
 
 Look up a diagnostic code or list the available entries using the bundled
-offline tool. Put `doc` immediately after `xcx`. See the
+offline tool. Executable options can precede `doc`. See the
 [Explainer manual](../tooling/explainer.md) for code categories, arguments and
 tool-specific exit behavior.
 
 ## Docker deployment
+
+The current executable has a confirmed
+[command-dispatch issue](../known_issues.md#docker-deployment-command).
+The deployment interface below is implemented in the deployment module but
+is not reached through `xcx deploy` in this build.
 
 ```sh
 xcx deploy docker app.xcx --name my-app --dry-run
@@ -138,9 +146,25 @@ XCX also supports its legacy pipe-separated argument form:
 xcx app.xcx "--no-jit | --bytecode"
 ```
 
-Quote this form so the shell passes it as an argument. An unquoted `|` is
-a shell pipeline. XCX splits arguments containing `|`, so that character
-cannot be preserved inside an argument or file path by shell quoting.
+Quote this form so the shell passes it as one argument. An unquoted `|` is
+a shell pipeline. XCX treats the form as options only when every part is a
+recognized executable option at that position. Other arguments retain `|`.
+
+## Script arguments
+
+Executable options are accepted before the file name and immediately after
+it, until the first script argument. Remaining arguments are passed unchanged
+to the program through `env.args()`, without the consumed executable options.
+
+Use `--` to end option parsing explicitly:
+
+```sh
+xcx --no-inline app.xcx -- --no-jit --version "a|b"
+```
+
+Here `--no-inline` configures XCX; the three arguments after `--` belong to
+the script. Tool commands consume their complete argument list after `pax`
+or `doc`; place executable options before the tool name.
 
 ## Runtime environment
 
