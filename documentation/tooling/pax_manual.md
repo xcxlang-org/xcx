@@ -20,7 +20,7 @@ main = "src/main.xcx"
 files = ["src/main.xcx"]
 
 [dependencies]
-mathlib = "4.4.1"
+mathlib = "5.0.0"
 otherlib = "*"
 ghlib = "github:example-org/ghlib@1.2.0"
 ```
@@ -37,7 +37,7 @@ Use a lowercase package name and a semantic version. The default entry point is 
 
 ## Installation and lockfile
 
-`xcx pax add mathlib@4.4.1` installs the package and records the exact requirement in `project.toml`. `xcx pax add github:owner/repo@1.2.3` installs the first ZIP asset in that GitHub release. Use `xcx pax install` to install all declared dependencies.
+`xcx pax add mathlib@5.0.0` installs the package and records the exact requirement in `project.toml`. `xcx pax add github:owner/repo@1.2.3` installs the first ZIP asset in that GitHub release. Use `xcx pax install` to install all declared dependencies.
 
 PAX installs each package under `lib/<name>/`. It uses a package's `files` list when present and otherwise omits common non-runtime files. `xcx pax clone` copies the full package to `./<name>/`.
 

@@ -1,0 +1,11 @@
+[package]
+name = "explainer"
+version = "1.4.0"
+author = "xcx-official"
+description = "XCX compiler error code explainer"
+repository = "xcx/expaliner"
+main = "explainer.xcx"
+tags = ["tools", "diagnostics", "compiler", "errors"]
+files = ["explainer.xcx", "src/errors.xcx", "src/lookup.xcx", "src/format.xcx", "README.md", "tests/registry.xcx", "tests/current_diagnostics.xcx"]
+
+[dependencies]

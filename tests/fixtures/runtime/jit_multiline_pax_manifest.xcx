@@ -1,0 +1,10 @@
+include "../../../lib/pax/src/manifest/manifest.xcx";
+
+s: manifest_text = "[package]\nname = \"example\"\nversion = \"1.0.0\"\nmain = \"src/main.xcx\"\nfiles = [\n    \"src/main.xcx\",\n    \"README.md\",\n]\n\n[dependencies]\n";
+json: parsed_manifest = paxReadManifest(manifest_text, "project.toml", 2);
+json: package = parsed_manifest.get("package");
+json: files = package.get("files");
+if (files.size() != 2 OR files.get("0") != "src/main.xcx" OR files.get("1") != "README.md") then
+    halt.fatal >! "Multiline manifest contents changed.";
+end
+>! "Multiline manifest preserved.";

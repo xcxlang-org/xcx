@@ -14,8 +14,10 @@
 XCX is a statically typed language for backend services and command-line tools.
 It includes HTTP, SQLite, JSON, SMTP, cryptography, file I/O and cooperative fibers.
 
-**XCX 5.0a is scheduled for December 10, 2026.** The latest published version
-is 4.4.1. Follow the [4.4.1 to 5.0a migration guide](documentation/migration_4_4_1_to_5_0a.md)
+**XCX 5.0a is the current release (December 16, 2026).**
+The `a` is the first letter in the release sequence, not an alpha label.
+See the [versioning scheme](VERSIONING.md#letter-scheme-current).
+Follow the [4.4.1 to 5.0a migration guide](documentation/migration_4_4_1_to_5_0a.md)
 before upgrading an existing project.
 
 ## Getting started
@@ -157,7 +159,7 @@ and `xcx pax install` to install the declared project dependencies.
 
 ## Building from source
 
-Requires **Rust 1.85+** (the crate uses edition 2024).
+Requires **Rust 1.91+** (the crate uses edition 2024).
 
 ```bash
 git clone https://github.com/xcxlang-org/xcx
@@ -191,7 +193,7 @@ code --install-extension xcx-vscode-1.0.0.vsix
 - [CLI and interactive shell](documentation/cli-reference/README.md)
 - [Docker and application export](documentation/deployment/README.md)
 - [PAX package manager](documentation/tooling/pax_manual.md)
-- [Offline error reference](documentation/tooling/doc_manual.md)
+- [Offline error reference](documentation/tooling/explainer.md)
 - [Changes by release](documentation/changelogs/README.md)
 
 ### Language

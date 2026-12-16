@@ -19,6 +19,10 @@ Upgrading an existing project? See [Migrate from XCX 4.4.1 to 5.0a](migration_4_
 
 ## Language reference
 
+Unless a section explicitly states an execution-specific limitation, these
+language rules apply both with the JIT enabled and with `--no-jit`.
+See [Known issues](known_issues.md) for confirmed defects affecting valid programs.
+
 - [Syntax Basics](language/syntax.md): Comments, identifiers, and blocks.
 - [Variables & Constants](language/variables.md): Declarations, reassignment, and shadowing.
 - [Data Types](language/types.md): Simple types, complex types, and casting.
@@ -57,7 +61,7 @@ Technical descriptions of the XCX frontend, compiler, JIT and VM.
 Guides for the XCX ecosystem tools.
 
 - [PAX Manual](tooling/pax_manual.md): Package management and project structure.
-- [DOC Tool Manual](tooling/doc_manual.md): Offline error code reference utility.
+- [Explainer](tooling/explainer.md): Offline error code reference utility.
 - [Release Verification](tooling/release_verification.md): Signed checksums for distributed XCX artifacts, separate from application deployment.
 
 ---

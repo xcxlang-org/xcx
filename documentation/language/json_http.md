@@ -56,8 +56,10 @@ preserves the precision of the same decimal written as a float literal.
 > `on halt.error` arm. Without recovery it fails the script or ends the
 > HTTP request with 500; the server remains available.
 
-> [!NOTE]
-> **No nesting-depth limit**: `json.parse()` accepts arbitrarily deep nesting; the practical ceiling is available memory. Only malformed content triggers R305.
+`json.parse()` has no fixed nesting-depth check. Parsing and processing deeply
+nested values still consume stack and heap memory. The command-line executor
+uses a 64 MiB stack; nesting is not unlimited, and exhausting the stack is
+not a recoverable `R305` parsing error.
 
 ### Mutability Pattern
 
@@ -485,7 +487,7 @@ The actual resource response must also include its explicit allowed-origin
 header. Request `Origin` values are not reflected automatically. CORS
 headers control browser access and do not replace request authentication.
 
-### Concurrent Requests
+### Outbound Calls and Fibers
 
 Each outbound call waits for its result on the calling VM execution thread.
 In this example, advancing `f1` completes its request before `f2` starts

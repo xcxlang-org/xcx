@@ -106,7 +106,7 @@ xcx doc list
 
 Look up a diagnostic code or list the available entries using the bundled
 offline tool. Put `doc` immediately after `xcx`. See the
-[Doc manual](../tooling/doc_manual.md) for code categories, arguments and
+[Explainer manual](../tooling/explainer.md) for code categories, arguments and
 tool-specific exit behavior.
 
 ## Docker deployment

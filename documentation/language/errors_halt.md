@@ -27,6 +27,7 @@ fiber create_user(json: req -> json) {
 
     yield app.insert(users, name = name);
     yield net.respond(201, <<< {"ok": true} >>>);
+    return <<< {} >>>;
 
 on halt.error as e;
     >! "insert failed: " + e;
@@ -73,12 +74,11 @@ Ordinary function calls do not recover an error implicitly. If a callee
 raises `halt.error`, its callers stop executing until a matching recovery
 arm is reached. The failed call supplies no default return value, and an
 assignment waiting for that result does not complete. This applies to
-explicit halts and built-in runtime failures, with the JIT enabled or
-disabled.
+explicit halts and built-in runtime failures.
 
 ### Which failures can be caught
 
-Every runtime failure listed in the error registry below (array bounds,
+Runtime errors listed in the registry below (array bounds,
 missing map keys, invalid string operations, JSON path errors, database
 errors, division by zero, the recursion limit, and so on) raises
 `halt.error` internally and can be caught by an `on halt.error` arm
@@ -86,6 +86,9 @@ exactly like a user-raised halt — the arm's `as e` binding receives the
 failure's message. A caught failure does not fail the process: the run
 continues and exits normally. An uncaught failure prints the message and
 terminates the script with a nonzero exit code.
+
+R442 is a warning alert rather than a recoverable error: `input.key()`
+outside raw mode returns an empty string and execution continues.
 
 ---
 
@@ -158,7 +161,7 @@ Rules:
 *   **S116** – Invalid date literal (a `date("...")` literal that does not match `YYYY-MM-DD` or the given format)
 *   **S117** – Halt code out of range (a `@code` integer literal outside `1`–`255`)
 *   **S118** – `@code` on a non-fatal halt (the modifier exists only on `halt.fatal`)
-*   **S119** – Function register capacity exceeded (generated locals and temporary values require more than 256 registers; split the function or reduce simultaneous values)
+*   **S119** – Function complexity limit exceeded (too many simultaneously live local values and intermediate results; split the function or reduce simultaneous values)
 *   **S208** – Yield used outside a fiber, except for supported script-level database calls
 *   **S209** – Invalid yield form for the fiber: a bare `yield;` in a typed fiber, or an ordinary value-yield in a void fiber
 *   **S210** – A typed fiber uses bare `return;` or can reach the end of its body without returning a value
@@ -184,10 +187,10 @@ Rules:
 *   **R411** – Invalid date string (a computed date string does not match the expected format; invalid literals are caught at compile time as [S116])
 *   **R412** – Hash failure (`crypto.hash` received an unknown algorithm or input it cannot process)
 *   **R413** – `db.has` failed (the existence check could not be executed against the database)
-*   **R414** – Table remove failed (the `DELETE` behind `remove()` could not be executed; nothing was deleted)
+*   **R414** – Invalid SQLite filter or failed removal (a required SQL predicate is missing or unsupported, or the `DELETE` behind `remove()` could not be executed)
 *   **R440** – Terminal mode error (failed to enable raw mode or restore normal mode)
 *   **R441** – Cursor out of bounds (`x` or `y` cursor coordinate outside `0..=32767`, or terminal positioning failure; physical window dimensions are not checked)
-*   **R442** – input.key() outside raw mode (invoked `input.key()` without first activating raw terminal mode)
+*   **R442** – Input outside raw mode (`input.key()`, including its `@wait` form, prints a warning alert and returns `""`; execution continues)
 *   **R443** – Failed to read input (hardware/stream error when reading input)
 *   **R501** – Invalid method kind index (invalid header for dynamic method call)
 *   **R502** – Method dispatch aborted (a method call aborted without a result — internal VM error, report it with the source file)
@@ -217,12 +220,12 @@ Certain invalid operations terminate through the halt system:
 - **Division by zero** (arithmetic) — `halt.error`, catchable.
 - **JSON Parse Failure**: Invalid string in `json.parse()` raises catchable `halt.error`.
 - **Rejected file paths** raise `halt.fatal`. An `on halt.fatal` arm can run for cleanup. See [file path rules](library_modules.md#store-file-io) for `store` and [fatal exit codes](#exit-code-modifier-code) for termination behavior.
-- **Recursion Depth**: Exceeding 800 frames triggers `halt.error`.
+- **Recursion Depth**: Exceeding 800 active call frames after inlining raises `halt.error`. See [Recursion](functions_fibers.md#recursion) for how inlining affects this limit.
 
 
 ## Offline Error Reference Tool (`xcx doc`)
 
-XCX includes an offline error reference utility located in `lib/doc/` which compiles to `xcx doc`. This tool allows you to search for error explanations and usage examples directly from your terminal.
+XCX includes Explainer in `lib/explainer/`. Run `xcx doc <CODE>` to read a diagnostic explanation and example, or `xcx doc list` to list the registered codes.
 
 ### Usage
 

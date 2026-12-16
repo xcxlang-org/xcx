@@ -1,8 +1,44 @@
 [package]
 name = "pax"
-version = "1.0a"
+version = "1.0.0"
 author = "xcx-official"
 description = "PAX package manager for XCX"
+repository = "xcx/pax"
 main = "src/pax.xcx"
+tags = ["tools", "packages", "registry", "cli"]
+files = [
+    "README.md",
+    "src/pax.xcx",
+    "src/config/config.xcx",
+    "src/manifest/manifest.xcx",
+    "src/manifest/toml.xcx",
+    "src/manifest/write.xcx",
+    "src/package/files.xcx",
+    "src/package/github.xcx",
+    "src/package/identity.xcx",
+    "src/package/install.xcx",
+    "src/package/legacy.xcx",
+    "src/package/pack.xcx",
+    "src/package/reference.xcx",
+    "src/package/resolve.xcx",
+    "src/package/resolved.xcx",
+    "src/parser/parser.xcx",
+    "src/project/dependencies.xcx",
+    "src/project/lock.xcx",
+    "src/project/project.xcx",
+    "src/registry/client.xcx",
+    "src/registry/download.xcx",
+    "src/registry/publish.xcx",
+    "src/registry/registry.xcx",
+    "src/test/test.xcx",
+    "src/tui/tui.xcx",
+    "src/ui/help.xcx",
+    "src/ui/ui.xcx",
+    "src/upgrade/upgrade.xcx",
+    "tests/lock_entry_presence.xcx",
+    "tests/parser_tests.xcx",
+    "tests/project_manifest.xcx",
+    "tests/smoke.xcx",
+]
 
 [dependencies]

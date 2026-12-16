@@ -1,0 +1,61 @@
+func verify_text(s: actual, s: expected) {
+    if (actual != expected) then
+        halt.fatal >! "Expected " + expected + ", got " + actual;
+    end
+}
+
+func append_after_branch(bool: take_branch -> s) {
+    s: text = "[";
+    if (take_branch) then
+        array:s: parts = text.split(",");
+    end
+    text = text + "tail";
+    return text;
+}
+
+func append_after_alternatives(i: selected -> s) {
+    s: text = "start";
+    if (selected == 0) then
+        array:s: first_parts = text.split(",");
+    elseif (selected == 1) then
+        text = "middle";
+        array:s: middle_parts = text.split(",");
+    else
+        text = "end";
+    end
+    text = text + "!";
+    return text;
+}
+
+func append_in_loop(-> s) {
+    s: text = "[";
+    i: index = 0;
+    while (index < 12) do
+        if (index % 2 == 0) then
+            array:s: loop_parts = text.split(",");
+        end
+        text = text + "x";
+        index = index + 1;
+    end
+    return text;
+}
+
+func retain_collection(bool: take_branch -> s) {
+    array:s: values = ["original"];
+    s: suffix = "tail";
+    if (take_branch) then
+        array:s: unused_parts = suffix.split(",");
+    end
+    values.push(suffix);
+    return values.get(0) + ":" + values.get(1);
+}
+
+verify_text(append_after_branch(false), "[tail");
+verify_text(append_after_branch(true), "[tail");
+verify_text(append_after_alternatives(0), "start!");
+verify_text(append_after_alternatives(1), "middle!");
+verify_text(append_after_alternatives(2), "end!");
+verify_text(append_in_loop(), "[xxxxxxxxxxxx");
+verify_text(retain_collection(false), "original:tail");
+verify_text(retain_collection(true), "original:tail");
+>! "Branch-local values preserved.";

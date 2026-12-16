@@ -89,9 +89,6 @@ created. Copies retain the declaration identity and share its hourly
 allowance; repeatedly executing one declaration does not create a new
 allowance. Functions returning `mail` must return a handle on every path.
 
-If a declaration triggers `S119`, split the enclosing function or reduce
-the number of values it keeps live at once.
-
 Configuration expressions are evaluated in source order. For `user` and
 `pass`, only the argument naming the environment variable is evaluated at
 declaration time. The outer `env.get(...)` lookup is deferred until a real
@@ -373,7 +370,6 @@ Sending through XCX does not configure these domain policies automatically.
 | Code | Meaning |
 |---|---|
 | `S103` | Statically known configuration field type mismatch |
-| `S119` | Enclosing function exceeds compiler register capacity |
 | `S501` | Supplied credentials do not use permitted `env.get(...)` bindings |
 | `S502` | A literal recipient is outside a statically known allowlist |
 | `S503` | Neither `text` nor `html` is supplied |

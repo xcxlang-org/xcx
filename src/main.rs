@@ -100,7 +100,7 @@ fn main() {
         {
             args.push("--help".to_owned());
         }
-        let rel_path = if first_arg == "pax" { "lib/pax/src/pax.xcx" } else { "lib/doc/doc.xcx" };
+        let rel_path = if first_arg == "pax" { "lib/pax/src/pax.xcx" } else { "lib/explainer/explainer.xcx" };
         let mut resolved_path = rel_path.to_string();
         
         if !Path::new(&resolved_path).exists() {
@@ -118,8 +118,8 @@ fn main() {
         }
  
         if !Path::new(&resolved_path).exists() {
-            let tool_name = if first_arg == "pax" { "PAX manager" } else { "DOC tool" };
-            let install_dir = if first_arg == "pax" { "lib/pax/src directory" } else { "lib/doc directory" };
+            let tool_name = if first_arg == "pax" { "PAX manager" } else { "Explainer" };
+            let install_dir = if first_arg == "pax" { "lib/pax/src directory" } else { "lib/explainer directory" };
             eprintln!("{} not found at {}. Please ensure it is installed in the {}.", tool_name, resolved_path, install_dir);
             return;
         }

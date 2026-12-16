@@ -296,9 +296,6 @@ users.add(name = "Alice", age = 25, phone = "", role = "user");
 
 Positional calls remain valid. Mixing rules, namespace separation and the compile-time error cases are specified in the [Database Documentation](database.md).
 
-Variadic table calls accept the arguments allowed by the schema, subject to
-the compiler's register capacity.
-
 ### Filtering (where)
 
 ```xcx

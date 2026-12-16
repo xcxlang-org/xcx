@@ -24,7 +24,7 @@ xcx src/main.xcx
 - `xcx --no-jit <file>` runs through the interpreter. Use it to compare
   behavior with the default 5.0a execution mode.
 - `xcx doc <CODE>` explains a diagnostic code, and `xcx doc list` lists the
-  available codes. See the [offline error reference](tooling/doc_manual.md).
+  available codes. See the [offline error reference](tooling/explainer.md).
 
 ## 1. Block semicolons (`S112`)
 

@@ -1,7 +1,0 @@
-[package]
-files = ["src/main.xcx"]
-main = "src/main.xcx"
-name = "new"
-version = "0.1.0"
-
-[dependencies]

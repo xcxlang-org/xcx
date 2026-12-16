@@ -2,7 +2,7 @@ include "../config/config.xcx";
 include "../package/install.xcx";
 
 --- Self-upgrade of the XCX installation: the `xcx` binary from GitHub
---- releases, tool packages (pax, mathlib, doc) from the PAX registry.
+--- releases, tool packages (pax, mathlib, explainer) from the PAX registry.
 --- Install-layout helpers (getInstallDir, detectOS, getLocalXcxVersion)
 --- live in config/ — this module holds only upgrade logic.
 
@@ -128,7 +128,7 @@ func upgradeTools(s: installDir) {
     >! "Upgrading tools to latest from PAX registry...";
     fetchPackageInto("pax", false, root);
     fetchPackageInto("mathlib", false, root);
-    fetchPackageInto("doc", false, root);
+    fetchPackageInto("explainer", false, root);
 }
 
 func paxUpgrade(array:s: args) {

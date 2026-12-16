@@ -121,7 +121,7 @@ Source: "{#BinaryPath}";                         DestDir: "{app}\bin"; Flags: ig
 Source: "{#LibraryPath}\pax\*";                  DestDir: "{app}\lib\pax"; Excludes: "\new,\new\*,\src\demo,\src\demo\*"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: pax
 Source: "{#LibraryPath}\mathlib\*";              DestDir: "{app}\lib\mathlib"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: math
 Source: "{#LibraryPath}\VERSION";                DestDir: "{app}\lib"; Flags: ignoreversion; Components: core
-Source: "{#LibraryPath}\doc\*";                  DestDir: "{app}\lib\doc"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: doc
+Source: "{#LibraryPath}\explainer\*";            DestDir: "{app}\lib\explainer"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: doc
 Source: "{#SourcePath}\resources\icons\xcx.ico"; DestDir: "{app}";     Flags: ignoreversion; Components: core
 Source: "{#SourcePath}\resources\LICENSE.txt";   DestDir: "{app}";     Flags: ignoreversion; Components: core
 Source: "{#SourcePath}\resources\README.txt";    DestDir: "{app}";     Flags: ignoreversion; Components: core

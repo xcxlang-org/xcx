@@ -1,0 +1,41 @@
+include "../src/errors.xcx";
+include "../src/lookup.xcx";
+
+func require_registry(b: condition, s: message) {
+    if (NOT condition) then
+        halt.fatal @code 5 >! message;
+    end
+}
+
+array:s: expected_codes {
+    "D401",
+    "S101", "S102", "S103", "S104", "S105", "S106", "S107", "S108",
+    "S109", "S110", "S111", "S112", "S113", "S114", "S115", "S116",
+    "S117", "S118", "S119", "S208", "S209", "S210", "S211", "S212",
+    "S301", "S302", "S401", "S501", "S502", "S503", "S504", "S505",
+    "R103", "R303", "R305", "R306", "R307", "R308", "R401", "R403",
+    "R404", "R405", "R406", "R407", "R408", "R409", "R410", "R411",
+    "R412", "R413", "R414", "R440", "R441", "R442", "R443", "R501",
+    "R502", "R601", "R602", "R603", "R604", "R605", "R606", "R607",
+    "R608", "R609", "R610", "R611", "R612"
+}
+
+map:s<->s: registry = buildRegistry();
+require_registry(registry.size() == expected_codes.size(), "Unexpected diagnostic count");
+for diagnostic_code in expected_codes do
+    require_registry(registry.contains(diagnostic_code), "Missing diagnostic " + diagnostic_code);
+    s: packed_entry = registry.get(diagnostic_code);
+    array:s: entry_fields = packed_entry.split("|");
+    require_registry(entry_fields.size() == 5, diagnostic_code + " must have five fields");
+    require_registry(entry_fields.get(0) == diagnostic_code, "Mismatched diagnostic code");
+    for entry_field in entry_fields do
+        require_registry(entry_field.trim() != "", diagnostic_code + " contains an empty field");
+    end
+    json: parsed_entry = parseEntry(packed_entry);
+    require_registry(parsed_entry.get("code") == diagnostic_code, "Parsed diagnostic code changed");
+    require_registry(parsed_entry.get("title") == entry_fields.get(1), "Parsed title changed");
+    require_registry(parsed_entry.get("series") == entry_fields.get(2), "Parsed series changed");
+    require_registry(parsed_entry.get("explanation") == entry_fields.get(3), "Parsed explanation changed");
+    require_registry(parsed_entry.get("example") == entry_fields.get(4), "Parsed example changed");
+end
+>! "All diagnostic registry checks passed.";

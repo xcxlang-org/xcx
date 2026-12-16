@@ -296,7 +296,8 @@ pub(crate) fn include_candidates(spelling: &str, current_dir: &Path, include_pat
     let redirects = [
         ("math.xcx", "mathlib/src/math.xcx"),
         ("pax.xcx", "pax/src/pax.xcx"),
-        ("doc.xcx", "doc/doc.xcx"),
+        ("doc.xcx", "explainer/explainer.xcx"),
+        ("explainer.xcx", "explainer/explainer.xcx"),
     ];
     for (name, destination) in redirects {
         if spelling == name || spelling.ends_with(&format!("/{name}")) || spelling.ends_with(&format!("\\{name}")) {

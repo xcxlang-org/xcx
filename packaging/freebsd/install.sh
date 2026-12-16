@@ -84,8 +84,8 @@ fi
 if [ "$INSTALL_MATH" = true ] && [ -d "$SCRIPT_DIR/lib/mathlib" ]; then
     cp -r "$SCRIPT_DIR/lib/mathlib" "$INSTALL_LIB_DIR/"
 fi
-if [ "$INSTALL_DOC" = true ] && [ -d "$SCRIPT_DIR/lib/doc" ]; then
-    cp -r "$SCRIPT_DIR/lib/doc" "$INSTALL_LIB_DIR/"
+if [ "$INSTALL_DOC" = true ] && [ -d "$SCRIPT_DIR/lib/explainer" ]; then
+    cp -r "$SCRIPT_DIR/lib/explainer" "$INSTALL_LIB_DIR/"
 fi
 if [ -d "$SCRIPT_DIR/resources" ]; then
     cp "$SCRIPT_DIR/resources/LICENSE.txt" "$INSTALL_DIR/" 2>/dev/null || true

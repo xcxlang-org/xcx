@@ -8,6 +8,6 @@
 !lib/pax/src/**
 lib/pax/src/demo
 lib/pax/src/demo/**
-!lib/doc/doc.xcx
-!lib/doc/src/**
+!lib/explainer/explainer.xcx
+!lib/explainer/src/**
 !packaging/windows/resources/LICENSE.txt

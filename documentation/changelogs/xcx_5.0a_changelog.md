@@ -1,5 +1,10 @@
 # XCX 5.0a - Changelog (4.4.1 to 5.0a)
-**Type: IN DEVELOPMENT**
+**Type: RELEASE**
+
+**Released December 16, 2026.**
+
+The `a` is the first letter in the release sequence, not an alpha label.
+See the [versioning scheme](../../VERSIONING.md#letter-scheme-current).
 
 ---
 
@@ -21,28 +26,23 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 
 - **[BREAKING]** Invalid `json.parse()` input and ordinary `store.read()`
   failures raise recoverable `halt.error`. Use `on halt.error` for recovery;
-  path-policy violations remain fatal. Covered by `recoverable_operation_contracts.xcx`.
+  path-policy violations remain fatal.
 - **[BREAKING]** Empty array `.pop()` and random selection from an empty
   collection raise `halt.error` instead of returning `false`. A stored boolean
   `false` remains a valid result from a non-empty collection.
 - **[BREAKING]** `for` over a fiber excludes its final `return` value,
   matching `yield from`. Direct `.next()` still returns the completion value.
-  Covered by `fiber_iteration_completion.xcx`.
 - **[BREAKING]** Bare `yield;` in a typed fiber raises `S209` instead of
   producing `false` on `.next()`. Use `yield expr;` for a typed value, or
-  use a void fiber with `.run()` for a pause without a value. Covered by
-  `typed_fiber_bare_yield.xcx`.
+  use a void fiber with `.run()` for a pause without a value.
 - **[BREAKING]** HTTP requests use isolated global and mutable collection
   state even with one worker. Use a database or files for persistent state.
   Hooks and their handler share one request session.
 - **[BREAKING]** Bundled mathlib uses positive infinity for `INF` and signed
-  64-bit limits for `INT_MIN`/`INT_MAX`, replacing the finite sentinel and
-  32-bit limits. `abs_i`, `gcd`, `reverse_int` and `catalan` report
-  unrepresentable integer results with `halt.error`.
-- **[BREAKING]** mathlib rejects NaN in square/cube roots and nonfinite
-  arguments to sine/cosine instead of returning NaN or failing to terminate.
-  Hyperbolic functions report NaN inputs; `sinh_f` and `cosh_f` also reject
-  infinities.
+  64-bit limits for `INT_MIN`/`INT_MAX`. Integer helpers report unrepresentable
+  results with `halt.error`; roots, trigonometric and hyperbolic functions
+  reject unsupported NaN or infinite inputs. Numerical corrections cover
+  logarithms, exponentials, roots, statistics, combinatorics and unit conversions.
 - **[BREAKING]** Block-closing braces and `then`, `do`, `else`, and `end`
   no longer accept decorative semicolons. Ordinary statements still require
   them. Remove block semicolons or use the migration tool described below.
@@ -124,10 +124,11 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 
 - **[NEW]** XCX HTTP applications can run in Linux containers using the
   Docker runtime image and a [Compose configuration](../deployment/docker/running-apps.md).
-- **[NEW]** The deployment library API inspects an application and exports
-  an offline Docker Compose bundle with a frozen source and asset snapshot.
-  Supply a runtime image pinned by SHA-256, then build and start the bundle
-  with Docker Compose.
+- **[NEW]** `xcx deploy docker app.xcx --name my-app` exports an offline
+  Docker Compose bundle with a frozen source and asset snapshot. It selects
+  a pinned runtime image from the release catalog; `--runtime-image` accepts
+  an explicit SHA-256-pinned image. Build and start the bundle with
+  `docker compose up -d --build`.
 
 ### Error handling
 
@@ -164,7 +165,6 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 
 - **[NEW]** `store.zipFiles(paths, target)` creates a ZIP from explicitly
   listed project files. It rejects links and preserves existing targets.
-  Verified by `store_zip_files.xcx`.
 - **[NEW]** `crypto.hash(data, "sha256")` returns 64 lowercase hexadecimal
   characters for integrity checks and deduplication. Use bcrypt or argon2
   for passwords.
@@ -198,8 +198,7 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
   `--dry-run` shows the package, repository and tag.
 - **[NEW]** PAX installs registry packages and GitHub release ZIPs. `pax.lock`
   pins the exact version, URL, byte count and SHA-256. PAX checks the digest
-  before extracting a download. `project_manifest.xcx` checks the manifest
-  round trip and byte-preserving ZIP install.
+  before extracting a download.
 - **[NEW]** `tools/migrate_block_semicolons/` converts 4.4.1 block semicolons
   to the new syntax. It runs in dry-run mode by default.
 
@@ -211,14 +210,16 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 
 ## Changes to existing features
 
+- **[NEW]** `--no-inline` disables HIR function inlining when compiling a
+  file while keeping the JIT enabled.
 - **[CHANGE]** A typed fiber can end with an `if` whose branches all return
   a value. `S210` identifies body paths that can finish without a value.
-  Covered by `typed_fiber_branch_returns.xcx`.
 - **[CHANGE]** HTTP servers use a bounded queue in both single-worker and
   parallel modes. Overload returns 503 with `Retry-After: 1`. A request with
   a declared body larger than `max_body` can still receive 413.
-- **[CHANGE]** `xcx doc` covers the current diagnostic codes and removes
-  retired entries. `xcx --help` lists the `pax` and `doc` tools.
+- **[CHANGE]** The offline reference ships as the `explainer` PAX package
+  and runs with `xcx doc`. Its registry covers current compiler and runtime
+  codes, including mail diagnostics. `xcx --help` lists the bundled tools.
 - **[CHANGE]** The REPL command `!globals` is removed.
 - **[CHANGE]** The interactive REPL shows JIT status at startup and uses
   colored prompts, syntax highlighting, and a compact `!help` with a runnable
@@ -280,17 +281,14 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 - **[FIX]** JSON query results can be reassigned, including to variables named
   `rows` or `data`, without spurious assignment errors.
 - **[FIX]** Dot access reads JSON fields named `query`, including nested
-  paths such as `req.query.page`. Covered by `JSON-008_query_member_access.xcx`.
+  paths such as `req.query.page`.
 - **[FIX]** JSON decimal decoding preserves binary64 precision, including
-  values next to -1 and subnormal numbers. Covered by
-  `json_decimal_precision.xcx`.
+  values next to -1 and subnormal numbers.
 - **[FIX]** `json.parse()` accepts only JSON whitespace after the first
-  complete value. Trailing text or a second value raises `R305`. Covered by
-  `json_parse_trailing_input.xcx`.
+  complete value. Trailing text or a second value raises `R305`.
 - **[FIX]** A nested `.where()` over the same table preserves the outer scan.
 - **[FIX]** In-memory table filters accept string methods such as
   `name.lower()`. SQLite filters still enforce the SQL predicate subset.
-  Covered by `table_where_string_methods.xcx`.
 - **[FIX]** Table `.size()` and `.len()` work as documented aliases of
   `.count()`.
 - **[FIX]** `.keys()` on a non-object JSON value and `.size()`, `.count()`
@@ -301,17 +299,13 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 - **[FIX]** `halt.fatal` in a `serve:` handler aborts that request and lets
   the server continue. Its cleanup arm runs, and the server sends 500 if
   the handler has yet to respond. Repeated malformed JSON raises R305 on
-  every request, covered by `http_json_parse_cache.xcx`.
+  every request.
 
 ### HTTP client
 
 - **[FIX]** Distinct `net.request { ... } as name` responses inside functions
   and fibers retain independent values. Script-level bindings are available
-  to subsequent function definitions. Covered by `http_request_bindings.xcx`.
-- **[FIX]** POST requests to URLs containing `api/publish` preserve the
-  `contents_json` field.
-- **[FIX]** Outbound requests to `httpbin.org` use the requested host.
-  HEAD requests to `httpbun.com` preserve the supplied `/get` path.
+  to subsequent function definitions.
 - **[FIX]** Responses over 50 MiB after decompression stop reading and
   return `status = 413` and `ok = false`, including 4xx and 5xx responses.
 - **[FIX]** If a response body is truncated or its read times out, the
@@ -329,20 +323,9 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 
 - **[FIX]** Mixed `int`/`float` comparisons use numeric values for all six
   comparison operators, preserving integer precision beyond 2^53 and at
-  the int64 boundaries. Covered by `mixed_numeric_comparisons.xcx`.
-- **[FIX]** Bundled mathlib corrects logarithms, large negative exponentials,
-  inverse trigonometric endpoints and zero roots. `combinations` preserves
-  exact int64 results and reports overflow. Covered by `numeric_contract.xcx`.
-- **[FIX]** mathlib roots, norms, trigonometric reduction and hyperbolic
-  functions preserve tiny and large finite results. Weighted means,
-  correlation and remapping no longer reject valid small scales. Unit
-  conversions use international and US liquid-unit definitions.
-- **[FIX]** mathlib preserves subnormal negative powers and supports the
-  full signed exponent range. Catalan numbers and decimal digit helpers
-  preserve representable int64 results. Covered by `complete_numeric_matrix.xcx`.
+  the int64 boundaries.
 - **[FIX]** Floating-point `while` conditions retain their strict or inclusive
-  comparison instead of using integer-adjusted bounds. Covered by
-  `fractional_while_conditions.xcx`.
+  comparison instead of using integer-adjusted bounds.
 - **[FIX]** Nested loops preserve the outer iteration when an inner loop
   reads a local collection or range start, including when it uses `break`
   or `continue`.
@@ -372,8 +355,7 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 - **[FIX]** Function and fiber parameters require `type: name`. Malformed
   signatures and declarations with unknown types fail at compilation instead
   of producing confusing later errors or silently disappearing. Repeated
-  parameter names in a function signature produce `S102`
-  (`DIAG-07_duplicate_function_parameters.xcx`).
+  parameter names in a function signature produce `S102`.
 - **[FIX]** Function calls enforce declared parameter types and report
   `S103` for a mismatch in both standalone calls and expressions.
 - **[FIX]** JIT calls preserve compatible argument types. Passing `2` to
@@ -403,8 +385,6 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 
 ### Runtime and JIT
 
-- **[FIX]** Program output and runtime diagnostics stay enabled when the XCX
-  executable is renamed or the environment contains `XCX_IN_TEST_HARNESS`.
 - **[FIX]** `store.read` reports unreadable files with a source-positioned
   `halt.error` in both execution modes. Matching error arms can recover;
   an uncaught read failure exits with code 1.
@@ -426,8 +406,7 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 - **[FIX]** Division and modulo by zero report line and column with the JIT
   enabled or disabled.
 - **[FIX]** `random.int` samples across the full signed 64-bit range without
-  crashing on wide bounds or the smallest signed step. Interpreter and JIT
-  behavior is covered by `random_integer_bounds.xcx`.
+  crashing on wide bounds or the smallest signed step.
 
 ### PAX
 

@@ -1,0 +1,29 @@
+include "../src/errors.xcx";
+include "../src/lookup.xcx";
+
+func require_explanation(map:s<->s: entries, s: requested_code, s: expected_text) {
+    if (NOT entries.contains(requested_code)) then
+        halt.fatal @code 5 >! "Missing diagnostic " + requested_code;
+    end
+    json: entry = parseEntry(entries.get(requested_code));
+    s: explanation;
+    entry.bind("explanation", explanation);
+    if (NOT (explanation HAS expected_text)) then
+        halt.fatal @code 5 >! requested_code + " explanation is missing " + expected_text;
+    end
+}
+
+map:s<->s: current_entries = buildRegistry();
+require_explanation(current_entries, "S109", "JSON supports dynamic field access");
+require_explanation(current_entries, "S119", "256");
+require_explanation(current_entries, "S209", "Typed fibers require a value");
+require_explanation(current_entries, "S210", "Every path");
+require_explanation(current_entries, "S501", "env.get");
+require_explanation(current_entries, "S505", "yielded");
+require_explanation(current_entries, "R305", "trailing text");
+require_explanation(current_entries, "R414", "In-memory string predicates are supported");
+require_explanation(current_entries, "R608", "unreadable attachments");
+require_explanation(current_entries, "R610", "does not automatically retry");
+require_explanation(current_entries, "R611", "fatal error");
+require_explanation(current_entries, "R612", "I/O error kind");
+>! "All current diagnostic explanations passed.";

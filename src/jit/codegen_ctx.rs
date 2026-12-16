@@ -47,6 +47,8 @@ pub struct CodegenCtx<'a, 'b> {
 
     pub used_registers: [u64; 4],
     pub dirty_registers: [u64; 4],
+    pub live_locals: Vec<[u64; 4]>,
+    local_memory_invalidated: bool,
 
     pub created_blocks: Vec<Block>,
     pub global_int_regs: HashSet<u32>,
@@ -132,6 +134,8 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
             known_types: [crate::vm::opcode::TypeTag::Unknown; 256],
             used_registers: [0; 4],
             dirty_registers: [0; 4],
+            live_locals: Vec::new(),
+            local_memory_invalidated: false,
             created_blocks: Vec::new(),
             global_int_regs: HashSet::new(),
             bc_blocks,
@@ -633,6 +637,14 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
     }
 
     fn spill_locals(&mut self) {
+        if self.local_memory_invalidated {
+            if let Some(live) = self.live_locals.get(self.current_ip) {
+                for word in 0..4 {
+                    self.dirty_registers[word] |= live[word];
+                }
+            }
+            self.local_memory_invalidated = false;
+        }
         for i_idx in 0..4usize {
 
             let mut bits = self.dirty_registers[i_idx];
@@ -701,6 +713,7 @@ impl<'a, 'b> CodegenCtx<'a, 'b> {
 
 
     pub fn clear_block_state(&mut self, keep_consts: bool) {
+        self.local_memory_invalidated = true;
         self.remainder_zero_tests = [None; 256];
         if !keep_consts {
             self.register_const = [None; 256];

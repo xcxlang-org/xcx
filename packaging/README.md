@@ -27,8 +27,8 @@ separate operations. Building a package does not publish a release.
 
 The [CI and release guide](../tools/release/README.md) documents the separate
 test and distribution workflows, standalone binaries, SHA-256/SHA-512 sheets and the
-versioned ZIP containing all selected distribution files. XCX 5.0a is still
-in development; CI artifacts are preparation outputs, not published releases.
+versioned ZIP containing all selected distribution files. Download workflow
+artifacts from GitHub Actions.
 
 ## Linux distribution packages
 

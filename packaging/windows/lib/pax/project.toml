@@ -1,8 +1,0 @@
-[package]
-name = "pax"
-version = "1.0a"
-author = "xcx-official"
-description = "PAX package manager for XCX"
-main = "src/pax.xcx"
-
-[dependencies]

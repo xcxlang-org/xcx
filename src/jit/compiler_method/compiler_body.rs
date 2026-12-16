@@ -397,6 +397,7 @@ impl JIT {
 
             let read_locals = analyze_chunk_read_locals(&chunk.bytecode);
             ctx.set_read_locals(&read_locals);
+            ctx.live_locals = analyze_live_locals(&chunk.bytecode);
 
             let bool_array_hints = analyze_bool_array_regs(&chunk.bytecode, constants);
 

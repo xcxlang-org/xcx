@@ -110,7 +110,7 @@ and Rust tools remain in the build stage.
 | Path or setting | Contract |
 | --- | --- |
 | `/opt/xcx/bin/xcx` | Release executable, JIT enabled |
-| `/opt/xcx/lib` | Matching `mathlib`, PAX source, doc source and `VERSION` |
+| `/opt/xcx/lib` | Matching `mathlib`, PAX source, Explainer source and `VERSION` |
 | `/opt/xcx/share/xcx` | License, Cargo lock, source/runtime hashes, toolchain information and installed Debian package inventory |
 | `/app` | Root-owned working directory |
 | `/app/data` | Empty directory, mode 0750, owned by `10001:10001` for explicit writable mounts |

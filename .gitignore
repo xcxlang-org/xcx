@@ -11,6 +11,7 @@
 minisign.key
 .video_agent/
 /packaging/windows/bin/
+/packaging/windows/lib/
 /packaging/windows/Output/
 /packaging/*/dist/
 /packaging/docker/runtime/dist/
@@ -20,3 +21,8 @@ PAXWORKSPACE/pax.xcxlang.com/storage/
 PAXWORKSPACE/pax.xcxlang.com/.env.xcxlang-backup
 PAXWORKSPACE/pax.private.env
 /test/
+/lib/pax/new/temp/
+/lib/explainer/project.pax
+/lib/mathlib/project.pax
+/xcx-ideas/
+/TODO.md

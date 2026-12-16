@@ -1,7 +1,7 @@
 # CI and release preparation
 
-XCX 5.0a is in development. These workflows prepare and test release files;
-they do not publish GitHub Releases, push images, commit files or create tags.
+These workflows build, test and package XCX release files.
+Release publication is a separate maintainer action.
 
 ## Workflow entry points
 

@@ -1,4 +1,0 @@
-func main() {
-    >! "Hello from new!";
-}
-main();

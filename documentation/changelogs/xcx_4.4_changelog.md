@@ -1,5 +1,5 @@
 # XCX 4.4 - Changelog (4.3 -> 4.4)
-**Type: IN DEVELOPMENT**
+**Type: RELEASE**
 
 ---
 

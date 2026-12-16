@@ -84,10 +84,9 @@ JSON objects start in alphabetical order. New keys added by `.set()` are
 appended. JSON keys are strings. Values follow `.get(k)` rules, including
 path lookup for keys such as `"a.b"`.
 
-Maps iterate in insertion order. At runtime, each key and value keeps its
-map type. The compiler currently checks the loop key as `s`, so assigning a
-non-string key directly to a variable of its declared map key type can
-produce S103.
+Maps iterate in insertion order. Each key and value keeps its declared map
+type. See [Known issues](../known_issues.md#map-key-types-in-key-value-loops)
+for the current type-checking limitation affecting non-string map keys.
 
 `break` and `continue` work in both forms. Adding `@step` or using key-value
 iteration on an array is a compile error. Loop names follow the no-shadowing

@@ -13,7 +13,7 @@ COPY src/ src/
 COPY lib/VERSION lib/VERSION
 COPY lib/mathlib/ lib/mathlib/
 COPY lib/pax/src/ lib/pax/src/
-COPY lib/doc/ lib/doc/
+COPY lib/explainer/ lib/explainer/
 COPY packaging/windows/resources/LICENSE.txt LICENSE.txt
 
 ARG XCX_VERSION

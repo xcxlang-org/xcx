@@ -116,7 +116,7 @@ end
 
 ## Error Handling and Constraints
 
-- **`input.key()` in normal mode**: Returns `""` and prints a warning alert.
+- **`input.key()` in normal mode**: Returns `""` and prints warning alert `R442`. This also applies to `input.key() @wait`; execution continues without waiting.
 - **`@wait` on `input.ready()`**: Compilation error.
 - **`.terminal` results**: Display and mode directives return `true` on success. `.terminal !exit` ends the process. `.terminal !run` has the result rules below.
 - **`.terminal !move`**: Arguments must be integers (`i`) and are 0-based (`0, 0` is the top-left cell: `x` is the column, `y` is the row). Coordinates outside `0..=32767` (or a failed terminal write) raise `R441` (`halt.error`). Physical terminal window dimensions are not checked or exposed (there is no directive to query terminal width or height); coordinates inside `0..=32767` that exceed the visible window are passed through to the terminal, which normally clamps the cursor to the last visible row or column.
@@ -141,9 +141,9 @@ An HTTP server stops admitting new work and drains already admitted requests.
 termination immediately. Invalid grace values fail before application
 execution. Normal help/version output does not require this runtime setting.
 
-Non-server work enters cancellation immediately. The interpreter observes
-its existing cancellation polls; pure native JIT loops may need the final
-process deadline. Blocking native calls can also require forced termination.
+Non-server work requests cancellation immediately. Computation that cannot
+be interrupted and blocking operations may run until the final process
+deadline and require forced termination.
 These paths do not promise frame destructors or language recovery arms after
 an OS signal. A fully drained server exits successfully unless execution
 reported an error; cancelled or forced work exits nonzero.

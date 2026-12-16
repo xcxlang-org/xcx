@@ -69,7 +69,10 @@ add_points(10);
 
 ### Recursion
 
-Max depth: **800 frames**. Exceeding this triggers `halt.error`.
+The runtime allows at most **800 active call frames after inlining**.
+Calls expanded by the compiler's inlining pass do not create separate frames,
+so this is not a fixed limit on recursive calls in the source program.
+Exceeding the frame limit raises `halt.error`.
 
 ```xcx
 func factorial(i: n -> i) {

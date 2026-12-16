@@ -591,6 +591,7 @@ yield app.sync(users);
 fiber handle_get_users(json: req -> json) {
     table: all = yield app.fetch(users);
     yield net.respond(200, all.toJson());
+    return <<< {} >>>;
 }
 
 fiber handle_create_user(json: req -> json) {
@@ -607,6 +608,7 @@ fiber handle_create_user(json: req -> json) {
     json: resp <<< {"ok": true, "id": 0} >>>;
     resp.set("id", saved.insertId);
     yield net.respond(201, resp);
+    return <<< {} >>>;
 }
 
 serve: api {

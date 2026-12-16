@@ -29,7 +29,7 @@ Thanks for the interest either way.
 
 ## Diagnostic reference
 
-Add diagnostic entries in [`lib/doc/src/errors.xcx`](lib/doc/src/errors.xcx),
+Add diagnostic entries in [`lib/explainer/src/errors.xcx`](lib/explainer/src/errors.xcx),
 inside `buildRegistry()`. Each entry uses the format
 `CODE|TITLE|SERIES|EXPLANATION|EXAMPLE`. Look up the code with `xcx doc <CODE>`
 to check the rendered title, explanation and example.
