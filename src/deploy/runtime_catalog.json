@@ -1,5 +1,14 @@
 {
   "schema": 1,
   "release": "5.0a",
-  "images": []
+  "images": [
+    {
+      "platform": "linux/amd64",
+      "reference": "ghcr.io/xcxlang-org/xcx-runtime@sha256:9a6bc72a08c98da78427c0dcd5e042f3b3db63d1146e2b8702460e4d14f3d6b9"
+    },
+    {
+      "platform": "linux/arm64",
+      "reference": "ghcr.io/xcxlang-org/xcx-runtime@sha256:a4db6c42d226b4f5d328202e566788a24c6234d7ba57d2b9529e7f31ef9dc4c9"
+    }
+  ]
 }
