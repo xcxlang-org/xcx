@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://github.com/xcxlang-org/xcx-branding/blob/main/banner/webp/banner-transparent.webp" width="560">
+  <img src="https://github.com/xcxlang-org/xcx-branding/blob/main/banner/png/banner-transparent.png" width="560">
 </p>
 
 ![Rust](https://img.shields.io/badge/built%20with-Rust-orange)
