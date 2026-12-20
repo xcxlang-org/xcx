@@ -1,6 +1,7 @@
 /target/
 /temp/
 /documentation/work/
+/documentation/known_issues.md
 /bugs/
 /test_output/
 /lib_backup/

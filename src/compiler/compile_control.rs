@@ -281,7 +281,7 @@ impl FunctionCompiler {
     }
 
     pub(crate) fn compile_for(&mut self, stmt: &Stmt, ctx: &mut CompileContext) -> CompileResult<()> {
-        if let StmtKind::For { var_name, value_name, start, end, step, body, iter_type } = &stmt.kind {
+        if let StmtKind::For { var_name, value_name, start, end, step, body, iter_type, .. } = &stmt.kind {
             match iter_type {
                 ForIterType::KeyValue => {
                     let iterable_reg = self.compile_expr(start, ctx)?;

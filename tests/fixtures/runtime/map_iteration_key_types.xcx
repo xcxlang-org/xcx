@@ -1,0 +1,36 @@
+func integer_keys(-> map:i<->s) {
+    map: entries {
+        schema = [i <-> s]
+        data = [42 :: "answer", 7 :: "other"]
+    }
+    return entries;
+}
+
+func sum_keys(-> i) {
+    i: total = 0;
+    for key, label in integer_keys() do
+        i: number = key;
+        key = key + 2;
+        total = total + number + key;
+    end
+    return total;
+}
+
+map: flags {
+    schema = [b <-> s]
+    data = [false :: "off", true :: "on"]
+}
+for enabled, label in flags do
+    if (enabled) then
+        >! label;
+    end
+end
+
+json: settings <<< {"name": "xcx"} >>>;
+for key, value in settings do
+    s: property = key;
+    >! property;
+end
+
+>! sum_keys();
+>! sum_keys();

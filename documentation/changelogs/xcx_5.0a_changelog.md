@@ -1,7 +1,7 @@
 # XCX 5.0a - Changelog (4.4.1 to 5.0a)
 **Type: RELEASE**
 
-**Released December 17, 2026.**
+**Released December 20, 2026.**
 
 The `a` is the first letter in the release sequence, not an alpha label.
 See the [versioning scheme](../../VERSIONING.md#letter-scheme-current).
@@ -173,7 +173,8 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
   and `[index]` elements, like `.get` and `.set`.
 - **[NEW]** `for key, value in` iterates over JSON objects and maps in
   `.keys()` order. Parsed JSON objects start in alphabetical order and new
-  keys added with `.set()` are appended. Maps use insertion order. JSON
+  keys added with `.set()` are appended. Maps use insertion order and the
+  compiler checks loop keys against the map's declared key type. JSON
   scalars have native types, and `@step` is rejected for this loop form.
 - **[NEW]** Every value has `.type()`, returning a string such as `"int"`,
   `"string"`, `"date"`, `"array"`, or `"map"`. JSON containers report `"json"`;
@@ -423,12 +424,35 @@ See the [migration guide](../migration_4_4_1_to_5_0a.md) for upgrade steps and e
 
 ### Performance
 
-| Benchmark | 4.4.1 (ms) | 5.0a (ms) |
-|---|---:|---:|
-| Fibonacci (30) | 6.32 | 6.54 |
-| LCG (100M) | 104.51 | 103.83 |
-| Sieve | 28.74 | 29.82 |
-| JSON | 0.52 | 0.47 |
-| Cross-function calls (1M) | 7.62 | 5.70 |
-| Inline arithmetic (1M) | 0.421 | 0.419 |
-| Loop suite total | 1544.30 | 1490.08 |
+The following Windows measurements are medians in milliseconds. Each run
+started a new process and warmups were excluded. For 5.0a JIT, the main and
+function suites used 20 warmups and 300 measurements, and each loop used
+3 warmups and 20 measurements. The interpreter measurements used 1 warmup
+and 5 measurements for the main and function suites, and 2 measurements
+without warmups for each loop.
+
+| Benchmark | 4.4.1 JIT | 5.0a JIT | 5.0a `--no-jit` |
+|---|---:|---:|---:|
+| Fibonacci (30) | 6.324 | 5.987 | 153.118 |
+| LCG (100M) | 104.507 | 103.675 | 7271.058 |
+| Sieve | 28.736 | 27.481 | 1807.240 |
+| JSON | 0.519 | 0.462 | 0.508 |
+| Cross-function calls (1M) | 7.617 | 5.652 | 113.807 |
+| Inline arithmetic (1M) | 0.421 | 0.418 | 43.610 |
+| Array allocation (1M) | 19.963 | 16.670 | 204.401 |
+| Nested for | 212.036 | 216.012 | 5949.733 |
+| For step | 53.329 | 27.027 | 3561.225 |
+| While up | 212.019 | 211.308 | 9009.946 |
+| While down | 212.649 | 215.812 | 9569.481 |
+| For array | 4.776 | 6.422 | 54.213 |
+| For set | 4.676 | 5.947 | 43.168 |
+| For break | 411.200 | 369.615 | 19364.870 |
+| For continue | 428.896 | 353.495 | 40025.518 |
+| Float arithmetic | 2.111 | 2.103 | 60.347 |
+| String concatenation (100k) | 2.603 | 2.249 | 1.931 |
+| Loop suite total | 1544.30 | 1409.991 | 87640.431 |
+
+Loop totals are sums of the individual medians. Against 4.4.1 JIT, the 5.0a
+loop total improved by 8.7%, while array and set iteration increased by 34.5%
+and 27.2%. LCG performance in interpreter mode is a known regression. The
+interpreter measurements above have a small sample size.

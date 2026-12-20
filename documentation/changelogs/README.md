@@ -4,7 +4,7 @@ Release changes for XCX.
 
 See [Versioning](../../VERSIONING.md) for the release numbering schemes.
 
-- [XCX 5.0a Changelog](xcx_5.0a_changelog.md) December 17, 2026
+- [XCX 5.0a Changelog](xcx_5.0a_changelog.md) December 20, 2026
 - [XCX 4.4.1 Changelog](xcx_4.4.1_changelog.md) October 27, 2026
 - [XCX 4.4 Changelog](xcx_4.4_changelog.md) September 16, 2026
 - [XCX 4.3 Changelog](xcx_4.3_changelog.md) September 3, 2026

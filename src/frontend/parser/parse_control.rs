@@ -190,6 +190,7 @@ impl<'a> Parser<'a> {
             kind: StmtKind::For {
                 var_name,
                 value_name,
+                key_ty: None,
                 start: Box::new(start),
                 end: Box::new(end),
                 step: step.map(Box::new),

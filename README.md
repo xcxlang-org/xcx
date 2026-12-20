@@ -14,7 +14,7 @@
 XCX is a statically typed language for backend services and command-line tools.
 It includes HTTP, SQLite, JSON, SMTP, cryptography, file I/O and cooperative fibers.
 
-**XCX 5.0a is the current release (December 17, 2026).**
+**XCX 5.0a is the current release (December 20, 2026).**
 The `a` is the first letter in the release sequence, not an alpha label.
 See the [versioning scheme](VERSIONING.md#letter-scheme-current).
 Follow the [4.4.1 to 5.0a migration guide](documentation/migration_4_4_1_to_5_0a.md)
@@ -98,8 +98,8 @@ body such as `{"name":"Ada","age":36}`. The response includes the new user's ID.
 | 07 | Go [AOT] | 3.10ms | 242.37ms | 16.16ms | 0.17*ms |
 | 08 | Java [JIT] | 2.64ms | 217.88ms | 24.38ms | 0.18*ms |
 | 09 | Julia [JIT] | 3.48ms | 195.45ms | 22.91ms | 0.27*ms |
-| 10 | Dart [AOT] | 4.92ms | 108.02ms | 19.78ms | 0.77ms |
-| 11 | XCX 5.0a [JIT] | 6.76ms | 106.76ms | 33.33ms | 0.51ms |
+| 10 | XCX 5.0a [JIT] | 5.987ms | 103.675ms | 27.481ms | 0.462ms |
+| 11 | Dart [AOT] | 4.92ms | 108.02ms | 19.78ms | 0.77ms |
 | 12 | Nim [AOT] | 17.50ms | 193.00ms | 19.50ms | 0.31*ms |
 | 13 | Bun [JIT] | 5.35ms | 400.84ms | 32.52ms | 0.40ms |
 | 14 | PyPy [JIT] | 19.47ms | 119.28ms | 101.21ms | 0.32ms |

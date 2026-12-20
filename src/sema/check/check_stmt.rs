@@ -40,8 +40,8 @@ impl<'a> Checker<'a> {
             StmtKind::While { condition, body } => {
                 self.check_while(condition, body, symbols, errors);
             }
-            StmtKind::For { var_name, value_name, start, end, step, body, iter_type } => {
-                self.check_for(var_name, value_name, start, end, step, body, iter_type, symbols, errors, &span);
+            StmtKind::For { var_name, value_name, key_ty, start, end, step, body, iter_type } => {
+                self.check_for(var_name, value_name, key_ty, start, end, step, body, iter_type, symbols, errors, &span);
             }
             StmtKind::Break => {
                 if self.loop_depth == 0 {

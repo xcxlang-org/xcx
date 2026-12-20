@@ -202,14 +202,10 @@ pub fn lower_stmt(
                 value, arms, else_arm, target, value_ty, &stmt.span, builder, func_indices, globals,
             );
         }
-        StmtKind::For { var_name, value_name, start, end, step, body, iter_type } => {
+        StmtKind::For { var_name, value_name, key_ty, start, end, step, body, iter_type } => {
             builder.enter_scope();
-            let key_ty = if *iter_type == crate::frontend::ast::stmt::ForIterType::KeyValue {
-                Type::String
-            } else {
-                Type::Int
-            };
-            let loop_local = builder.define_local(*var_name, key_ty, false);
+            let loop_ty = key_ty.as_deref().cloned().unwrap_or(Type::Int);
+            let loop_local = builder.define_local(*var_name, loop_ty, false);
             let value_local = value_name.map(|vn| builder.define_local(vn, Type::Int, false));
             let mut body_hir = Vec::new();
             for s in body {

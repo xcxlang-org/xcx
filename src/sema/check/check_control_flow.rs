@@ -74,6 +74,7 @@ impl<'a> Checker<'a> {
         &mut self,
         var_name: &crate::intern::StringId,
         value_name: &Option<crate::intern::StringId>,
+        key_ty: &mut Option<Box<Type>>,
         start: &mut Box<Expr>,
         end: &mut Box<Expr>,
         step: &mut Option<Box<Expr>>,
@@ -94,14 +95,14 @@ impl<'a> Checker<'a> {
                     span: step_expr.span.clone(),
                 });
             }
-            let value_ty = match start_ty {
+            let (resolved_key_ty, value_ty) = match start_ty {
                 Type::Json => {
                     *iter_type = ForIterType::KeyValue;
-                    Type::Json
+                    (Type::String, Type::Json)
                 }
-                Type::Map(_, _) => {
+                Type::Map(map_key_ty, _) => {
                     *iter_type = ForIterType::KeyValue;
-                    Type::Unknown
+                    (*map_key_ty, Type::Unknown)
                 }
                 _ => {
                     errors.push(TypeError {
@@ -111,9 +112,10 @@ impl<'a> Checker<'a> {
                         )),
                         span: start.span.clone(),
                     });
-                    Type::Unknown
+                    (Type::Unknown, Type::Unknown)
                 }
             };
+            *key_ty = Some(Box::new(resolved_key_ty.clone()));
             symbols.enter_scope();
             let name_str = self.interner.lookup(*var_name).trim().to_string();
             if symbols.has(&name_str) {
@@ -122,7 +124,7 @@ impl<'a> Checker<'a> {
                     span: span.clone(),
                 });
             }
-            symbols.define(name_str, Type::String, false);
+            symbols.define(name_str, resolved_key_ty, false);
             if let Some(vn) = value_name {
                 let v_str = self.interner.lookup(*vn).trim().to_string();
                 if symbols.has(&v_str) {

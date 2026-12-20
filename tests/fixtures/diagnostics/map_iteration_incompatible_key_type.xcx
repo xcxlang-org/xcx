@@ -1,0 +1,8 @@
+map: names {
+    schema = [i <-> s]
+    data = [42 :: "answer"]
+}
+for key, value in names do
+    s: text_key = key;
+    >! text_key;
+end

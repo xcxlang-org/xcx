@@ -68,6 +68,7 @@ pub enum StmtKind {
     For {
         var_name: StringId,
         value_name: Option<StringId>,
+        key_ty: Option<Box<Type>>,
         start: Box<Expr>,
         end: Box<Expr>,
         step: Option<Box<Expr>>,

@@ -21,7 +21,6 @@ Upgrading an existing project? See [Migrate from XCX 4.4.1 to 5.0a](migration_4_
 
 Unless a section explicitly states an execution-specific limitation, these
 language rules apply both with the JIT enabled and with `--no-jit`.
-See [Known issues](known_issues.md) for confirmed defects affecting valid programs.
 
 - [Syntax Basics](language/syntax.md): Comments, identifiers, and blocks.
 - [Variables & Constants](language/variables.md): Declarations, reassignment, and shadowing.

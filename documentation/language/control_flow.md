@@ -85,8 +85,8 @@ appended. JSON keys are strings. Values follow `.get(k)` rules, including
 path lookup for keys such as `"a.b"`.
 
 Maps iterate in insertion order. Each key and value keeps its declared map
-type. See [Known issues](../known_issues.md#map-key-types-in-key-value-loops)
-for the current type-checking limitation affecting non-string map keys.
+type. The compiler checks the key variable using the map's key type. For
+example, the key variable of a `map:i<->s` loop has type `i`.
 
 `break` and `continue` work in both forms. Adding `@step` or using key-value
 iteration on an array is a compile error. Loop names follow the no-shadowing
